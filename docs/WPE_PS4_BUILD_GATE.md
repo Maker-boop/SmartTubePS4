@@ -26,7 +26,10 @@ the following:
    `patches/webkit/` applied. WebKit must be built with the same feature flags
    expected by the app, then packed using `scripts/pack-webkit.sh`.
 4. The dependency sysroot from `scripts/build-deps.sh`, including GLib,
-   libsoup, ICU, TLS, font and other static libraries. ICU's host tools/data
+   libsoup, ICU, TLS, font and other static libraries. The SmartTube UI target
+   must link `libgioopenssl.a` and call `g_io_openssl_load(nullptr)` because
+   its asynchronous feed bridge performs HTTPS in the UI process; OrbisWeb's
+   stock call in `wisp_net` does not initialize TLS in `wisp`. ICU's host tools/data
    are also required; the upstream dependency script expects the host ICU
    build at `~/pschrome-build/build/icu-host` and source at
    `~/pschrome-build/src/icu`.
