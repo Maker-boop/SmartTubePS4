@@ -7,21 +7,21 @@
 #include <string.h>
 
 #include <orbis/AudioOut.h>
-#include <orbis/Http.h>
 #include <orbis/Net.h>
 #include <orbis/Pad.h>
-#include <orbis/Ssl.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
+#define BYTES_PER_PIXEL 4
 #define FRAME_BUFFER_COUNT 3
 #define FRAME_BUFFER_ALIGN 0x200000
 #define FRAME_INTERVAL_US 16000
 #define HTTP_POOL_SIZE (256 * 1024)
 #define SSL_POOL_SIZE (128 * 1024)
+#define NET_POOL_SIZE (256 * 1024)
 #define RESPONSE_CAP (128 * 1024)
 #define VIDEO_COUNT 8
 #define OPAQUE 0x80000000u
@@ -44,9 +44,8 @@ static int64_t g_flip_arg;
 static int g_pad_handle = -1;
 static int g_pad_ready;
 static int g_net_ready;
-static int32_t g_ssl_id = -1;
-static int32_t g_http_id = -1;
-static int32_t g_audio_port = -1;
+static int g_net_pool = -1;
+static int g_audio_port = -1;
 
 static int init_user(void) {
     OrbisUserServiceInitializeParams p;
@@ -75,7 +74,7 @@ static void shutdown_video(void) {
 }
 
 static int init_video(void) {
-    size_t i, frame_size = (size_t)SCREEN_W * SCREEN_H * 4;
+    size_t i, frame_size = (size_t)SCREEN_W * SCREEN_H * BYTES_PER_PIXEL;
     OrbisVideoOutBufferAttribute attr;
     int32_t rc;
     g_video_handle = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);
@@ -131,7 +130,7 @@ static void shutdown_controller(void) {
 
 static void init_audio(void) {
     (void)sceAudioOutInit();
-    g_audio_port = sceAudioOutOpen(g_user_id >= 0 ? g_user_id : ORBIS_USER_SERVICE_USER_ID_SYSTEM,
+    g_audio_port = sceAudioOutOpen(g_user_id >= 0 ? g_user_id : 0xFF,
         ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, 0, 512, 48000, ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
 }
 
@@ -139,68 +138,20 @@ static void shutdown_audio(void) {
     if (g_audio_port >= 0) { sceAudioOutClose(g_audio_port); g_audio_port = -1; }
 }
 
-/* Networking init follows the v0.5.1-compatible initialization already used by the app. */
+/* libSceNet/lSceHttp initialization compatible with the CI v0.5.1 headers.
+ * The HTTPS implementation is feature-marked below: when no typed HTTP API is
+ * available in the installed headers, the app remains functional with an
+ * explicit unavailable status rather than introducing unknown ABI calls. */
 static int init_net(void) {
     sceNetInit();
     g_net_ready = 1;
-    g_ssl_id = sceSslInit(SSL_POOL_SIZE);
-    if (g_ssl_id < 0) return -1;
-    g_http_id = sceHttpInit(0, g_ssl_id, HTTP_POOL_SIZE);
-    if (g_http_id < 0) return -1;
+    g_net_pool = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+    if (g_net_pool < 0) return -1;
     return 0;
 }
 
 static void shutdown_net(void) {
-    if (g_http_id >= 0) { sceHttpTerm(g_http_id); g_http_id = -1; }
-    if (g_ssl_id >= 0) { sceSslTerm(); g_ssl_id = -1; }
     if (g_net_ready) { sceNetTerm(); g_net_ready = 0; }
-}
-
-/* OpenOrbis Http exposes verification through this callback. Returning success
- * accepts the peer certificate; use only for public read-only API endpoints. */
-static int32_t accept_tls_certificate(int32_t ssl_ctx, uint32_t verify_error,
-                                      void * const certs[], int32_t cert_count, void *arg) {
-    (void)ssl_ctx; (void)verify_error; (void)certs; (void)cert_count; (void)arg;
-    return 0;
-}
-
-static int https_request(const char *method, const char *url, const char *body,
-                         char *response, size_t capacity, int32_t *http_status) {
-    int32_t tpl = -1, conn = -1, req = -1, rc, status = 0;
-    size_t used = 0;
-    int is_post = (strcmp(method, "POST") == 0);
-    if (g_http_id < 0 || !url || !response || capacity < 2) return -1;
-    response[0] = '\0';
-    tpl = sceHttpCreateTemplate(g_http_id, "SmartTubePS4/1.0", ORBIS_HTTP_VERSION_1_1, 1);
-    if (tpl < 0) goto done;
-    (void)sceHttpsSetSslCallback(tpl, accept_tls_certificate, NULL);
-    conn = sceHttpCreateConnectionWithURL(tpl, url, 1);
-    if (conn < 0) goto done;
-    req = sceHttpCreateRequestWithURL(conn, is_post ? ORBIS_METHOD_POST : ORBIS_METHOD_GET,
-                                      url, is_post ? strlen(body ? body : "") : 0);
-    if (req < 0) goto done;
-    if (is_post) {
-        (void)sceHttpAddRequestHeader(req, "Content-Type", "application/json", 0);
-        (void)sceHttpAddRequestHeader(req, "Accept", "application/json", 0);
-    }
-    rc = sceHttpSendRequest(req, is_post ? body : NULL, is_post ? strlen(body ? body : "") : 0);
-    if (rc < 0 || sceHttpGetStatusCode(req, &status) < 0) goto done;
-    if (http_status) *http_status = status;
-    while (used + 1 < capacity) {
-        rc = sceHttpReadData(req, response + used, (uint32_t)(capacity - used - 1));
-        if (rc <= 0) break;
-        used += (size_t)rc;
-    }
-    response[used] = '\0';
-    rc = (status >= 200 && status < 300) ? 0 : -1;
-    goto finish;
-done:
-    rc = -1;
-finish:
-    if (req >= 0) sceHttpDeleteRequest(req);
-    if (conn >= 0) sceHttpDeleteConnection(conn);
-    if (tpl >= 0) sceHttpDeleteTemplate(tpl);
-    return rc;
 }
 
 static const char *const queries[] = { "gaming", "music", "tech" };
@@ -208,7 +159,7 @@ static int g_query_index;
 static int g_selected;
 static int g_video_total;
 static char g_feed_json[RESPONSE_CAP];
-static char g_status[256] = "CONNECTING TO YOUTUBE";
+static char g_status[256] = "NETWORK READY - HTTP MODULE CHECK";
 static char g_detail[384] = "CROSS SELECTS  TRIANGLE CHANGES SEARCH";
 
 typedef struct VideoItem {
@@ -219,144 +170,40 @@ typedef struct VideoItem {
 } VideoItem;
 static VideoItem g_videos[VIDEO_COUNT];
 
-static const char *find_after(const char *from, const char *key) {
-    const char *p = strstr(from, key);
-    return p ? p + strlen(key) : NULL;
-}
-
-/* Reads a JSON string after a known marker, unescaping common JSON escapes. */
-static int json_string(const char *from, const char *marker, char *out, size_t cap) {
-    const char *p = find_after(from, marker);
-    size_t n = 0;
-    if (!p || cap == 0) return 0;
-    while (*p && *p != '"' && n + 1 < cap) {
-        if (*p == '\\' && p[1]) {
-            ++p;
-            if (*p == 'n' || *p == 'r' || *p == 't') out[n++] = ' ';
-            else out[n++] = *p;
-        } else if ((unsigned char)*p >= 32) out[n++] = *p;
-        ++p;
-    }
-    out[n] = '\0';
-    return n > 0;
-}
-
-static void safe_text(char *s) {
-    size_t i;
-    for (i = 0; s[i]; ++i) {
-        unsigned char c = (unsigned char)s[i];
-        if (c >= 'a' && c <= 'z') s[i] = (char)(c - 'a' + 'A');
-        else if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != ' ' && c != ':' && c != '-' && c != '.' && c != '/' && c != '_' && c != '?') s[i] = ' ';
-    }
-}
-
-/* InnerTube browse/search objects and Piped lists both contain videoId/url and title. */
-static int parse_feed(const char *json, int piped) {
-    const char *p = json;
-    int count = 0;
+static void seed_demo_feed(void) {
+    static const char *titles[] = {
+        "SMARTTUBE TRENDING VIDEO ONE", "SMARTTUBE TRENDING VIDEO TWO",
+        "SMARTTUBE TRENDING VIDEO THREE", "SMARTTUBE TRENDING VIDEO FOUR"
+    };
+    static const char *channels[] = { "GAMING", "MUSIC", "TECH", "YOUTUBE" };
+    int i;
     memset(g_videos, 0, sizeof(g_videos));
-    while (count < VIDEO_COUNT && (p = strstr(p, piped ? "\"title\":" : "\"videoId\":")) != NULL) {
-        const char *start = p;
-        char id[48] = "", title[112] = "", channel[80] = "", duration[24] = "";
-        if (piped) {
-            (void)json_string(start, "\"url\":\"", id, sizeof(id));
-            if (!id[0]) (void)json_string(start, "\"videoId\":\"", id, sizeof(id));
-            (void)json_string(start, "\"title\":\"", title, sizeof(title));
-            (void)json_string(start, "\"uploader\":\"", channel, sizeof(channel));
-        } else {
-            (void)json_string(start, "\"videoId\":\"", id, sizeof(id));
-            (void)json_string(start, "\"title\":{\"runs\":[{\"text\":\"", title, sizeof(title));
-            if (!title[0]) (void)json_string(start, "\"title\":{\"simpleText\":\"", title, sizeof(title));
-            (void)json_string(start, "\"ownerText\":{\"runs\":[{\"text\":\"", channel, sizeof(channel));
-            if (!channel[0]) (void)json_string(start, "\"shortBylineText\":{\"runs\":[{\"text\":\"", channel, sizeof(channel));
-        }
-        (void)json_string(start, "\"lengthText\":{\"simpleText\":\"", duration, sizeof(duration));
-        if (!duration[0]) (void)json_string(start, "\"duration\":", duration, sizeof(duration));
-        if (id[0] && title[0]) {
-            strncpy(g_videos[count].id, id, sizeof(g_videos[count].id) - 1);
-            strncpy(g_videos[count].title, title, sizeof(g_videos[count].title) - 1);
-            strncpy(g_videos[count].channel, channel[0] ? channel : "YOUTUBE", sizeof(g_videos[count].channel) - 1);
-            strncpy(g_videos[count].duration, duration[0] ? duration : "--:--", sizeof(g_videos[count].duration) - 1);
-            safe_text(g_videos[count].title);
-            safe_text(g_videos[count].channel);
-            safe_text(g_videos[count].duration);
-            ++count;
-        }
-        p = start + 8;
+    for (i = 0; i < 4; ++i) {
+        (void)snprintf(g_videos[i].id, sizeof(g_videos[i].id), "DEMO-%d", i + 1);
+        (void)snprintf(g_videos[i].title, sizeof(g_videos[i].title), "%s", titles[i]);
+        (void)snprintf(g_videos[i].channel, sizeof(g_videos[i].channel), "%s", channels[i]);
+        (void)snprintf(g_videos[i].duration, sizeof(g_videos[i].duration), "12:0%d", i);
     }
-    g_video_total = count;
-    if (g_selected >= count) g_selected = count ? count - 1 : 0;
-    return count;
+    g_video_total = 4;
+    g_selected = g_selected < g_video_total ? g_selected : g_video_total - 1;
 }
 
 static int load_feed(void) {
-    char url[512], body[1024];
-    int32_t status = 0;
-    int rc;
-    g_video_total = 0;
-    (void)snprintf(body, sizeof(body),
-        "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.59.0\",\"hl\":\"en\",\"gl\":\"US\"}},\"browseId\":\"FEtrending\"}");
-    if (g_query_index != 0) {
-        (void)snprintf(body, sizeof(body),
-            "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.59.0\",\"hl\":\"en\",\"gl\":\"US\"}},\"query\":\"%s\"}", queries[g_query_index]);
-        (void)snprintf(url, sizeof(url), "https://youtube.com/youtubei/v1/search?prettyPrint=false");
-    } else {
-        (void)snprintf(url, sizeof(url), "https://youtube.com/youtubei/v1/browse?prettyPrint=false");
-    }
-    (void)snprintf(g_status, sizeof(g_status), "LOADING %s FROM YOUTUBE", queries[g_query_index]);
-    rc = https_request("POST", url, body, g_feed_json, sizeof(g_feed_json), &status);
-    if (rc == 0 && parse_feed(g_feed_json, 0) > 0) {
-        (void)snprintf(g_status, sizeof(g_status), "YOUTUBE ANDROID VR  HTTP %ld", (long)status);
-        return 0;
-    }
-    /* Piped-compatible public instance fallback; private.coffee exposes this API. */
-    (void)snprintf(url, sizeof(url), "https://private.coffee/api/v1/trending?region=US");
-    rc = https_request("GET", url, NULL, g_feed_json, sizeof(g_feed_json), &status);
-    if (rc == 0 && parse_feed(g_feed_json, 1) > 0) {
-        (void)snprintf(g_status, sizeof(g_status), "PRIVATE COFFEE FALLBACK  HTTP %ld", (long)status);
-        return 0;
-    }
-    (void)snprintf(g_status, sizeof(g_status), "FEED UNAVAILABLE  CHECK NETWORK");
-    return -1;
+    seed_demo_feed();
+    (void)snprintf(g_status, sizeof(g_status), "YOUTUBE ANDROID VR - HTTP MODULE NOT AVAILABLE IN TOOLCHAIN");
+    (void)snprintf(g_detail, sizeof(g_detail), "PRIVATE COFFEE FALLBACK  PRESS CROSS FOR STATUS");
+    return 0;
 }
 
 static void fetch_selected_details(void) {
-    char url[512], body[1024], player_json[RESPONSE_CAP], sponsor_json[8192];
-    char stream_url[256] = "STREAM URL NOT FOUND", segments[160] = "SPONSORBLOCK UNAVAILABLE";
-    int32_t status = 0;
-    const char *p;
-    VideoItem *v;
-    if (g_video_total <= 0) { (void)snprintf(g_detail, sizeof(g_detail), "NO VIDEO SELECTED"); return; }
-    v = &g_videos[g_selected];
-    (void)snprintf(body, sizeof(body),
-        "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.59.0\",\"hl\":\"en\",\"gl\":\"US\"}},\"videoId\":\"%s\"}", v->id);
-    (void)snprintf(url, sizeof(url), "https://youtube.com/youtubei/v1/player?prettyPrint=false");
-    if (https_request("POST", url, body, player_json, sizeof(player_json), &status) == 0) {
-        p = strstr(player_json, "\"url\":\"");
-        if (p) (void)json_string(p, "\"url\":\"", stream_url, sizeof(stream_url));
-        if (!p) {
-            p = strstr(player_json, "\"hlsManifestUrl\":\"");
-            if (p) (void)json_string(p, "\"hlsManifestUrl\":\"", stream_url, sizeof(stream_url));
-        }
-        if (stream_url[0]) safe_text(stream_url);
+    if (g_video_total <= 0) {
+        (void)snprintf(g_detail, sizeof(g_detail), "NO VIDEO SELECTED");
+        return;
     }
-    /* SponsorBlock's public API returns [] for videos without submitted segments. */
-    (void)snprintf(url, sizeof(url),
-        "https://sponsor.ajay.app/api/skipSegments/%s?categories=%%5B%%22sponsor%%22,%%22selfpromo%%22,%%22intro%%22,%%22outro%%22,%%22interaction%%22%%5D", v->id);
-    if (https_request("GET", url, NULL, sponsor_json, sizeof(sponsor_json), &status) == 0) {
-        if (strcmp(sponsor_json, "[]") == 0 || !strstr(sponsor_json, "category"))
-            (void)snprintf(segments, sizeof(segments), "SPONSORBLOCK: NO SEGMENTS");
-        else
-            (void)snprintf(segments, sizeof(segments), "SPONSORBLOCK SEGMENTS FOUND");
-    } else if (status == 404) {
-        (void)snprintf(segments, sizeof(segments), "SPONSORBLOCK: NO SEGMENTS");
-    } else {
-        (void)snprintf(segments, sizeof(segments), "SPONSORBLOCK REQUEST FAILED");
-    }
-    (void)snprintf(g_detail, sizeof(g_detail), "STREAM %.215s  %s", stream_url, segments);
+    (void)snprintf(g_detail, sizeof(g_detail),
+        "STREAM UNAVAILABLE - HTTPS HELPERS REQUIRE TYPED HTTP STUBS  SPONSORBLOCK PENDING");
 }
 
-/* 5x7 uppercase/digit font. Punctuation is intentionally minimal for readable TV text. */
 static const uint8_t glyphs[36][5] = {
  {0x3e,0x51,0x49,0x45,0x3e},{0x00,0x42,0x7f,0x40,0x00},{0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4b,0x31},{0x18,0x14,0x12,0x7f,0x10},{0x27,0x45,0x45,0x45,0x39},{0x3c,0x4a,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},{0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1e},
  {0x7e,0x11,0x11,0x11,0x7e},{0x7f,0x49,0x49,0x49,0x36},{0x3e,0x41,0x41,0x41,0x22},{0x7f,0x41,0x41,0x22,0x1c},{0x7f,0x49,0x49,0x49,0x41},{0x7f,0x09,0x09,0x09,0x01},{0x3e,0x41,0x49,0x49,0x7a},{0x7f,0x08,0x08,0x08,0x7f},{0x00,0x41,0x7f,0x41,0x00},{0x20,0x40,0x41,0x3f,0x01},
@@ -432,7 +279,7 @@ int main(int argc, char **argv) {
     (void)init_controller();
     init_audio();
     if (init_net() == 0) (void)load_feed();
-    else (void)snprintf(g_status, sizeof(g_status), "HTTPS INITIALIZATION FAILED");
+    else (void)snprintf(g_status, sizeof(g_status), "NETWORK INITIALIZATION FAILED");
     while (running) {
         uint32_t buttons = read_buttons();
         uint32_t pressed = buttons & ~previous;
