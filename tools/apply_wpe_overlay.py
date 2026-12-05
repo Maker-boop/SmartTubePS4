@@ -27,14 +27,10 @@ def main() -> int:
         print("SmartTube WPE UI and feed bridge overlay already applied")
         return 0
 
-    browser = replace_once(browser, "#include <wpe/webkit.h>\\n",
-        '#include <wpe/webkit.h>\\n#include "feed_bridge.h"\\n', "include feed bridge header")
+    browser = replace_once(browser, "#include <wpe/webkit.h>\n",
+        '#include <wpe/webkit.h>\n#include "feed_bridge.h"\n', "include feed bridge header")
 
-    handler_anchor = "void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)\\n{\\n    const std::string uri = webkit_uri_scheme_request_get_uri(request);\\n"
-    handler_replacement = "void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)\\n{\\n    const std::string uri = webkit_uri_scheme_request_get_uri(request);\\n    if (uri.find(\\"smarttube://home/api/search?\\") == 0) {\\n        smarttube_feed_serve(request);\\n        return;\\n    }\\n"
-    browser = replace_once(browser, handler_anchor, handler_replacement, "route SmartTube feed API")
-
-    handler_anchor = "// orbisweb:// pages (v00.24's wisp:// too): about, and the icon it shows (the package's own, sce_sys/icon0.png)\\n"
+    handler_anchor = "// orbisweb:// pages (v00.24's wisp:// too): about, and the icon it shows (the package's own, sce_sys/icon0.png)\n"
     handler = r'''/* SMARTTUBE_WPE_OVERLAY_V1 */
 void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 {
@@ -74,8 +70,8 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 '''
     browser = replace_once(browser, handler_anchor, handler + handler_anchor, "insert SmartTube URI handler")
 
-    scheme_anchor = '    webkit_web_context_register_uri_scheme(S.context, "wisp", serve_wisp_page, nullptr, nullptr);\\n'
-    browser = replace_once(browser, scheme_anchor, scheme_anchor + '    webkit_web_context_register_uri_scheme(S.context, "smarttube", serve_smarttube_page, nullptr, nullptr);\\n', "register SmartTube URI scheme")
+    scheme_anchor = '    webkit_web_context_register_uri_scheme(S.context, "wisp", serve_wisp_page, nullptr, nullptr);\n'
+    browser = replace_once(browser, scheme_anchor, scheme_anchor + '    webkit_web_context_register_uri_scheme(S.context, "smarttube", serve_smarttube_page, nullptr, nullptr);\n', "register SmartTube URI scheme")
 
     home_anchor = '''    // (v1.01) the last run's tabs again (Settings > General > Open the last tabs again), else the home page
     const std::string restore = wisp_setting("restore_tabs", "crash");
@@ -83,7 +79,7 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
     if (!want_restore || !restore_session())
         new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);
 '''
-    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\\n', "set SmartTube home")
+    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
 
     cmake_anchor = "target_include_directories(wisp BEFORE PRIVATE"
     cmake_insert = '''# SMARTTUBE_WPE_FEED_BRIDGE_V1
@@ -96,8 +92,8 @@ target_include_directories(wisp PRIVATE
 '''
     cmake = replace_once(cmake, cmake_anchor, cmake_insert + cmake_anchor, "add feed bridge to WPE UI target")
 
-    package_anchor = 'cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"\\n'
-    package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\\n', "stage SmartTube page")
+    package_anchor = 'cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"\n'
+    package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
 
     BROWSER.write_text(browser)
     CMAKE.write_text(cmake)
