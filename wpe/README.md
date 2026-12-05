@@ -27,7 +27,7 @@ changed. It only writes inside `vendor/orbisweb`.
 ## Not implemented yet
 
 The current page is the first in-app shell, not the complete SmartTube feed.
-The native InnerTube parser/PS4 transport is not yet connected to WebKit.
+The portable InnerTube request builder/parser is connected to a same-origin WPE URI endpoint. The WPE UI process uses libsoup's asynchronous HTTPS API and returns parsed video IDs/titles as JSON; it does not call the native SceHttp transport.
 Favorites, queue, search-result cards, player state, and remote input mapping
 still need implementation and console validation.
 
