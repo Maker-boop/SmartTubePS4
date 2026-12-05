@@ -8,9 +8,11 @@ ORBI = ROOT / "vendor" / "orbisweb"
 BROWSER = ORBI / "app" / "src" / "ui" / "browser.cpp"
 CMAKE = ORBI / "app" / "CMakeLists.txt"
 PACKAGE = ORBI / "app" / "package.sh"
+SETUP = ORBI / "scripts" / "setup-tree.sh"
 MARKER = "/* SMARTTUBE_WPE_OVERLAY_V1 */"
 FEED_MARKER = "# SMARTTUBE_WPE_FEED_BRIDGE_V1"
 TLS_MARKER = "# SMARTTUBE_WPE_TLS_BACKEND_V1"
+SETUP_MARKER = "# SMARTTUBE_WPE_BUILD_PATH_V1"
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
     count = source.count(old)
@@ -19,18 +21,24 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
     return source.replace(old, new, 1)
 
 def main() -> int:
-    if not BROWSER.is_file() or not PACKAGE.is_file() or not CMAKE.is_file():
+    if not BROWSER.is_file() or not PACKAGE.is_file() or not CMAKE.is_file() or not SETUP.is_file():
         raise RuntimeError("vendor/orbisweb is missing; initialize the pinned submodule recursively")
     browser = BROWSER.read_text()
     cmake = CMAKE.read_text()
     package = PACKAGE.read_text()
+    setup = SETUP.read_text()
     # Migrate an existing overlay: the UI-process libsoup bridge needs its own static TLS backend.
     if FEED_MARKER in cmake and TLS_MARKER not in cmake:
         cmake = replace_once(cmake, FEED_MARKER,
             FEED_MARKER + "\n" + TLS_MARKER + "\ntarget_link_libraries(wisp PRIVATE ${WISP_SYSROOT}/lib/libgioopenssl.a)",
             "link OpenSSL GIO module into SmartTube UI process")
-    if MARKER in browser and FEED_MARKER in cmake and TLS_MARKER in cmake and "smarttube/index.html" in package:
+    if SETUP_MARKER not in setup:
+        setup = replace_once(setup, 'PROJ="/mnt/e/PS4 Projects/Wisp"',
+            SETUP_MARKER + '\nPROJ="${WISP_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"',
+            "make OrbisWeb build path portable")
+    if MARKER in browser and FEED_MARKER in cmake and TLS_MARKER in cmake and SETUP_MARKER in setup and "smarttube/index.html" in package:
         CMAKE.write_text(cmake)
+        SETUP.write_text(setup)
         print("SmartTube WPE UI, feed bridge, and TLS backend overlay already applied")
         return 0
 
@@ -127,6 +135,7 @@ target_include_directories(wisp PRIVATE
     BROWSER.write_text(browser)
     CMAKE.write_text(cmake)
     PACKAGE.write_text(package)
+    SETUP.write_text(setup)
     print("Applied SmartTube WPE home page and asynchronous InnerTube feed bridge")
     return 0
 
