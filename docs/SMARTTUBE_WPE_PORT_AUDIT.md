@@ -92,11 +92,12 @@ behavior. In particular, its page-load path calls
 `ext::set_tab_adblock()`, and `add_page_scripts()` installs YouTube media
 capability limits. The README also advertises YouTube ad skipping.
 
-SmartTube's product path must explicitly opt out of ad skipping and ad blocking
-for the official player. Do not copy the upstream YouTube ad-skipping logic,
-do not inject scripts that suppress or skip advertisements, and do not extract
-direct media streams. Keep the official player controls and advertising
-behavior. Codec/height compatibility tuning may only be considered if it does
+SmartTube's product path explicitly opts out of OrbisWeb's built-in ad
+blocking for the SmartTube home tab and YouTube hosts. The overlay also disables
+the upstream YouTube ad-skipping script. Do not add scripts that suppress or
+skip advertisements, and do not extract direct media streams. Keep the official
+player controls and advertising behavior. User-installed extensions may still
+apply their own content rules and should be reviewed separately. Codec/height compatibility tuning may only be considered if it does
 not bypass the official player or alter ad behavior, and must be validated on
 the console.
 
@@ -130,7 +131,7 @@ the console.
 | Connect InnerTube parser to WPE UI | Source bridge added using async libsoup; compile and console test pending |
 | Add SmartTube internal WPE URI page | Home route and same-origin async search API added; overlay CI passed (not compiled) |
 | Replace browser home/chrome with SmartTube UI | SmartTube home page and result cards; full browser chrome redesign pending |
-| Integrate official YouTube playback with ads/controls intact | Result selection opens official YouTube watch page in same WPE view; in-page embed pending |
+| Integrate official YouTube playback with ads/controls intact | Official iframe embed added; player/ad behavior still requires PS4 validation |
 | Build all OrbisWeb processes and package | Pending |
 | Test on a jailbroken PS4 | Pending |
 
