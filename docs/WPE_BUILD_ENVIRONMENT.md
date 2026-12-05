@@ -1,0 +1,73 @@
+# Reproducible WPE PS4 build environment
+
+Status: runner contract and gated workflow added. No WPE binary or PKG has been built yet.
+
+## First deliverable
+
+The first output is an upstream-runtime smoke-test PKG built from the pinned OrbisWeb source with the SmartTube overlay applied. It must contain four PS4 executables:
+
+- eboot.bin — WPE UI process
+- wisp-web.bin — WebKit web process
+- wisp-web-gpu.bin — WebKit GPU web process
+- wisp-net.bin — WebKit network process
+
+It must also contain ICU data, fonts, fontconfig, CA certificates, WebKit resources, extension resources, and wisp/smarttube/index.html. This first package retains upstream OrbisWeb title/content identity. It is a runtime integration test, not the final branded SmartTube PKG.
+
+## Immutable source pins
+
+| Input | Required revision |
+|---|---|
+| OrbisWeb | 5fd69213bb8f3a7174dc4cef7ed125ca0eff6de9 |
+| ps4-kit | a4f7bfb54a08f6a217cc7129800b60078052e3ad |
+| ps4-kit patch | vendor/orbisweb/patches/ps4-kit/ps4-kit-wisp.patch from pinned OrbisWeb |
+| WPE WebKit | WPE WebKit 2.54.2 plus every ordered patch in vendor/orbisweb/patches/webkit |
+| Mesa | ps4-kit Mesa baseline plus OrbisWeb Zink commits and Mesa patch |
+
+Do not silently advance any pin. A pin change requires a reviewed update and clean build.
+
+## Runner requirements
+
+Use a dedicated Linux x86_64 Ubuntu 22.04/24.04 or WSL2 Ubuntu runner. A stock GitHub-hosted runner is not the target: the build needs persistent multi-stage source/build caches and the custom OpenOrbis PS4 toolchain.
+
+Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores. The preflight hard minimum is 24 GiB RAM and 160 GiB free. Start with WISP_JOBS=4 on a 32 GiB host. Upstream reports WebCore compile processes can use 1-3 GiB each. Keep build trees on the Linux filesystem, not a mounted Windows drive.
+
+## Required runner layout
+
+- ~/ps4-kit — exact ps4-kit checkout, with OrbisWeb patch applied and toolchain built
+- ~/ps4kit-build — kit build output, host tools, PS4 sysroot, and kit Mesa source
+- ~/wisp — symlink to this repository's vendor/orbisweb checkout
+- ~/wisp-build — persistent WPE dependency, Mesa, WebKit, sysroot, logs, and package build tree
+- ~/pschrome-build/src/icu and ~/pschrome-build/build/icu-host — native ICU source and host tools expected by upstream dependency build
+
+The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
+
+tools/wpe-build-preflight.sh checks source pins, patch state, directories/tools, RAM, disk, cross-file, and overlay markers. It stops before multi-hour compilation if requirements are not met.
+
+## Build sequence
+
+The manual workflow .github/workflows/wpe-ps4-build.yml is restricted to a self-hosted runner labelled wpe-ps4. It runs:
+
+1. Validate pinned source and provisioned ps4-kit.
+2. Run portable upstream setup-tree.sh.
+3. Build static dependency sysroot.
+4. Build Mesa EGL/GLES/Zink.
+5. Build GStreamer/FFmpeg media stack.
+6. Build and pack standard WebKit.
+7. Build and pack the GPU WebKit variant.
+8. Fetch Noto fonts and apply the SmartTube overlay.
+9. Build/package all four PS4 executables and runtime assets.
+10. Verify staged ELF binaries/assets and upload the PKG, manifest, and logs.
+
+The upstream app build/package scripts link and stage all four processes. A package is rejected if a process or required runtime asset is missing.
+
+## Running it
+
+After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90. Keep the runner home and wisp-build between runs or builds restart from scratch.
+
+This workflow is manual and self-hosted. It does not use GitHub's small hosted runners or install/patch a toolchain from an unverified source.
+
+## Acceptance and limits
+
+A green workflow proves cross-compilation and package staging only. It does not prove installation, firmware compatibility, or YouTube playback. Console testing remains required for startup, controller input, TLS, audio/video codecs, cookies, official YouTube embed, normal ads/controls, memory, and process cleanup.
+
+The initial package keeps upstream OrbisWeb title/content identity so the runtime port can be validated before changing app identity. Branding/title/content-ID changes and final SmartTube distribution packaging are a separate gate. Preserve GPL-2.0-or-later and all dependency notices/source obligations.
