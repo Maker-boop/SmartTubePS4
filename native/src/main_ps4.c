@@ -15,8 +15,14 @@
 
 #include "feed.h"
 
-/* Real SceHttp/SceSsl ABI (OpenOrbis v0.5.1 headers declare these as
-   `void f();`, hiding the ids and status codes we need). */
+/* Real SceHttp/SceSsl ABI plus Net ABI return-value compatibility. */
+/* The toolchain image's Net.h declares these symbols as void, but their
+   PS4 ABI returns an initialization status and an allocated pool id.
+   Distinct C names keep the compiler declarations separate while binding
+   to the exact exported PS4 symbol names. */
+extern int32_t sceNetInit_rc(void) __asm__("sceNetInit");
+extern int32_t sceNetPoolCreate_rc(const char *name, int32_t size,
+                                   int32_t flags) __asm__("sceNetPoolCreate");
 extern int32_t sceSslInit(size_t poolSize);
 extern int32_t sceSslTerm(void);
 extern int32_t sceHttpInit(int32_t memId, int32_t sslId, size_t poolSize);
@@ -111,10 +117,10 @@ static int init_video(void) {
 static int32_t ssl_stage_init(void) {
     int32_t rc;
     if (g_ssl_id >= 0) return 0;
-    rc = sceNetInit();
+    rc = sceNetInit_rc();
     if (rc < 0) return rc;
     g_net_ready = 1;
-    g_net_pool_id = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+    g_net_pool_id = sceNetPoolCreate_rc("SmartTubePS4", NET_POOL_SIZE, 0);
     if (g_net_pool_id < 0) { (void)sceNetTerm(); g_net_ready = 0; return g_net_pool_id; }
     rc = sceSslInit(SSL_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; (void)sceNetTerm(); g_net_ready = 0; return rc; }
