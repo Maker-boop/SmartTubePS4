@@ -44,9 +44,12 @@ the following:
 
 The upstream scripts assume a prepared home-directory layout:
 `~/ps4-kit`, `~/wisp`, `~/wisp-build`, and (for ICU host tools)
-`~/pschrome-build`. They use WSL-oriented paths and environment variables.
-A hosted Ubuntu job cannot safely run these scripts until those inputs and
-storage/toolchain requirements are provisioned and checked.
+`~/pschrome-build`. The SmartTube overlay makes `setup-tree.sh` resolve its
+project directory from its own location (or `WISP_PROJECT_DIR`) instead of the
+upstream developer's hard-coded Windows drive path. The toolchain and large
+build inputs are still mandatory; a hosted Ubuntu job cannot safely run these
+scripts until those inputs and storage/toolchain requirements are provisioned
+and checked.
 
 ## Required build sequence
 
