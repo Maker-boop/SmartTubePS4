@@ -21,7 +21,8 @@ It must also contain ICU data, fonts, fontconfig, CA certificates, WebKit resour
 | ps4-kit | a4f7bfb54a08f6a217cc7129800b60078052e3ad |
 | ps4-kit patch | vendor/orbisweb/patches/ps4-kit/ps4-kit-wisp.patch from pinned OrbisWeb |
 | WPE WebKit | WPE WebKit 2.54.2 plus every ordered patch in vendor/orbisweb/patches/webkit |
-| Mesa | ps4-kit Mesa baseline plus OrbisWeb Zink commits and Mesa patch |
+| Mesa | ps4-kit source on ps4-kit branch; OrbisWeb worktree on wisp-egl with Zink commits and Mesa patch |
+| Dawn | OrbisWeb worktree on wisp branch, based on Dawn v20261120.121236 plus pinned DEPS and PS4 patches |
 
 Do not silently advance any pin. A pin change requires a reviewed update and clean build.
 
@@ -39,7 +40,7 @@ Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores.
 - ~/wisp-build — persistent WPE dependency, Mesa, WebKit, sysroot, logs, and package build tree
 - ~/pschrome-build/src/icu and ~/pschrome-build/build/icu-host — native ICU source and host tools expected by upstream dependency build
 
-The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
+The preflight also enforces the WebKit wisp, Mesa wisp-egl, Dawn wisp, and kit Mesa ps4-kit branches. The workflow manifest records the exact commit SHA of each source tree so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
 
 tools/wpe-build-preflight.sh checks source pins, patch state, directories/tools, RAM, disk, cross-file, and overlay markers. It stops before multi-hour compilation if requirements are not met.
 
