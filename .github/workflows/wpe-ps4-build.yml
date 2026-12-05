@@ -149,6 +149,16 @@ jobs:
             echo "WebKit: $(git -C "$WB/src/WebKit" rev-parse HEAD)"
             echo "Mesa Zink: $(git -C "$WB/src/mesa" rev-parse HEAD)"
             echo "Dawn: $(git -C "$WB/src/dawn" rev-parse HEAD)"
+            # Record dirty/untracked state too: Mesa carries a deliberate local patch,
+            # so HEAD SHAs alone do not fully identify the source actually compiled.
+            for source_tree in "$HOME/ps4-kit" "$WB/src/WebKit" "$WB/src/mesa" "$WB/src/dawn"; do
+              label="$(basename "$source_tree")"
+              status_file="$GITHUB_WORKSPACE/wpe-output/${label}-git-status.txt"
+              git -C "$source_tree" status --porcelain=v1 --untracked-files=all > "$status_file"
+              diff_hash="$(git -C "$source_tree" diff --binary HEAD | sha256sum | awk '{print $1}')"
+              echo "$label tracked-diff SHA256: $diff_hash"
+              echo "$label working-tree status: $status_file"
+            done
             echo "WISP_VERSION: $WISP_VERSION"
             echo "WISP_JOBS: $WISP_JOBS"
             echo "PS4 target: $PS4_TARGET"
