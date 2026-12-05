@@ -59,6 +59,17 @@ jobs:
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/build-deps.sh" 2>&1 | tee "$WISP_LOGS/smarttube-deps.log"
 
+      - name: Verify PS4 HTTPS bridge dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          test -s "$WISP_SYSROOT/lib/libgioopenssl.a"
+          test -s "$WISP_SYSROOT/lib/liblibsoup-3.0.a" || test -s "$WISP_SYSROOT/lib/libsoup-3.0.a" || test -s "$WISP_SYSROOT/lib/libsoup-3.0.a"
+          "$WB/host/bin/ps4-pkg-config" --exists gio-2.0 gio-unix-2.0 gmodule-2.0 libsoup-3.0
+          "$WB/host/bin/ps4-pkg-config" --cflags-only-I libsoup-3.0
+          echo "PS4 libsoup 3 and static OpenSSL GIO backend are present"
+
       - name: Build Mesa EGL GLES and Zink
         shell: bash
         run: |
