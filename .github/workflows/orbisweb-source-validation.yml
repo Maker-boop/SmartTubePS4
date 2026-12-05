@@ -1,0 +1,82 @@
+name: Validate OrbisWeb WPE source pin
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".gitmodules"
+      - "vendor/orbisweb"
+      - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - ".github/workflows/orbisweb-source-validation.yml"
+  push:
+    branches: [feature/orbisweb-wpe-base]
+    paths:
+      - ".gitmodules"
+      - "vendor/orbisweb"
+      - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - ".github/workflows/orbisweb-source-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-orbisweb-source:
+    name: Validate pinned OrbisWeb source (not a WPE build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SmartTubePS4 with recursive submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify exact upstream revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="5fd69213bb8f3a7174dc4cef7ed125ca0eff6de9"
+          actual="$(git -C vendor/orbisweb rev-parse HEAD)"
+          printf 'Expected OrbisWeb: %s\nActual OrbisWeb:   %s\n' "$expected" "$actual"
+          test "$actual" = "$expected"
+          git submodule status --recursive
+
+      - name: Verify documented upstream build entry points
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_files=(
+            vendor/orbisweb/README.md
+            vendor/orbisweb/LICENSE
+            vendor/orbisweb/docs/BUILDING.md
+            vendor/orbisweb/app/build.sh
+            vendor/orbisweb/scripts/setup-tree.sh
+            vendor/orbisweb/scripts/build-deps.sh
+            vendor/orbisweb/scripts/build-mesa.sh
+            vendor/orbisweb/scripts/build-webkit.sh
+            vendor/orbisweb/scripts/pack-webkit.sh
+          )
+          for file in "${required_files[@]}"; do
+            test -s "$file" || { echo "Missing required upstream file: $file"; exit 1; }
+            echo "OK: $file"
+          done
+
+      - name: Publish source validation manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p validation-output
+          {
+            echo "SmartTubePS4 OrbisWeb source validation"
+            echo "OrbisWeb repository: https://github.com/iHaiDeeZ/OrbisWeb"
+            echo "Pinned revision: $(git -C vendor/orbisweb rev-parse HEAD)"
+            echo "Validation result: source pin and documented build entry points verified"
+            echo "Build result: NOT RUN"
+            echo "Reason: upstream requires the custom ps4-kit/WSL cross-build and a multi-stage dependency, Mesa, WebKit, and app build."
+          } > validation-output/orbisweb-source-validation.txt
+
+      - name: Upload validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrbisWeb-source-validation
+          if-no-files-found: error
+          path: validation-output/orbisweb-source-validation.txt
