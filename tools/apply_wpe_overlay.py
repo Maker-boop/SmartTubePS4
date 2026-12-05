@@ -81,6 +81,26 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 '''
     browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
 
+    adblock_anchor = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view))
+        if (const int i = tab_index(view); i >= 0)
+            ext::set_tab_adblock(S.tabs[i].id, !site_of(page_host(webkit_web_view_get_uri(view))).ads);
+'''
+    adblock_replacement = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view)) {
+        if (const int i = tab_index(view); i >= 0) {
+            const std::string host = page_host(webkit_web_view_get_uri(view));
+            const bool smarttube_or_youtube = host == "home" || host == "youtube.com" ||
+                host == "youtube-nocookie.com" || host.find(".youtube.com") != std::string::npos ||
+                host.find(".youtube-nocookie.com") != std::string::npos;
+            ext::set_tab_adblock(S.tabs[i].id, !(smarttube_or_youtube || site_of(host).ads));
+        }
+    }
+'''
+    browser = replace_once(browser, adblock_anchor, adblock_replacement, "allow official YouTube ads in SmartTube")
+    browser = replace_once(browser,
+        'if (ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
+        'if (false && ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
+        "disable YouTube ad-skipping script")
+
     cmake_anchor = "target_include_directories(wisp BEFORE PRIVATE"
     cmake_insert = '''# SMARTTUBE_WPE_FEED_BRIDGE_V1
 target_sources(wisp PRIVATE
