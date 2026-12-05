@@ -81,6 +81,8 @@ jobs:
           grep -q 'SMARTTUBE_WPE_FEED_BRIDGE_V1' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'SMARTTUBE_WPE_TLS_BACKEND_V1' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'libgioopenssl.a' vendor/orbisweb/app/CMakeLists.txt
+          grep -q 'SMARTTUBE_WPE_BUILD_PATH_V1' vendor/orbisweb/scripts/setup-tree.sh
+          grep -q 'WISP_PROJECT_DIR' vendor/orbisweb/scripts/setup-tree.sh
           grep -q 'innertube.c' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'soup_session_send_and_read_async' wpe/src/feed_bridge.cpp
           grep -q 'g_io_openssl_load(nullptr)' wpe/src/feed_bridge.cpp
