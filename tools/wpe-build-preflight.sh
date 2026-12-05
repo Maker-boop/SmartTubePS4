@@ -33,10 +33,12 @@ need_dir "$KIT_BUILD/host-tools"
 need_dir "$KIT_BUILD/src/mesa"
 if test -e "$HOME/wisp" && ! test -L "$HOME/wisp"; then fail "$HOME/wisp exists and is not a symlink; refusing to replace it."; fi
 ln -sfn "$ORBI" "$HOME/wisp"
-for f in scripts/env.sh scripts/setup-tree.sh scripts/build-deps.sh scripts/build-mesa.sh scripts/build-media.sh scripts/build-webkit.sh scripts/pack-webkit.sh scripts/get-noto-fonts.sh app/build.sh app/package.sh; do need_file "$ORBI/$f"; done
+for f in scripts/env.sh scripts/setup-tree.sh scripts/build-deps.sh scripts/build-mesa.sh scripts/build-media.sh scripts/build-dawn.sh scripts/build-webkit.sh scripts/pack-webkit.sh scripts/get-noto-fonts.sh app/build.sh app/package.sh; do need_file "$ORBI/$f"; done
 need_dir "$WB/src/WebKit"
 need_file "$WB/src/WebKit/CMakeLists.txt"
 need_dir "$WB/src/mesa"
+need_dir "$WB/src/dawn"
+need_file "$WB/src/dawn/CMakeLists.txt"
 need_dir "$HOME/pschrome-build/build/icu-host"
 need_dir "$HOME/pschrome-build/src/icu"
 source "$KIT/toolchain/env.sh"
