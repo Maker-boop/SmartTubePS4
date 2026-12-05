@@ -109,17 +109,9 @@ static int init_video(void) {
 static int32_t ssl_stage_init(void) {
     int32_t rc;
     if (g_ssl_id >= 0) return 0;
-    rc = sceNetInit();
-    if (rc < 0) {
-        snprintf(g_status, sizeof(g_status), "NET_INIT=%d", (int)rc);
-        return rc;
-    }
-    rc = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
-    if (rc < 0) {
-        snprintf(g_status, sizeof(g_status), "NET_POOL=%d", (int)rc);
-        (void)sceNetTerm();
-        return rc;
-    }
+    /* OpenOrbis declares both network setup functions as void. */
+    sceNetInit();
+    sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
     g_net_ready = 1;
     rc = sceSslInit(SSL_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetTerm(); g_net_ready = 0; return rc; }
