@@ -2,6 +2,20 @@
 
 Status: runner contract and gated workflow added. No WPE binary or PKG has been built yet.
 
+## Important: the existing PKG workflow is not the WPE build
+
+The repository's regular `.github/workflows/build.yml` workflow still builds the
+native C/framebuffer application using the OpenOrbis toolchain and the root
+`Makefile`. Its `SmartTubePS4-v2.9.1-PKG` artifact is a native-app package,
+not an OrbisWeb/WPE package. A successful run of that workflow must never be
+reported as proof that WebKit, the four WPE processes, the SmartTube WPE page,
+or the WPE runtime assets were built.
+
+Only `.github/workflows/wpe-ps4-build.yml`, running on a provisioned
+`[self-hosted, linux, x64, wpe-ps4]` runner, is intended to produce the
+four-process WPE package. Until that workflow completes successfully and its
+artifact is inspected, there is no WPE-enabled SmartTube PS4 PKG.
+
 ## First deliverable
 
 The first output is an upstream-runtime smoke-test PKG built from the pinned OrbisWeb source with the SmartTube overlay applied. It must contain four PS4 executables:
