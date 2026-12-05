@@ -54,7 +54,10 @@ int32_t feed_format_status(const feed_diag_t *d, char *out, size_t out_cap)
         n = snprintf(out, out_cap, "HTTP_INIT host=%s", d->host);
         break;
     case FEED_STAGE_NET_CONN:
-        n = snprintf(out, out_cap, "NET_CONN host=%s", d->host);
+        n = snprintf(out, out_cap, "NET_CONN=%ld host=%s", (long)d->code, d->host);
+        break;
+    case FEED_STAGE_HTTP_REQUEST:
+        n = snprintf(out, out_cap, "HTTP_REQUEST=%ld host=%s", (long)d->code, d->host);
         break;
     case FEED_STAGE_HTTP_STATUS:
         n = snprintf(out, out_cap, "HTTP_STATUS=%ld host=%s",
@@ -152,7 +155,7 @@ int32_t feed_fetch_search(const feed_transport_t *t, const char *query,
             t->close(t->ctx);
         }
         free(body);
-        return fail(diag, FEED_STAGE_NET_CONN, rc);
+        return fail(diag, FEED_STAGE_HTTP_REQUEST, rc);
     }
 
     status = t->http_status(t->ctx);
