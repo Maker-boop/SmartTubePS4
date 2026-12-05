@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>SmartTube PS4</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#f5f7fb;background:#10131b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#26314b 0,#10131b 58%)}
+main{width:min(100% - 64px,1100px);margin:0 auto;padding:9vh 0 48px}
+.brand{display:flex;align-items:center;gap:16px;margin-bottom:8vh}
+.mark{width:54px;height:54px;border-radius:16px;background:#e62117;display:grid;place-items:center;font-size:26px;font-weight:900}
+h1{font-size:clamp(30px,5vw,52px);margin:0;letter-spacing:-1.5px}
+.tag{color:#9da9bd;margin-top:5px;font-size:16px}
+h2{font-size:25px;margin:0 0 18px}
+.search{display:flex;gap:12px;max-width:850px}
+input{min-width:0;flex:1;background:#202838;color:white;border:1px solid #43516a;border-radius:12px;padding:18px 20px;font-size:20px;outline:none}
+input:focus{border-color:#f04a43}
+button{border:0;border-radius:12px;background:#e62117;color:white;font-size:19px;font-weight:700;padding:0 28px}
+button:focus,input:focus{outline:3px solid #ff8d86;outline-offset:3px}
+.hint{color:#9da9bd;font-size:15px;margin-top:18px}
+.tiles{display:flex;gap:14px;flex-wrap:wrap;margin-top:7vh}
+.tile{background:#1b2230;border:1px solid #303c51;border-radius:14px;padding:17px 20px;color:#dce4f1}
+footer{color:#75839a;font-size:13px;margin-top:8vh}
+@media(max-width:600px){main{width:calc(100% - 32px)}.search{flex-direction:column}button{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<header class="brand"><div class="mark">▶</div><div><h1>SmartTube</h1><div class="tag">YouTube, built for your TV</div></div></header>
+<section aria-labelledby="search-title">
+<h2 id="search-title">Find something to watch</h2>
+<form class="search" id="search-form">
+<input id="query" name="q" type="search" maxlength="180" placeholder="Search videos and channels" autocomplete="off" autofocus>
+<button type="submit">Search</button>
+</form>
+<p class="hint">Use your controller to select the search box, enter a title, and choose Search.</p>
+</section>
+<div class="tiles"><div class="tile">Search YouTube</div><div class="tile">Official YouTube playback</div><div class="tile">Controller-friendly layout</div></div>
+<footer>SmartTube PS4 · Playback uses YouTube's official website and player. YouTube controls and advertising remain enabled.</footer>
+</main>
+<script>
+(() => {
+  const form = document.getElementById('search-form');
+  const input = document.getElementById('query');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const q = input.value.trim();
+    if (!q) { input.focus(); return; }
+    location.href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+  });
+})();
+</script>
+</body>
+</html>
