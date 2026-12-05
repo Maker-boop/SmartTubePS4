@@ -156,7 +156,16 @@ jobs:
               status_file="$GITHUB_WORKSPACE/wpe-output/${label}-git-status.txt"
               git -C "$source_tree" status --porcelain=v1 --untracked-files=all > "$status_file"
               diff_hash="$(git -C "$source_tree" diff --binary HEAD | sha256sum | awk '{print $1}')"
+              # git diff omits untracked files. Hash every tracked and non-ignored
+              # untracked source file as well, in stable path order.
+              files_manifest="$GITHUB_WORKSPACE/wpe-output/${label}-source-files.sha256"
+              while IFS= read -r -d '' relative_path; do
+                sha256sum "$source_tree/$relative_path"
+              done < <(git -C "$source_tree" ls-files --cached --others --exclude-standard -z | sort -z) > "$files_manifest"
+              files_hash="$(sha256sum "$files_manifest" | awk '{print $1}')"
               echo "$label tracked-diff SHA256: $diff_hash"
+              echo "$label source-file manifest SHA256: $files_hash"
+              echo "$label source-file manifest: $files_manifest"
               echo "$label working-tree status: $status_file"
             done
             echo "WISP_VERSION: $WISP_VERSION"
