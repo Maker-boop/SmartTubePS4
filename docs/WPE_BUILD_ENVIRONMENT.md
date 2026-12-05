@@ -52,11 +52,12 @@ The manual workflow .github/workflows/wpe-ps4-build.yml is restricted to a self-
 3. Build static dependency sysroot.
 4. Build Mesa EGL/GLES/Zink.
 5. Build GStreamer/FFmpeg media stack.
-6. Build and pack standard WebKit.
-7. Build and pack the GPU WebKit variant.
-8. Fetch Noto fonts and apply the SmartTube overlay.
-9. Build/package all four PS4 executables and runtime assets.
-10. Verify staged ELF binaries/assets and upload the PKG, manifest, and logs.
+6. Build Dawn for the WebGPU-enabled GPU process.
+7. Build and pack standard WebKit.
+8. Build and pack the GPU WebKit variant.
+9. Fetch Noto fonts and apply the SmartTube overlay.
+10. Build/package all four PS4 executables and runtime assets.
+11. Verify staged ELF binaries/assets and upload the PKG, manifest, and logs.
 
 The upstream app build/package scripts link and stage all four processes. A package is rejected if a process or required runtime asset is missing.
 
