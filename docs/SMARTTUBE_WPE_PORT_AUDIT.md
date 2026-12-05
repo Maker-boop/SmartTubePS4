@@ -40,77 +40,99 @@ response parser:
 - `native/src/feed.c`
 - `native/src/feed.h`
 
-The feed parser is platform-independent C99. However, the current
-`native/src/main_ps4.c` combines several concerns in one file:
+The feed parser is platform-independent C99. The PS4-specific `sceNet`,
+`sceSsl`, and `sceHttp` callbacks have now been moved out of the framebuffer
+main into:
 
-- framebuffer allocation and presentation
-- DualShock input
-- PS4 network, TLS, and HTTP initialization
-- the `feed_transport_t` callbacks
-- feed result storage and native list rendering
+- `native/src/ps4_http_transport.c`
+- `native/src/ps4_http_transport.h`
 
-The current feed transport uses PS4 `sceHttp` APIs. It should be extracted
-from the framebuffer main loop before it is reused in the WPE-based UI. The
-native framebuffer `main()` must not be linked into OrbisWeb's UI target.
+`native/src/main_ps4.c` now consumes the transport through
+`smarttube_http_transport()`, and calls
+`smarttube_http_transport_shutdown()` during exit. The Makefile includes the
+new transport object. This refactor passed the OpenOrbis native build and
+produced a PKG, but it has not yet been tested on a console.
 
-## 3. Recommended integration seam
+The current native `main()` still owns framebuffer allocation/presentation,
+DualShock input, feed result storage, and native list rendering. It must not be
+linked into OrbisWeb's UI target.
 
-The lowest-risk port is to retain OrbisWeb's process/runtime and replace only
-its user-facing browser experience in stages:
+## 3. Verified WPE integration seam
 
-1. **Keep the WPE runtime intact.** Preserve the upstream process manager,
-   memory management, WPE platform, and package layout.
-2. **Extract the SmartTube feed service.** Move the transport callbacks and
-   feed lifecycle into a small C module with explicit init, fetch, and cleanup
-   functions. Keep `feed.c` and `innertube.c` independent of UI code.
-3. **Add a SmartTube internal page.** Use OrbisWeb's existing WebKit view and
-   URI-scheme/page-serving mechanisms for a SmartTube home/search page. Do not
-   start another browser process or launch the PS4 system browser.
-4. **Connect results to the page.** Pass video IDs and titles through a
-   bounded, escaped data interface; do not interpolate untrusted titles into
-   executable JavaScript or raw HTML.
-5. **Add official playback.** Load the official YouTube embed/player in the
-   existing WPE view, with user-visible player controls and YouTube-required
-   advertising intact. Do not enable upstream ad-skipping behavior in the
-   SmartTube product path, and do not extract direct media streams.
-6. **Package all runtime pieces.** Preserve the three child/UI executable
-   relationship, ICU/font/certificate assets, app metadata, and upstream
-   license notices/source obligations.
+Source inspection at the pinned commit found a concrete path for an
+in-app SmartTube surface without launching the PS4 system browser:
 
-## 4. Important compatibility and risk checks
+1. Keep OrbisWeb's WPE process/runtime and `browser_run()` as the foundation.
+2. Add a dedicated URI scheme such as `smarttube://` alongside the existing
+   `orbisweb://` and `wisp://` registrations in `setup_webkit()`.
+3. Route `smarttube://home`, `smarttube://search`, and a playback route
+   through a SmartTube page handler. The existing `serve_wisp_page()`
+   demonstrates the WebKit URI-scheme response mechanism, using
+   `webkit_uri_scheme_request_finish()` with a memory-backed stream.
+4. Use the existing WebKit view and WPE frame/input pipeline. The first
+   integration should replace OrbisWeb's default home destination and browser
+   chrome with SmartTube branding/navigation; it must not open a second browser
+   or invoke the PS4 system browser.
+5. Connect the existing portable `feed.c` / `innertube.c` code to the page
+   using a bounded data bridge. Titles and IDs are untrusted input: HTML-escape
+   text and JSON-encode values; never concatenate titles into executable
+   JavaScript.
+6. Load the official YouTube embed/player in that same WPE view, with visible
+   player controls and YouTube-required advertising intact.
+
+This is an integration seam identified in source, not a completed port. The
+upstream `browser.cpp` has existing navigation, tabs, and toolbar behavior, so
+SmartTube branding/full-screen behavior must be intentionally adapted rather
+than assumed to happen automatically.
+
+## 4. Playback and ad-policy guardrails
+
+The pinned OrbisWeb source includes browser ad-blocking and YouTube-specific
+behavior. In particular, its page-load path calls
+`ext::set_tab_adblock()`, and `add_page_scripts()` installs YouTube media
+capability limits. The README also advertises YouTube ad skipping.
+
+SmartTube's product path must explicitly opt out of ad skipping and ad blocking
+for the official player. Do not copy the upstream YouTube ad-skipping logic,
+do not inject scripts that suppress or skip advertisements, and do not extract
+direct media streams. Keep the official player controls and advertising
+behavior. Codec/height compatibility tuning may only be considered if it does
+not bypass the official player or alter ad behavior, and must be validated on
+the console.
+
+## 5. Compatibility, build, and licensing risks
 
 - The upstream project documents WSL + its custom `ps4-kit` cross-toolchain,
-  plus dependency, Mesa, WebKit, and app build stages. The GitHub source
+  plus dependency, Mesa, WebKit, and app build stages. The SmartTube source
   validation workflow does not perform these builds.
 - The upstream README says its browser was tested on PS4 Pro firmware 14.00
   and original PS4 firmware 13.52. That is not proof of compatibility with
-  every console model or firmware, including this project's target.
+  every console model or firmware, including this project's target firmware.
 - The upstream app documents a 448 MiB default flexible-memory pool and a
-  seven-local-process limit. SmartTube's additional page/feed/player behavior
-  must be tested against those limits.
+  seven-local-process limit. SmartTube's page/feed/player behavior must be
+  tested against those limits.
 - YouTube playback in WPE must be validated on-console for codec support,
   DRM/EME requirements, cookies, TLS, user-agent behavior, remote-control
   input, audio output, and memory use. A page loading successfully is not proof
   that video playback works.
-- OrbisWeb's README advertises YouTube ad skipping. SmartTube's intended
-  official-player path must not inherit that behavior; preserve the official
-  player's controls and ads.
 - OrbisWeb is GPL-2.0-or-later and contains separately licensed dependencies.
   Preserve notices and meet the applicable corresponding-source obligations
   before distributing a combined package.
 
-## 5. Current milestone status
+## 6. Current milestone status
 
 | Milestone | Status |
 |---|---|
 | Pin upstream OrbisWeb source | Done |
 | Verify pinned source and build entry points in CI | Done |
 | Audit upstream process and package structure | Done (source inspection) |
-| Extract SmartTube feed service from framebuffer main | Not started |
-| Add SmartTube internal WPE page | Not started |
-| Integrate official YouTube embed | Not started |
-| Build all OrbisWeb processes and package | Not started |
-| Test on a jailbroken PS4 | Not started |
+| Extract PS4 HTTP transport from framebuffer main | Done (native CI build passed) |
+| Separate a WPE-ready feed-service interface | Pending |
+| Add SmartTube internal WPE URI page | Pending |
+| Replace browser home/chrome with SmartTube UI | Pending |
+| Integrate official YouTube embed with ads/controls intact | Pending |
+| Build all OrbisWeb processes and package | Pending |
+| Test on a jailbroken PS4 | Pending |
 
 No WPE-enabled SmartTube PKG should be published as a release until the full
 multi-process package builds and is tested on the target console.
