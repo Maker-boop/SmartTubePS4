@@ -27,8 +27,8 @@ extern int32_t sceHttpDeleteTemplate(int32_t templateId);
 extern int32_t sceHttpCreateConnectionWithURL(int32_t templateId,
                                               const char *url, int32_t keepalive);
 extern int32_t sceHttpDeleteConnection(int32_t connectionId);
-extern int32_t sceHttpCreateRequestWithURL(int32_t connId, int32_t method,
-                                           const char *url, uint64_t contentLength);
+extern int32_t sceHttpCreateRequest(int32_t connId, int32_t method,
+                                    const char *path, uint64_t contentLength);
 extern int32_t sceHttpDeleteRequest(int32_t requestId);
 extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
                                        const char *value, uint32_t mode);
@@ -63,7 +63,7 @@ static innertube_result_t g_results;
 static feed_diag_t g_diag;
 static int g_video_count, g_selected, g_scroll, g_search_index;
 static char g_status[STATUS_CAPACITY] = "STARTING";
-static int g_net_ready, g_ssl_id = -1, g_http_id = -1;
+static int g_net_ready, g_net_pool_id = -1, g_ssl_id = -1, g_http_id = -1;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
 static int32_t g_user_id = -1, g_video_handle = -1;
@@ -111,9 +111,13 @@ static int init_video(void) {
 static int32_t ssl_stage_init(void) {
     int32_t rc;
     if (g_ssl_id >= 0) return 0;
-    sceNetInit(); (void)sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0); g_net_ready = 1;
+    rc = sceNetInit();
+    if (rc < 0) return rc;
+    g_net_ready = 1;
+    g_net_pool_id = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+    if (g_net_pool_id < 0) { (void)sceNetTerm(); g_net_ready = 0; return g_net_pool_id; }
     rc = sceSslInit(SSL_POOL_SIZE);
-    if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetTerm(); g_net_ready = 0; return rc; }
+    if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; (void)sceNetTerm(); g_net_ready = 0; return rc; }
     g_ssl_id = rc;
     return 0;
 }
@@ -122,19 +126,21 @@ static int32_t http_stage_init(void) {
     int32_t rc;
     if (g_http_id >= 0) return 0;
     if (g_ssl_id < 0) return -1;
-    rc = sceHttpInit(0, g_ssl_id, HTTP_POOL_SIZE);
+    if (g_net_pool_id < 0) return -1;
+    rc = sceHttpInit(g_net_pool_id, g_ssl_id, HTTP_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "HTTP_INIT=%d", (int)rc); return rc; }
     g_http_id = rc;
     return 0;
 }
 static int init_http(void) {
     if (ssl_stage_init() < 0) return -1;
-    if (http_stage_init() < 0) { (void)sceSslTerm(); g_ssl_id = -1; (void)sceNetTerm(); g_net_ready = 0; return -1; }
+    if (http_stage_init() < 0) { (void)sceSslTerm(); g_ssl_id = -1; if (g_net_pool_id >= 0) { (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; } (void)sceNetTerm(); g_net_ready = 0; return -1; }
     return 0;
 }
 static void shutdown_http(void) {
     if (g_http_id >= 0) { (void)sceHttpTerm(g_http_id); g_http_id = -1; }
     if (g_ssl_id >= 0) { (void)sceSslTerm(); g_ssl_id = -1; }
+    if (g_net_pool_id >= 0) { (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; }
     if (g_net_ready) { (void)sceNetTerm(); g_net_ready = 0; }
 }
 
@@ -161,8 +167,8 @@ static int32_t tp_send_request(void *ctx, const char *host, const char *path,
                                const char *body, size_t body_len) {
     (void)ctx; (void)host; (void)path; (void)user_agent;
     if (g_req.conn_id < 0) return -1;
-    g_req.request_id = sceHttpCreateRequestWithURL(g_req.conn_id, ORBIS_METHOD_POST,
-                                                   FEED_PATH, (uint64_t)body_len);
+    g_req.request_id = sceHttpCreateRequest(g_req.conn_id, ORBIS_METHOD_POST,
+                                            path, (uint64_t)body_len);
     if (g_req.request_id < 0) return g_req.request_id;
     { int32_t rc = sceHttpAddRequestHeader(g_req.request_id, "Accept", "application/json", 0); if (rc < 0) return rc; }
     { int32_t rc = sceHttpAddRequestHeader(g_req.request_id, "Content-Type",
