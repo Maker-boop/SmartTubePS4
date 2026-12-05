@@ -1,0 +1,150 @@
+name: Build SmartTubePS4 WPE PS4 package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (XX.YY), for example 02.90"
+        required: true
+        default: "02.90"
+        type: string
+      jobs:
+        description: "Parallel compile jobs (4 recommended on 32 GiB RAM)"
+        required: true
+        default: "4"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smarttube-wpe-ps4-build
+  cancel-in-progress: false
+
+jobs:
+  build-wpe-ps4:
+    name: Cross-build WPE and package all PS4 processes
+    runs-on: [self-hosted, linux, x64, wpe-ps4]
+    timeout-minutes: 1440
+    env:
+      WISP_JOBS: ${{ inputs.jobs }}
+      WISP_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout SmartTubePS4 and pinned OrbisWeb
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Validate provisioned runner and immutable pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$WISP_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Version must be XX.YY"; exit 1; }
+          [[ "$WISP_JOBS" =~ ^[1-8]$ ]] || { echo "Jobs must be 1-8"; exit 1; }
+          bash tools/wpe-build-preflight.sh | tee wpe-preflight.txt
+
+      - name: Prepare upstream build tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/ps4-kit/toolchain/env.sh"
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/setup-tree.sh"
+
+      - name: Build static dependency sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-deps.sh" 2>&1 | tee "$WISP_LOGS/smarttube-deps.log"
+
+      - name: Build Mesa EGL GLES and Zink
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-mesa.sh" 2>&1 | tee "$WISP_LOGS/smarttube-mesa.log"
+
+      - name: Build GStreamer and FFmpeg media stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-media.sh" 2>&1 | tee "$WISP_LOGS/smarttube-media.log"
+
+      - name: Build and pack standard WPE WebKit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit.log"
+          bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-pack.log"
+
+      - name: Build and pack GPU WebKit variant
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit.log"
+          WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit-pack.log"
+
+      - name: Fetch runtime fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/get-noto-fonts.sh"
+
+      - name: Build four PS4 processes and package runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          python3 "$GITHUB_WORKSPACE/tools/apply_wpe_overlay.py"
+          WISP_VERSION="$WISP_VERSION" bash "$HOME/wisp/app/build.sh" 2>&1 | tee "$WISP_LOGS/smarttube-app-package.log"
+
+      - name: Verify all executables and runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          STAGE="$WB/build/app/stage"
+          PKG="$HOME/wisp/out/OrbisWeb-v$WISP_VERSION.pkg"
+          for f in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do
+            test -s "$STAGE/$f"
+            file "$STAGE/$f" | grep -q ELF
+          done
+          test -s "$STAGE/wisp/smarttube/index.html"
+          find "$STAGE/wisp" -maxdepth 1 -type f -name 'icudt*l.dat' -print -quit | grep -q .
+          test -s "$STAGE/wisp/cacert.pem"
+          test -s "$STAGE/wisp/fonts.conf"
+          test -s "$STAGE/wisp/fonts/noto/NotoSansCJK-Regular.ttc"
+          test -s "$PKG"
+          mkdir -p "$GITHUB_WORKSPACE/wpe-output/logs"
+          cp "$PKG" "$GITHUB_WORKSPACE/wpe-output/"
+          cp "$WISP_LOGS"/smarttube-*.log "$GITHUB_WORKSPACE/wpe-output/logs/"
+          {
+            echo "SmartTubePS4 WPE cross-build"
+            echo "OrbisWeb: $(git -C vendor/orbisweb rev-parse HEAD)"
+            echo "ps4-kit: $(git -C "$HOME/ps4-kit" rev-parse HEAD)"
+            echo "WISP_VERSION: $WISP_VERSION"
+            echo "WISP_JOBS: $WISP_JOBS"
+            echo "PS4 target: $PS4_TARGET"
+            echo "Package: $(basename "$PKG")"
+            echo "SHA256: $(sha256sum "$PKG" | awk '{print $1}')"
+            echo "Executables: eboot.bin, wisp-web.bin, wisp-web-gpu.bin, wisp-net.bin"
+            echo "Runtime assets: ICU, Noto fonts, fontconfig, CA certificates, WebKit data, SmartTube page"
+            echo "Package identity: upstream OrbisWeb smoke-test identity; final SmartTube branding is a later gate"
+          } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
+
+      - name: Upload WPE build outputs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartTubePS4-WPE-PS4-${{ inputs.version }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            wpe-output/*
+            wpe-preflight.txt
