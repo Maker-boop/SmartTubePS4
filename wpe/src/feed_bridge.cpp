@@ -19,6 +19,9 @@
 #include <string>
 #include <vector>
 
+/* This bridge runs in the UI process, not the TLS-enabled network child. */
+extern "C" void g_io_openssl_load(GIOModule *module);
+
 namespace {
 
 constexpr const char *kEndpoint = "https://www.youtube.com/youtubei/v1/search";
@@ -157,6 +160,12 @@ extern "C" void smarttube_feed_serve(WebKitURISchemeRequest *request)
     if (body_length <= 0) {
         finish_error(request, "Search term could not be encoded", 400);
         return;
+    }
+
+    static gsize tls_backend_loaded = 0;
+    if (g_once_init_enter(&tls_backend_loaded)) {
+        g_io_openssl_load(nullptr);
+        g_once_init_leave(&tls_backend_loaded, 1);
     }
 
     SoupSession *session = soup_session_new();
