@@ -145,7 +145,9 @@ static void shutdown_audio(void) {
 static int init_net(void) {
     sceNetInit();
     g_net_ready = 1;
-    g_net_pool = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+    sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+g_net_pool = 0;
+
     if (g_net_pool < 0) return -1;
     return 0;
 }
