@@ -14,34 +14,7 @@
 #include <orbis/libkernel.h>
 
 #include "feed.h"
-
-/* Real SceHttp/SceSsl ABI plus Net ABI return-value compatibility. */
-/* The toolchain image's Net.h declares these symbols as void, but their
-   PS4 ABI returns an initialization status and an allocated pool id.
-   Distinct C names keep the compiler declarations separate while binding
-   to the exact exported PS4 symbol names. */
-extern int32_t sceNetInit_rc(void) __asm__("sceNetInit");
-extern int32_t sceNetPoolCreate_rc(const char *name, int32_t size,
-                                   int32_t flags) __asm__("sceNetPoolCreate");
-extern int32_t sceSslInit(size_t poolSize);
-extern int32_t sceSslTerm(void);
-extern int32_t sceHttpInit(int32_t memId, int32_t sslId, size_t poolSize);
-extern int32_t sceHttpTerm(int32_t httpCtxId);
-extern int32_t sceHttpCreateTemplate(int32_t httpCtxId, const char *userAgent,
-                                     int32_t httpVer, int32_t proxy);
-extern int32_t sceHttpDeleteTemplate(int32_t templateId);
-extern int32_t sceHttpCreateConnectionWithURL(int32_t templateId,
-                                              const char *url, int32_t keepalive);
-extern int32_t sceHttpDeleteConnection(int32_t connectionId);
-extern int32_t sceHttpCreateRequest(int32_t connId, int32_t method,
-                                    const char *path, uint64_t contentLength);
-extern int32_t sceHttpDeleteRequest(int32_t requestId);
-extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
-                                       const char *value, uint32_t mode);
-extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_t size);
-extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
-extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
-extern int32_t sceHttpsDisableOption(int32_t id, uint32_t flags);
+#include "ps4_http_transport.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -49,12 +22,6 @@ extern int32_t sceHttpsDisableOption(int32_t id, uint32_t flags);
 #define FRAME_BUFFER_ALIGN 0x200000
 #define FRAME_INTERVAL_US 16000
 #define OPAQUE 0x80000000u
-#define ORBIS_METHOD_POST 1
-#define ORBIS_HTTP_VERSION_1_1 2
-#define ORBIS_HTTPS_FLAG_SERVER_VERIFY 0x00000001u
-#define NET_POOL_SIZE (16 * 1024)
-#define HTTP_POOL_SIZE (1024 * 1024)
-#define SSL_POOL_SIZE (1024 * 1024)
 #define MAX_VIDEOS 24
 #define TITLE_CAPACITY 128
 #define STATUS_CAPACITY 160
@@ -69,7 +36,6 @@ static innertube_result_t g_results;
 static feed_diag_t g_diag;
 static int g_video_count, g_selected, g_scroll, g_search_index;
 static char g_status[STATUS_CAPACITY] = "STARTING";
-static int g_net_ready, g_net_pool_id = -1, g_ssl_id = -1, g_http_id = -1;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
 static int32_t g_user_id = -1, g_video_handle = -1;
@@ -79,131 +45,6 @@ static size_t g_video_mem_size;
 static uint32_t *g_frames[FRAME_BUFFER_COUNT];
 static int g_frame_index;
 static int64_t g_flip_arg;
-
-/* Handles for one in-flight InnerTube request, driven by feed_transport_t. */
-static struct { int32_t template_id, conn_id, request_id; char url[192]; } g_req =
-    {-1, -1, -1, {0}};
-
-static void init_user(void) {
-    OrbisUserServiceInitializeParams p;
-    memset(&p, 0, sizeof(p)); p.priority = 0x2BC;
-    (void)sceUserServiceInitialize(&p);
-    if (sceUserServiceGetInitialUser(&g_user_id) != 0 || g_user_id < 0) g_user_id = -1;
-}
-static void shutdown_video(void) {
-    if (g_video_handle >= 0) { (void)sceVideoOutUnregisterBuffers(g_video_handle, 0); (void)sceVideoOutClose(g_video_handle); g_video_handle = -1; }
-    if (g_video_mem) { (void)sceKernelMunmap(g_video_mem, g_video_mem_size); g_video_mem = NULL; }
-    if (g_video_mem_size) { (void)sceKernelReleaseDirectMemory(g_video_mem_offset, g_video_mem_size); g_video_mem_size = 0; }
-}
-static int init_video(void) {
-    const size_t fs = (size_t)SCREEN_W * SCREEN_H * 4;
-    OrbisVideoOutBufferAttribute a;
-    int32_t rc; size_t i;
-    g_video_handle = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);
-    if (g_video_handle < 0) return -1;
-    g_video_mem_size = ((fs * FRAME_BUFFER_COUNT + FRAME_BUFFER_ALIGN - 1) / FRAME_BUFFER_ALIGN) * FRAME_BUFFER_ALIGN;
-    rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video_mem_size, FRAME_BUFFER_ALIGN, 3, &g_video_mem_offset);
-    if (rc < 0) { shutdown_video(); return -1; }
-    rc = sceKernelMapDirectMemory(&g_video_mem, g_video_mem_size, 0x33, 0, g_video_mem_offset, FRAME_BUFFER_ALIGN);
-    if (rc < 0) { g_video_mem = NULL; shutdown_video(); return -1; }
-    memset(g_video_mem, 0, g_video_mem_size);
-    for (i = 0; i < FRAME_BUFFER_COUNT; ++i) g_frames[i] = (uint32_t *)((uint8_t *)g_video_mem + fs * i);
-    sceVideoOutSetBufferAttribute(&a, VIDEO_PIXEL_FORMAT, VIDEO_TILING_LINEAR, VIDEO_ASPECT_RATIO_16_9, SCREEN_W, SCREEN_H, SCREEN_W);
-    rc = sceVideoOutRegisterBuffers(g_video_handle, 0, (void *const *)g_frames, FRAME_BUFFER_COUNT, &a);
-    if (rc < 0) { shutdown_video(); return -1; }
-    return 0;
-}
-/* Stage 1: net pool + TLS context. Reports SSL_INIT on failure. */
-static int32_t ssl_stage_init(void) {
-    int32_t rc;
-    if (g_ssl_id >= 0) return 0;
-    rc = sceNetInit_rc();
-    if (rc < 0) return rc;
-    g_net_ready = 1;
-    g_net_pool_id = sceNetPoolCreate_rc("SmartTubePS4", NET_POOL_SIZE, 0);
-    if (g_net_pool_id < 0) { (void)sceNetTerm(); g_net_ready = 0; return g_net_pool_id; }
-    rc = sceSslInit(SSL_POOL_SIZE);
-    if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; (void)sceNetTerm(); g_net_ready = 0; return rc; }
-    g_ssl_id = rc;
-    return 0;
-}
-/* Stage 2: HTTP context. Reports HTTP_INIT on failure. */
-static int32_t http_stage_init(void) {
-    int32_t rc;
-    if (g_http_id >= 0) return 0;
-    if (g_ssl_id < 0) return -1;
-    if (g_net_pool_id < 0) return -1;
-    rc = sceHttpInit(g_net_pool_id, g_ssl_id, HTTP_POOL_SIZE);
-    if (rc < 0) { snprintf(g_status, sizeof(g_status), "HTTP_INIT=%d", (int)rc); return rc; }
-    g_http_id = rc;
-    return 0;
-}
-static int init_http(void) {
-    if (ssl_stage_init() < 0) return -1;
-    if (http_stage_init() < 0) { (void)sceSslTerm(); g_ssl_id = -1; if (g_net_pool_id >= 0) { (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; } (void)sceNetTerm(); g_net_ready = 0; return -1; }
-    return 0;
-}
-static void shutdown_http(void) {
-    if (g_http_id >= 0) { (void)sceHttpTerm(g_http_id); g_http_id = -1; }
-    if (g_ssl_id >= 0) { (void)sceSslTerm(); g_ssl_id = -1; }
-    if (g_net_pool_id >= 0) { (void)sceNetPoolDestroy(g_net_pool_id); g_net_pool_id = -1; }
-    if (g_net_ready) { (void)sceNetTerm(); g_net_ready = 0; }
-}
-
-/* ---- feed_transport_t callbacks backed by libSceSsl / libSceHttp ---- */
-static int32_t tp_ssl_init(void *ctx) { (void)ctx; return ssl_stage_init(); }
-static int32_t tp_http_init(void *ctx) { (void)ctx; return http_stage_init(); }
-static int32_t tp_net_conn(void *ctx, const char *host, int32_t port) {
-    (void)ctx; (void)port;
-    if (g_http_id < 0) return -1;
-    snprintf(g_req.url, sizeof(g_req.url), "https://%s%s", host, FEED_PATH);
-    /* The VR User-Agent must ride on the template: a mismatched UA with
-       clientName ANDROID_VR is answered with HTTP 400. */
-    g_req.template_id = sceHttpCreateTemplate(g_http_id, FEED_USER_AGENT, ORBIS_HTTP_VERSION_1_1, 1);
-    if (g_req.template_id < 0) return g_req.template_id;
-    g_req.conn_id = sceHttpCreateConnectionWithURL(g_req.template_id, g_req.url, 1);
-    if (g_req.conn_id < 0) {
-        (void)sceHttpDeleteTemplate(g_req.template_id); g_req.template_id = -1;
-        return g_req.conn_id;
-    }
-    return 0;
-}
-static int32_t tp_send_request(void *ctx, const char *host, const char *path,
-                               const char *content_type, const char *user_agent,
-                               const char *body, size_t body_len) {
-    (void)ctx; (void)host; (void)path; (void)user_agent;
-    if (g_req.conn_id < 0) return -1;
-    g_req.request_id = sceHttpCreateRequest(g_req.conn_id, ORBIS_METHOD_POST,
-                                            path, (uint64_t)body_len);
-    if (g_req.request_id < 0) return g_req.request_id;
-    { int32_t rc = sceHttpAddRequestHeader(g_req.request_id, "Accept", "application/json", 0); if (rc < 0) return rc; }
-    { int32_t rc = sceHttpAddRequestHeader(g_req.request_id, "Content-Type",
-                                  content_type ? content_type : FEED_CONTENT_TYPE, 0); if (rc < 0) return rc; }
-    { int32_t rc = sceHttpSendRequest(g_req.request_id, body, body_len); if (rc < 0) return rc; }
-    return 0;
-}
-static int32_t tp_http_status(void *ctx) {
-    int32_t code = 0;
-    (void)ctx;
-    if (g_req.request_id < 0) return -1;
-    if (sceHttpGetStatusCode(g_req.request_id, &code) < 0) return -1;
-    return code;
-}
-static int32_t tp_read_data(void *ctx, char *buf, size_t cap) {
-    (void)ctx;
-    if (g_req.request_id < 0 || cap == 0) return -1;
-    return sceHttpReadData(g_req.request_id, buf, (uint32_t)cap);
-}
-static void tp_close(void *ctx) {
-    (void)ctx;
-    if (g_req.request_id >= 0) { (void)sceHttpDeleteRequest(g_req.request_id); g_req.request_id = -1; }
-    if (g_req.conn_id >= 0) { (void)sceHttpDeleteConnection(g_req.conn_id); g_req.conn_id = -1; }
-    if (g_req.template_id >= 0) { (void)sceHttpDeleteTemplate(g_req.template_id); g_req.template_id = -1; }
-}
-static const feed_transport_t g_transport = {
-    tp_ssl_init, tp_http_init, tp_net_conn, tp_send_request,
-    tp_http_status, tp_read_data, tp_close, NULL
-};
 
 static int add_video(const char *id, const char *title) {
     VideoItem *v;
@@ -215,7 +56,7 @@ static void fetch_feed(void) {
     int32_t i;
     g_video_count=g_selected=g_scroll=0;
     g_status[0]='\0';
-    (void)feed_fetch_search(&g_transport, g_searches[g_search_index], &g_results, &g_diag);
+    (void)feed_fetch_search(smarttube_http_transport(), g_searches[g_search_index], &g_results, &g_diag);
     for (i=0;i<g_results.count&&g_video_count<MAX_VIDEOS;++i)
         (void)add_video(g_results.items[i].video_id, g_results.items[i].title);
     /* One line naming the first failing stage (SSL_INIT / HTTP_INIT / NET_CONN /
@@ -239,13 +80,13 @@ static void render(void){uint32_t *fb=g_frames[g_frame_index];int row;if(!fb)ret
     if(!g_video_count){char msg[STATUS_CAPACITY+32];snprintf(msg,sizeof(msg),"NO VIDEOS - %s",g_status);text(fb,128,507,msg,2,rgb(190,198,210));}
     fill(fb,80,970,1760,55,rgb(22,26,35));text(fb,104,988,"UP DOWN SCROLL",2,rgb(150,164,188));text(fb,560,988,"TRIANGLE SEARCH",2,rgb(150,164,188));text(fb,1480,988,"OPTIONS EXIT",2,rgb(150,164,188));
 }
-int main(int argc,char **argv){int running=1;uint32_t prev=0;(void)argc;(void)argv;setvbuf(stdout,NULL,_IONBF,0);init_user();if(init_video()!=0){shutdown_video();return 1;}if(g_user_id>=0)(void)scePadInit();if(init_http()==0)fetch_feed();
+int main(int argc,char **argv){int running=1;uint32_t prev=0;(void)argc;(void)argv;setvbuf(stdout,NULL,_IONBF,0);init_user();if(init_video()!=0){shutdown_video();return 1;}if(g_user_id>=0)(void)scePadInit();if(smarttube_http_transport_init()==0)fetch_feed();
     while(running){OrbisPadData d;uint32_t buttons=0,pressed;memset(&d,0,sizeof(d));if(g_user_id>=0&&scePadReadState(0,&d)==0)buttons=d.buttons;pressed=buttons&~prev;
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=0;
         if(pressed&ORBIS_PAD_BUTTON_UP&&g_selected>0)--g_selected;
         if(pressed&ORBIS_PAD_BUTTON_DOWN&&g_selected+1<g_video_count)++g_selected;
         if(g_selected<g_scroll)g_scroll=g_selected;
         if(g_selected>=g_scroll+VISIBLE_ROWS)g_scroll=g_selected-VISIBLE_ROWS+1;
-        if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));if(g_http_id>=0)fetch_feed();}
+        if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));if(smarttube_http_transport_ready())fetch_feed();}
         render();(void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;prev=buttons;sceKernelUsleep(FRAME_INTERVAL_US);}
-    shutdown_http();shutdown_video();return 0;}
+    smarttube_http_transport_shutdown();shutdown_video();return 0;}
