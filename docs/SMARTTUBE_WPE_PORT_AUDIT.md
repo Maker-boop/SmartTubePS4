@@ -127,10 +127,10 @@ the console.
 | Verify pinned source and build entry points in CI | Done |
 | Audit upstream process and package structure | Done (source inspection) |
 | Extract PS4 HTTP transport from framebuffer main | Done (native CI build passed) |
-| Separate a WPE-ready feed-service interface | Pending |
-| Add SmartTube internal WPE URI page | First shell added; CI overlay application passed (not compiled) |
-| Replace browser home/chrome with SmartTube UI | Home route changed; full chrome redesign pending |
-| Integrate official YouTube embed with ads/controls intact | Official YouTube search navigation only; embed/player integration pending |
+| Connect InnerTube parser to WPE UI | Source bridge added using async libsoup; compile and console test pending |
+| Add SmartTube internal WPE URI page | Home route and same-origin async search API added; overlay CI passed (not compiled) |
+| Replace browser home/chrome with SmartTube UI | SmartTube home page and result cards; full browser chrome redesign pending |
+| Integrate official YouTube playback with ads/controls intact | Result selection opens official YouTube watch page in same WPE view; in-page embed pending |
 | Build all OrbisWeb processes and package | Pending |
 | Test on a jailbroken PS4 | Pending |
 
