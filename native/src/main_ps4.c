@@ -15,13 +15,35 @@
 #include <string.h>
 
 #include <orbis/AudioOut.h>
-#include <orbis/Http.h>
 #include <orbis/Net.h>
 #include <orbis/Pad.h>
-#include <orbis/Ssl.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
+
+/* Real SceHttp/SceSsl ABI (OpenOrbis v0.5.1 headers declare these as
+   `void f();`, hiding the ids and status codes we need). */
+extern int32_t sceSslInit(size_t poolSize);
+extern int32_t sceSslTerm(void);
+extern int32_t sceHttpInit(int32_t memId, int32_t sslId, size_t poolSize);
+extern int32_t sceHttpTerm(int32_t httpCtxId);
+extern int32_t sceHttpCreateTemplate(int32_t httpCtxId, const char *userAgent,
+                                     int32_t httpVer, int32_t proxy);
+extern int32_t sceHttpDeleteTemplate(int32_t templateId);
+extern int32_t sceHttpCreateConnectionWithURL(int32_t templateId,
+                                              const char *url, int32_t keepalive);
+extern int32_t sceHttpDeleteConnection(int32_t connectionId);
+extern int32_t sceHttpCreateRequestWithURL(int32_t connId, int32_t method,
+                                           const char *url,
+                                           uint64_t contentLength);
+extern int32_t sceHttpDeleteRequest(int32_t requestId);
+extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
+                                       const char *value, uint32_t mode);
+extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData,
+                                  size_t size);
+extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
+extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
+extern int32_t sceHttpsDisableOption(int32_t id, uint32_t flags);
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -31,7 +53,10 @@
 #define FRAME_INTERVAL_US 16000
 #define OPAQUE 0x80000000u
 
-/* OpenOrbis does not declare this constant; Http.h:117 takes the raw flag. */
+/* Method/version/flag values from master's _types/http.h; v0.5.1 has none. */
+#define ORBIS_METHOD_GET 0
+#define ORBIS_METHOD_POST 1
+#define ORBIS_HTTP_VERSION_1_1 2
 #define ORBIS_HTTPS_FLAG_SERVER_VERIFY 0x00000001u
 
 #define NET_POOL_SIZE  (16 * 1024)
