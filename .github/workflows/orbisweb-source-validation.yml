@@ -9,6 +9,7 @@ on:
       - "docs/ORBisWEB_WPE_INTEGRATION.md"
       - "wpe/**"
       - "tools/apply_wpe_overlay.py"
+      - "validation/**"
       - ".github/workflows/orbisweb-source-validation.yml"
   push:
     branches: [feature/orbisweb-wpe-base]
