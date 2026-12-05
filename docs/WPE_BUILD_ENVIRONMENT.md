@@ -72,7 +72,7 @@ The manual workflow .github/workflows/wpe-ps4-build.yml is restricted to a self-
 8. Build and pack the GPU WebKit variant.
 9. Fetch Noto fonts and apply the SmartTube overlay.
 10. Build/package all four PS4 executables and runtime assets.
-11. Verify staged ELF binaries/assets and upload the PKG, manifest, and logs.
+11. Verify staged PS4 executables/assets and upload the PKG, source manifests, build manifest, and logs.
 
 The upstream app build/package scripts link and stage all four processes. A package is rejected if a process or required runtime asset is missing. The verifier checks non-empty staged binaries and records their file types; it does not assume a PS4 SELF wrapper has plain ELF magic.
 
