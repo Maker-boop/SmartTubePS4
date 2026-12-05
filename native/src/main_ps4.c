@@ -125,7 +125,6 @@ static int32_t http_stage_init(void) {
     rc = sceHttpInit(0, g_ssl_id, HTTP_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "HTTP_INIT=%d", (int)rc); return rc; }
     g_http_id = rc;
-    (void)sceHttpsDisableOption(g_http_id, ORBIS_HTTPS_FLAG_SERVER_VERIFY);
     return 0;
 }
 static int init_http(void) {
@@ -140,8 +139,8 @@ static void shutdown_http(void) {
 }
 
 /* ---- feed_transport_t callbacks backed by libSceSsl / libSceHttp ---- */
-static int32_t tp_ssl_init(void *ctx) { (void)ctx; return ssl_stage_init() < 0 ? -1 : 0; }
-static int32_t tp_http_init(void *ctx) { (void)ctx; return http_stage_init() < 0 ? -1 : 0; }
+static int32_t tp_ssl_init(void *ctx) { (void)ctx; return ssl_stage_init(); }
+static int32_t tp_http_init(void *ctx) { (void)ctx; return http_stage_init(); }
 static int32_t tp_net_conn(void *ctx, const char *host, int32_t port) {
     (void)ctx; (void)port;
     if (g_http_id < 0) return -1;
