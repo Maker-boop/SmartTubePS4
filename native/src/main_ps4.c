@@ -35,7 +35,6 @@ extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
 extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_t size);
 extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
-extern int32_t sceHttpsDisableOption(int32_t id, uint32_t flags);
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -45,7 +44,6 @@ extern int32_t sceHttpsDisableOption(int32_t id, uint32_t flags);
 #define OPAQUE 0x80000000u
 #define ORBIS_METHOD_POST 1
 #define ORBIS_HTTP_VERSION_1_1 2
-#define ORBIS_HTTPS_FLAG_SERVER_VERIFY 0x00000001u
 #define NET_POOL_SIZE (16 * 1024)
 #define HTTP_POOL_SIZE (1024 * 1024)
 #define SSL_POOL_SIZE (1024 * 1024)
@@ -111,7 +109,18 @@ static int init_video(void) {
 static int32_t ssl_stage_init(void) {
     int32_t rc;
     if (g_ssl_id >= 0) return 0;
-    sceNetInit(); (void)sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0); g_net_ready = 1;
+    rc = sceNetInit();
+    if (rc < 0) {
+        snprintf(g_status, sizeof(g_status), "NET_INIT=%d", (int)rc);
+        return rc;
+    }
+    rc = sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
+    if (rc < 0) {
+        snprintf(g_status, sizeof(g_status), "NET_POOL=%d", (int)rc);
+        (void)sceNetTerm();
+        return rc;
+    }
+    g_net_ready = 1;
     rc = sceSslInit(SSL_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "SSL_INIT=%d", (int)rc); (void)sceNetTerm(); g_net_ready = 0; return rc; }
     g_ssl_id = rc;
@@ -125,7 +134,7 @@ static int32_t http_stage_init(void) {
     rc = sceHttpInit(0, g_ssl_id, HTTP_POOL_SIZE);
     if (rc < 0) { snprintf(g_status, sizeof(g_status), "HTTP_INIT=%d", (int)rc); return rc; }
     g_http_id = rc;
-    (void)sceHttpsDisableOption(g_http_id, ORBIS_HTTPS_FLAG_SERVER_VERIFY);
+    /* Keep the platform's default TLS server-certificate verification enabled. */
     return 0;
 }
 static int init_http(void) {
@@ -148,12 +157,13 @@ static int32_t tp_net_conn(void *ctx, const char *host, int32_t port) {
     snprintf(g_req.url, sizeof(g_req.url), "https://%s%s", host, FEED_PATH);
     /* The VR User-Agent must ride on the template: a mismatched UA with
        clientName ANDROID_VR is answered with HTTP 400. */
-    g_req.template_id = sceHttpCreateTemplate(g_http_id, FEED_USER_AGENT, ORBIS_HTTP_VERSION_1_1, 1);
-    if (g_req.template_id < 0) return -1;
+    g_req.template_id = sceHttpCreateTemplate(g_http_id, FEED_USER_AGENT, ORBIS_HTTP_VERSION_1_1, 0);
+    if (g_req.template_id < 0) return g_req.template_id;
     g_req.conn_id = sceHttpCreateConnectionWithURL(g_req.template_id, g_req.url, 1);
     if (g_req.conn_id < 0) {
+        int32_t rc = g_req.conn_id;
         (void)sceHttpDeleteTemplate(g_req.template_id); g_req.template_id = -1;
-        return -1;
+        return rc;
     }
     return 0;
 }
@@ -164,11 +174,16 @@ static int32_t tp_send_request(void *ctx, const char *host, const char *path,
     if (g_req.conn_id < 0) return -1;
     g_req.request_id = sceHttpCreateRequestWithURL(g_req.conn_id, ORBIS_METHOD_POST,
                                                    g_req.url, (uint64_t)body_len);
-    if (g_req.request_id < 0) return -1;
-    (void)sceHttpAddRequestHeader(g_req.request_id, "Accept", "application/json", 0);
-    (void)sceHttpAddRequestHeader(g_req.request_id, "Content-Type",
-                                  content_type ? content_type : FEED_CONTENT_TYPE, 0);
-    if (sceHttpSendRequest(g_req.request_id, body, body_len) < 0) return -1;
+    if (g_req.request_id < 0) return g_req.request_id;
+    {
+        int32_t rc = sceHttpAddRequestHeader(g_req.request_id, "Accept", "application/json", 0);
+        if (rc < 0) return rc;
+        rc = sceHttpAddRequestHeader(g_req.request_id, "Content-Type",
+                                     content_type ? content_type : FEED_CONTENT_TYPE, 0);
+        if (rc < 0) return rc;
+        rc = sceHttpSendRequest(g_req.request_id, body, body_len);
+        if (rc < 0) return rc;
+    }
     return 0;
 }
 static int32_t tp_http_status(void *ctx) {
