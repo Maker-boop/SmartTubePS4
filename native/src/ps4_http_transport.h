@@ -3,7 +3,7 @@
 
 #include "feed.h"
 
-/* Initialize the PS4 network/TLS/HTTP stack and expose the feed transport. */
+/* Feed transport adapter; feed callbacks initialize PS4 networking lazily. */
 const feed_transport_t *smarttube_http_transport(void);
 void smarttube_http_transport_shutdown(void);
 
