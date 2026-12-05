@@ -20,6 +20,9 @@ on:
       - ".gitmodules"
       - "vendor/orbisweb"
       - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "docs/WPE_BUILD_ENVIRONMENT.md"
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/wpe-build-preflight.sh"
       - "wpe/**"
       - "tools/apply_wpe_overlay.py"
       - ".github/workflows/orbisweb-source-validation.yml"
@@ -114,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n tools/wpe-build-preflight.sh
-          grep -q 'runs-on: \\[self-hosted, linux, x64, wpe-ps4\\]' .github/workflows/wpe-ps4-build.yml
+          grep -q 'self-hosted, linux, x64, wpe-ps4' .github/workflows/wpe-ps4-build.yml
           grep -q 'build-dawn.sh' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-web-gpu.bin' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-net.bin' .github/workflows/wpe-ps4-build.yml
