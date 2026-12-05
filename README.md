@@ -1,26 +1,95 @@
-# SmartTube PS4 v2.9 — cloud build
+# SmartTubePS4
 
-This repository contains the v2.8 development source archive and the v2.9 native PS4 build starter.
+An open-source SmartTube-style client for the PlayStation 4, written in C against the
+[OpenOrbis PS4 toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) and packaged as a
+`.pkg` you can install on a homebrew-enabled console.
 
-## v2.9 scope
-- OpenOrbis-targeted native C entry point.
-- SDL2 basic 1080p screen.
-- DualShock 4 initialization and button polling via libScePad.
-- GitHub Actions workflow to compile and package a PKG artifact.
+This is an early milestone, not a working YouTube client. **v2.9** is a native UI shell: it boots
+straight into the `libSceVideoOut` framebuffer, polls a DualShock 4 through `libScePad`, and brings
+up `libSceAudioOut` and `libSceNet` so later milestones have real audio and network paths to build on.
+There is no video decoding, no playback and no ad blocking yet — see [Limitations](#limitations).
 
-This is a development milestone, not a verified release. The build must pass in GitHub Actions, and the resulting PKG must still be installed and tested on the target jailbroken PS4. A successful compile alone does not prove compatibility with firmware 14.02 / GoldHEN 2.4b18.14.
+## Download v2.9
 
-## Build
-Open **Actions** → **Build SmartTube PS4 v2.9 PKG** → **Run workflow**. Download the `SmartTubePS4-v2.9-PKG` artifact from the completed run.
+Grab the release here:
 
-## Not included in v2.9
-No YouTube playback, ad blocking, SponsorBlock integration, or sponsor skipping is implemented in this native milestone. SDL2's static library references PS4 audio output symbols, so the audio output stub is linked to satisfy SDL2; this milestone does not implement app audio playback.
+**https://github.com/Maker-boop/SmartTubePS4/releases/tag/v2.9**
 
+The asset is **`SmartTubePS4-v2.9.pkg`** (about 6.3 MB).
 
-## v2.9 native PS4 milestone
+Title ID: `STBP00001` — Content ID: `IV0000-STBP00001_00-SMARTTUBEPS42900`
 
-The v2.9 target is a minimal native PS4 application: an SDL2-rendered status screen plus direct OpenOrbis DualShock 4 polling through `libScePad` and `libSceUserService`. It does not include YouTube playback, SponsorBlock integration, networking, or video decoding.
+## Install and run
 
-The cloud workflow uses the OpenOrbis toolchain Docker image for the PS4 compile/link/package steps and builds OpenOrbis `create-fself` v1.3 as a static Linux helper for the final EBOOT conversion. The PS4 package's required app files are `eboot.bin`, `sce_sys/param.sfo`, and `sce_sys/icon0.png`; optional sample LiveArea assets are not treated as required dependencies.
+You need a PS4 with homebrew enabled (a jailbroken console running a homebrew enabler). How you
+install a `.pkg` depends on your firmware and on which homebrew loader/enabler you run — the loaders
+differ from firmware to firmware, so use the install method your loader documents:
 
-A successful CI package build is not proof of boot compatibility. The resulting PKG must still be installed and tested on the target PS4 firmware/GoldHEN setup.
+1. Copy `SmartTubePS4-v2.9.pkg` to the console — usually onto a USB drive or by transferring it to
+   the console's storage.
+2. Install the package with your loader's package installer (the same flow you use for any other
+   homebrew `.pkg` on your setup).
+3. Launch **SmartTube PS4** from the PS4 home screen.
+
+## What you see on screen
+
+The app takes over the display and draws its own 1080p screen (no system UI, no SDL):
+
+- **SMARTTUBE PS4 — V2.9 DEV BUILD** at the top.
+- A **DualShock 4 input** panel. When a pad is picked up through `libSceUserService` / `libScePad` it
+  reads **CONTROLLER READY** (otherwise **CONTROLLER WAIT**).
+- **PRESS CROSS** changes to **CROSS PRESSED** while you hold **CROSS** — that is live button input.
+- **OPTIONS EXIT** — press **OPTIONS** on the controller to quit back to the home screen.
+
+The screen redraws at roughly 60 Hz.
+
+## Build locally
+
+### Prerequisites
+
+- The OpenOrbis PS4 toolchain, with `OO_PS4_TOOLCHAIN` pointing at it. The released toolchain
+  (v0.5.4 or newer) is recommended — the CI Docker image currently ships v0.5.1.
+- `clang` and `ld.lld` (the toolchain's own versions are fine).
+- `PkgTool.Core`, which ships inside the toolchain at `$OO_PS4_TOOLCHAIN/bin/linux/`.
+- `create-fself`. The released toolchain ships one at `$OO_PS4_TOOLCHAIN/bin/linux/create-fself`.
+  If yours does not, build [OpenOrbis/create-fself](https://github.com/OpenOrbis/create-fself) `v1.3`
+  from source and drop the binary at `.tools/create-fself` in this repository — the Makefile looks
+  there first, then falls back to the toolchain.
+
+### Build the package
+
+```sh
+export OO_PS4_TOOLCHAIN=/path/to/OpenOrbis-PS4-Toolchain
+make
+```
+
+`make` compiles `native/src/main_ps4.c`, links it against the Sce stubs it uses
+(`libSceUserService`, `libSceVideoOut`, `libScePad`, `libSceAudioOut`, `libSceNet`), converts the ELF
+to `eboot.bin` with `create-fself`, generates `sce_sys/param.sfo` with `PkgTool.Core`, copies the
+`libc.prx` / `libSceFios2.prx` modules into `sce_module/`, and builds:
+
+```
+IV0000-STBP00001_00-SMARTTUBEPS42900.pkg
+```
+
+That is the same package that is published as `SmartTubePS4-v2.9.pkg` in the release. `make clean`
+removes the build output and the generated files.
+
+### Build in CI
+
+The GitHub Actions workflow (`.github/workflows/build.yml`) builds the same way inside the
+`openorbisofficial/toolchain` container and uploads the package as the `SmartTubePS4-v2.9-PKG`
+artifact on every push to `main`.
+
+## Limitations
+
+- **Never booted on a real console.** The build and the packaging are verified — CI compiles, links
+  and produces a `.pkg` — but nobody has installed and run this package on PS4 hardware yet. A green
+  build is not proof of boot compatibility. If you run it, the result is the useful data point.
+- **UI shell only.** v2.9 draws a status screen and reads the controller. There is no YouTube
+  content, no playback, no video decoding, no SponsorBlock and no ad blocking. The audio and network
+  libraries are initialised but nothing is played over them.
+- **Net init is unchecked.** The CI container ships OpenOrbis v0.5.1, older than v0.5.4, so the
+  return value of the `libSceNet` initialisation is not checked and a network failure would pass
+  silently. This is a known gap to close with a toolchain bump.
+- **No settings, no persistence.** Nothing is saved between runs.
