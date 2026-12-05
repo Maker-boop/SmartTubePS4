@@ -10,6 +10,7 @@ CMAKE = ORBI / "app" / "CMakeLists.txt"
 PACKAGE = ORBI / "app" / "package.sh"
 MARKER = "/* SMARTTUBE_WPE_OVERLAY_V1 */"
 FEED_MARKER = "# SMARTTUBE_WPE_FEED_BRIDGE_V1"
+TLS_MARKER = "# SMARTTUBE_WPE_TLS_BACKEND_V1"
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
     count = source.count(old)
@@ -23,8 +24,14 @@ def main() -> int:
     browser = BROWSER.read_text()
     cmake = CMAKE.read_text()
     package = PACKAGE.read_text()
-    if MARKER in browser and FEED_MARKER in cmake and "smarttube/index.html" in package:
-        print("SmartTube WPE UI and feed bridge overlay already applied")
+    # Migrate an existing overlay: the UI-process libsoup bridge needs its own static TLS backend.
+    if FEED_MARKER in cmake and TLS_MARKER not in cmake:
+        cmake = replace_once(cmake, FEED_MARKER,
+            FEED_MARKER + "\n" + TLS_MARKER + "\ntarget_link_libraries(wisp PRIVATE ${WISP_SYSROOT}/lib/libgioopenssl.a)",
+            "link OpenSSL GIO module into SmartTube UI process")
+    if MARKER in browser and FEED_MARKER in cmake and TLS_MARKER in cmake and "smarttube/index.html" in package:
+        CMAKE.write_text(cmake)
+        print("SmartTube WPE UI, feed bridge, and TLS backend overlay already applied")
         return 0
 
     browser = replace_once(browser, "#include <wpe/webkit.h>\n",
@@ -103,6 +110,8 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 
     cmake_anchor = "target_include_directories(wisp BEFORE PRIVATE"
     cmake_insert = '''# SMARTTUBE_WPE_FEED_BRIDGE_V1
+# SMARTTUBE_WPE_TLS_BACKEND_V1
+target_link_libraries(wisp PRIVATE ${WISP_SYSROOT}/lib/libgioopenssl.a)
 target_sources(wisp PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/../../../native/src/innertube.c
     ${CMAKE_CURRENT_LIST_DIR}/../../../wpe/src/feed_bridge.cpp)
