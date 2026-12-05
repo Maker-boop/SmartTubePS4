@@ -163,7 +163,7 @@ static int32_t tp_send_request(void *ctx, const char *host, const char *path,
     (void)ctx; (void)host; (void)path; (void)user_agent;
     if (g_req.conn_id < 0) return -1;
     g_req.request_id = sceHttpCreateRequestWithURL(g_req.conn_id, ORBIS_METHOD_POST,
-                                                   g_req.url, (uint64_t)body_len);
+                                                   FEED_PATH, (uint64_t)body_len);
     if (g_req.request_id < 0) return -1;
     (void)sceHttpAddRequestHeader(g_req.request_id, "Accept", "application/json", 0);
     (void)sceHttpAddRequestHeader(g_req.request_id, "Content-Type",
