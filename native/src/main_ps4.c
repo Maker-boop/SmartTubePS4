@@ -46,6 +46,36 @@ static uint32_t *g_frames[FRAME_BUFFER_COUNT];
 static int g_frame_index;
 static int64_t g_flip_arg;
 
+static void init_user(void) {
+    OrbisUserServiceInitializeParams p;
+    memset(&p, 0, sizeof(p)); p.priority = 0x2BC;
+    (void)sceUserServiceInitialize(&p);
+    if (sceUserServiceGetInitialUser(&g_user_id) != 0 || g_user_id < 0) g_user_id = -1;
+}
+static void shutdown_video(void) {
+    if (g_video_handle >= 0) { (void)sceVideoOutUnregisterBuffers(g_video_handle, 0); (void)sceVideoOutClose(g_video_handle); g_video_handle = -1; }
+    if (g_video_mem) { (void)sceKernelMunmap(g_video_mem, g_video_mem_size); g_video_mem = NULL; }
+    if (g_video_mem_size) { (void)sceKernelReleaseDirectMemory(g_video_mem_offset, g_video_mem_size); g_video_mem_size = 0; }
+}
+static int init_video(void) {
+    const size_t fs = (size_t)SCREEN_W * SCREEN_H * 4;
+    OrbisVideoOutBufferAttribute a;
+    int32_t rc; size_t i;
+    g_video_handle = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);
+    if (g_video_handle < 0) return -1;
+    g_video_mem_size = ((fs * FRAME_BUFFER_COUNT + FRAME_BUFFER_ALIGN - 1) / FRAME_BUFFER_ALIGN) * FRAME_BUFFER_ALIGN;
+    rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video_mem_size, FRAME_BUFFER_ALIGN, 3, &g_video_mem_offset);
+    if (rc < 0) { shutdown_video(); return -1; }
+    rc = sceKernelMapDirectMemory(&g_video_mem, g_video_mem_size, 0x33, 0, g_video_mem_offset, FRAME_BUFFER_ALIGN);
+    if (rc < 0) { g_video_mem = NULL; shutdown_video(); return -1; }
+    memset(g_video_mem, 0, g_video_mem_size);
+    for (i = 0; i < FRAME_BUFFER_COUNT; ++i) g_frames[i] = (uint32_t *)((uint8_t *)g_video_mem + fs * i);
+    sceVideoOutSetBufferAttribute(&a, VIDEO_PIXEL_FORMAT, VIDEO_TILING_LINEAR, VIDEO_ASPECT_RATIO_16_9, SCREEN_W, SCREEN_H, SCREEN_W);
+    rc = sceVideoOutRegisterBuffers(g_video_handle, 0, (void *const *)g_frames, FRAME_BUFFER_COUNT, &a);
+    if (rc < 0) { shutdown_video(); return -1; }
+    return 0;
+}
+
 static int add_video(const char *id, const char *title) {
     VideoItem *v;
     if (!id||!*id||strlen(id)>=sizeof(g_videos[0].id)||g_video_count>=MAX_VIDEOS) return 0;
