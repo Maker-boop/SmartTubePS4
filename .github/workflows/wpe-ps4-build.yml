@@ -73,6 +73,13 @@ jobs:
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/build-media.sh" 2>&1 | tee "$WISP_LOGS/smarttube-media.log"
 
+      - name: Build Dawn WebGPU runtime for the GPU web process
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-dawn.sh" 2>&1 | tee "$WISP_LOGS/smarttube-dawn.log"
+
       - name: Build and pack standard WPE WebKit
         shell: bash
         run: |
@@ -137,6 +144,15 @@ jobs:
             echo "Runtime assets: ICU, Noto fonts, fontconfig, CA certificates, WebKit data, SmartTube page"
             echo "Package identity: upstream OrbisWeb smoke-test identity; final SmartTube branding is a later gate"
           } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
+
+      - name: Collect logs even after a failed build stage
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p wpe-output/logs
+          if test -d "$HOME/wisp-build/logs"; then
+            find "$HOME/wisp-build/logs" -maxdepth 1 -type f -name 'smarttube-*.log' -exec cp -f {} wpe-output/logs/ \\\;
+          fi
 
       - name: Upload WPE build outputs and logs
         if: always()
