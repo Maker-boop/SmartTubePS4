@@ -169,30 +169,6 @@ static const feed_transport_t g_transport = {
     tp_http_status, tp_read_data, tp_close, NULL
 };
 
-int smarttube_http_transport_init(void)
-{
-    int32_t rc = ssl_stage_init();
-    if (rc < 0) return (int)rc;
-    rc = http_stage_init();
-    if (rc < 0) {
-        (void)sceSslTerm();
-        g_ssl_id = -1;
-        if (g_net_pool_id >= 0) {
-            (void)sceNetPoolDestroy(g_net_pool_id);
-            g_net_pool_id = -1;
-        }
-        (void)sceNetTerm();
-        g_net_ready = 0;
-        return (int)rc;
-    }
-    return 0;
-}
-
-int smarttube_http_transport_ready(void)
-{
-    return g_http_id >= 0;
-}
-
 const feed_transport_t *smarttube_http_transport(void)
 {
     return &g_transport;
