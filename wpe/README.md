@@ -7,7 +7,7 @@ replace OrbisWeb's WebKit/WPE process manager or start the PS4 system browser.
 
 - Registers `smarttube://` as an internal WebKit URI scheme.
 - Serves `wpe/ui/index.html` from the packaged app.
-- Opens `smarttube://home` as the default first-run page.
+- Opens `smarttube://home` as the app's home page (session restoration is disabled for the SmartTube shell).
 - The search form navigates inside the same WebKit view to YouTube's official
   search page. Playback remains on YouTube's official website/player, including
   its normal controls and advertising.
