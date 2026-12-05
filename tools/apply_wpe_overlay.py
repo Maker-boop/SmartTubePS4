@@ -63,10 +63,15 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
     browser = replace_once(browser, handler_anchor, handler + handler_anchor, "insert URI handler")
     scheme_anchor = '    webkit_web_context_register_uri_scheme(S.context, "wisp", serve_wisp_page, nullptr, nullptr);\n'
     browser = replace_once(browser, scheme_anchor, scheme_anchor + '    webkit_web_context_register_uri_scheme(S.context, "smarttube", serve_smarttube_page, nullptr, nullptr);\n', "register URI scheme")
-    home_anchor = '        new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);\n'
-    browser = replace_once(browser, home_anchor, '        new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
+    home_anchor = '''    // (v1.01) the last run's tabs again (Settings > General > Open the last tabs again), else the home page
+    const std::string restore = wisp_setting("restore_tabs", "crash");
+    const bool want_restore = restore == "always" || (restore == "crash" && (last_run == "running" || last_run == "restart"));
+    if (!want_restore || !restore_session())
+        new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);
+'''
+    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\\n', "set SmartTube home")
     package_anchor = 'cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"\n'
-    package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
+    package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
     BROWSER.write_text(browser)
     PACKAGE.write_text(package)
     print("Applied SmartTube WPE overlay: smarttube://home + packaged UI")
