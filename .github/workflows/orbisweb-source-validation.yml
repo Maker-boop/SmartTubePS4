@@ -75,6 +75,9 @@ jobs:
           grep -q 'serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube://home' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube_feed_serve' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'smarttube_or_youtube' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'false && ext::adblock()' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'youtube.com/embed/' wpe/ui/index.html
           grep -q 'SMARTTUBE_WPE_FEED_BRIDGE_V1' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'innertube.c' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'soup_session_send_and_read_async' wpe/src/feed_bridge.cpp
