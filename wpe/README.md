@@ -14,7 +14,8 @@ inside the app's own WebKit view; it does not launch the PS4 system browser.
 - Runs the existing portable InnerTube request builder and parser from the WPE
   UI process. The page calls the same-origin `/api/search` endpoint; the
   bridge uses libsoup 3 asynchronous HTTPS and returns parsed video IDs/titles
-  as JSON.
+  as JSON. It explicitly loads and links OrbisWeb's static OpenSSL GIO backend
+  in the UI process; OrbisWeb otherwise loads that backend only in `wisp_net`.
 - Renders selectable search-result cards and loads the official YouTube
   embedded player in the same WebKit view. The fallback link opens the
   corresponding official YouTube watch page in that same view.
