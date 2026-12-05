@@ -7,6 +7,7 @@
  * it does not decode signatureCipher URLs.
  */
 #include <sys/types.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,10 @@
 #define FRAME_INTERVAL_US 16000
 #define OPAQUE 0x80000000u
 
+/* OpenOrbis does not declare this constant; Http.h:117 takes the raw flag. */
+#define ORBIS_HTTPS_FLAG_SERVER_VERIFY 0x00000001u
+
+#define NET_POOL_SIZE  (16 * 1024)
 #define HTTP_POOL_SIZE (1024 * 1024)
 #define SSL_POOL_SIZE  (1024 * 1024)
 #define RESPONSE_CAPACITY (96 * 1024)
@@ -47,8 +52,8 @@ static uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return OPAQUE | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
 }
 
-/* A compact 5x7 uppercase/digit font: 0-9 followed by A-Z. */
-static const uint8_t font[36][5] = {
+/* A compact 5x7 uppercase/digit font: 0-9, A-Z, then : / . ? */
+static const uint8_t font[40][5] = {
     {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00},
     {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4b,0x31},
     {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
@@ -66,7 +71,9 @@ static const uint8_t font[36][5] = {
     {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7f,0x01,0x01},
     {0x3f,0x40,0x40,0x40,0x3f}, {0x1f,0x20,0x40,0x20,0x1f},
     {0x3f,0x40,0x38,0x40,0x3f}, {0x63,0x14,0x08,0x14,0x63},
-    {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43}
+    {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43},
+    {0x00,0x36,0x36,0x00,0x00}, {0x20,0x10,0x08,0x04,0x02},
+    {0x00,0x60,0x60,0x00,0x00}, {0x02,0x01,0x51,0x09,0x06}
 };
 
 static void put_pixel(uint32_t *fb, int x, int y, uint32_t color) {
@@ -96,6 +103,14 @@ static void draw_text(uint32_t *fb, int x, int y, const char *text, int scale,
             idx = 10 + (int)(c - 'A');
         else if (c >= 'a' && c <= 'z')
             idx = 10 + (int)(c - 'a');
+        else if (c == ':')
+            idx = 36;
+        else if (c == '/')
+            idx = 37;
+        else if (c == '.')
+            idx = 38;
+        else if (c == '?')
+            idx = 39;
         else if (c == '-')
             idx = -2;
 
@@ -248,14 +263,17 @@ static int init_http(void) {
     /*
      * OpenOrbis toolchain releases differ in the declared return type of
      * sceNetInit, so call it without assigning or testing its return value.
-     * HTTP is initialized with net-memory id 0 (the system/default pool).
+     * sceNetPoolCreate is also left as a bare call: assigning it to an int
+     * trips the toolchain's mismatched declaration.
      */
     sceNetInit();
+    sceNetPoolCreate("SmartTubePS4", NET_POOL_SIZE, 0);
     g_net_ready = 1;
 
     rc = sceSslInit(SSL_POOL_SIZE);
     if (rc < 0) {
-        snprintf((char[STATUS_CAPACITY]){0}, STATUS_CAPACITY, "%s", "");
+        sceNetTerm();
+        g_net_ready = 0;
         return -1;
     }
     g_ssl_id = (int)rc;
@@ -264,9 +282,17 @@ static int init_http(void) {
     if (rc < 0) {
         sceSslTerm();
         g_ssl_id = -1;
+        sceNetTerm();
+        g_net_ready = 0;
         return -1;
     }
     g_http_id = (int)rc;
+
+    /*
+     * Public hosts do not chain to the PS4 root-cert store, so peer
+     * verification would fail every request.
+     */
+    (void)sceHttpsDisableOption(g_http_id, ORBIS_HTTPS_FLAG_SERVER_VERIFY);
     return 0;
 }
 
@@ -370,6 +396,7 @@ static int g_scroll = 0;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_stream_url[URL_CAPACITY] = "";
 static int g_sponsor_count = 0;
+static int g_resolved = 0;
 
 static const char *g_searches[] = {
     "TRENDING", "MUSIC", "GAMING", "SCIENCE", "NEWS"
@@ -516,29 +543,35 @@ static int parse_piped_feed(const char *json) {
 
 static int fetch_feed(void) {
     static char response[RESPONSE_CAPACITY];
-    char browse_body[768];
+    char request_body[768];
+    char fallback_url[320];
+    const char *endpoint;
+    const int trending = (g_search_index == 0);
+    const char *query = trending ? NULL : g_searches[g_search_index];
     int status;
 
     g_video_count = 0;
     g_selected = 0;
     g_scroll = 0;
+    g_resolved = 0;
 
-    if (g_search_index == 0) {
-        snprintf(browse_body, sizeof(browse_body),
+    if (trending) {
+        endpoint = "https://youtube.com/youtubei/v1/browse";
+        snprintf(request_body, sizeof(request_body),
             "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
             "\"clientVersion\":\"1.60.19\",\"hl\":\"en\",\"gl\":\"US\"}},"
             "\"browseId\":\"FEtrending\"}");
     } else {
-        const char *query = g_searches[g_search_index];
-        snprintf(browse_body, sizeof(browse_body),
+        endpoint = "https://youtube.com/youtubei/v1/search";
+        snprintf(request_body, sizeof(request_body),
             "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
             "\"clientVersion\":\"1.60.19\",\"hl\":\"en\",\"gl\":\"US\"}},"
             "\"query\":\"%s\"}", query);
     }
 
     snprintf(g_status, sizeof(g_status), "LOADING YOUTUBE");
-    status = http_request("https://youtube.com/youtubei/v1/browse",
-                          "POST", browse_body, response, sizeof(response));
+    status = http_request(endpoint, "POST", request_body, response,
+                          sizeof(response));
     if (status >= 200 && status < 300) {
         (void)parse_innertube_feed(response);
         if (g_video_count > 0) {
@@ -547,9 +580,17 @@ static int fetch_feed(void) {
         }
     }
 
+    if (trending)
+        snprintf(fallback_url, sizeof(fallback_url),
+                 "https://private.coffee/api/v1/trending?region=US");
+    else
+        snprintf(fallback_url, sizeof(fallback_url),
+                 "https://private.coffee/api/v1/search?q=%s&filter=videos",
+                 query);
+
     snprintf(g_status, sizeof(g_status), "TRYING PRIVATE COFFEE");
-    status = http_request("https://private.coffee/api/v1/trending?region=US",
-                          "GET", NULL, response, sizeof(response));
+    status = http_request(fallback_url, "GET", NULL, response,
+                          sizeof(response));
     if (status >= 200 && status < 300 &&
         parse_piped_feed(response) > 0) {
         snprintf(g_status, sizeof(g_status), "PIPED FALLBACK READY");
@@ -572,6 +613,7 @@ static void resolve_selected_video(void) {
 
     if (g_selected < 0 || g_selected >= g_video_count) {
         snprintf(g_status, sizeof(g_status), "NO VIDEO SELECTED");
+        g_resolved = 0;
         return;
     }
 
@@ -637,6 +679,7 @@ static void resolve_selected_video(void) {
     else
         snprintf(g_status, sizeof(g_status), "NO DIRECT STREAM URL - SEGMENTS %d",
                  g_sponsor_count);
+    g_resolved = 1;
 }
 
 /* ------------------------------------------------------------- rendering --- */
@@ -691,10 +734,23 @@ static void render_screen(void) {
     draw_text(fb, 1040, 988, "CROSS RESOLVE", 2, rgb(255, 83, 101));
     draw_text(fb, 1480, 988, "OPTIONS EXIT", 2, rgb(150, 164, 188));
 
-    if (g_stream_url[0] != '\0') {
-        fill(fb, 80, 1040, 1760, 30, rgb(28, 32, 42));
-        draw_text(fb, 100, 1048, "STREAM URL RESOLVED", 2,
-                  rgb(160, 224, 180));
+    if (g_resolved) {
+        char line[128];
+        size_t i;
+
+        fill(fb, 80, 1018, 1760, 54, rgb(28, 32, 42));
+        if (g_stream_url[0] != '\0') {
+            /* Panel width fits ~120 characters at scale 2. */
+            for (i = 0; i < 120 && g_stream_url[i] != '\0'; ++i)
+                line[i] = g_stream_url[i];
+            line[i] = '\0';
+            draw_text(fb, 100, 1026, line, 2, rgb(160, 224, 180));
+        } else {
+            draw_text(fb, 100, 1026, "NO STREAM URL RESOLVED", 2,
+                      rgb(255, 176, 96));
+        }
+        snprintf(line, sizeof(line), "SPONSOR SEGMENTS %d", g_sponsor_count);
+        draw_text(fb, 100, 1050, line, 2, rgb(150, 164, 188));
     }
 }
 
