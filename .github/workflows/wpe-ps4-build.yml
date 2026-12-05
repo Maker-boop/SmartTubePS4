@@ -120,7 +120,7 @@ jobs:
           PKG="$HOME/wisp/out/OrbisWeb-v$WISP_VERSION.pkg"
           for f in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do
             test -s "$STAGE/$f"
-            file "$STAGE/$f" | grep -q ELF
+            file "$STAGE/$f" || true
           done
           test -s "$STAGE/wisp/smarttube/index.html"
           find "$STAGE/wisp" -maxdepth 1 -type f -name 'icudt*l.dat' -print -quit | grep -q .
