@@ -11,8 +11,6 @@ MARKER = "/* SMARTTUBE_WPE_OVERLAY_V1 */"
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
     count = source.count(old)
-    if count == 0 and MARKER in source:
-        return source
     if count != 1:
         raise RuntimeError(f"{label}: expected exactly one anchor, found {count}")
     return source.replace(old, new, 1)
@@ -69,7 +67,7 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
     if (!want_restore || !restore_session())
         new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);
 '''
-    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\\n', "set SmartTube home")
+    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
     package_anchor = 'cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"\n'
     package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
     BROWSER.write_text(browser)
