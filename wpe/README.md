@@ -1,16 +1,29 @@
 # SmartTube WPE overlay
 
-This overlay modifies the pinned OrbisWeb checkout at build time. It does not
-replace OrbisWeb's WebKit/WPE process manager or start the PS4 system browser.
+This overlay modifies the pinned OrbisWeb checkout at build time. It uses
+OrbisWeb's existing WPE/WebKit process manager and renders the SmartTube shell
+inside the app's own WebKit view; it does not launch the PS4 system browser.
 
-## What it does now
+## Implemented in source
 
 - Registers `smarttube://` as an internal WebKit URI scheme.
-- Serves `wpe/ui/index.html` from the packaged app.
-- Opens `smarttube://home` as the app's home page (session restoration is disabled for the SmartTube shell).
-- The search form navigates inside the same WebKit view to YouTube's official
-  search page. Playback remains on YouTube's official website/player, including
-  its normal controls and advertising.
+- Serves `wpe/ui/index.html` from the packaged app at
+  `/app0/wisp/smarttube/index.html`.
+- Opens `smarttube://home` as the app's home page and disables session
+  restoration for this shell.
+- Runs the existing portable InnerTube request builder and parser from the WPE
+  UI process. The page calls the same-origin `/api/search` endpoint; the
+  bridge uses libsoup 3 asynchronous HTTPS and returns parsed video IDs/titles
+  as JSON.
+- Renders selectable search-result cards and loads the official YouTube
+  embedded player in the same WebKit view. The fallback link opens the
+  corresponding official YouTube watch page in that same view.
+- Leaves the official YouTube player's normal controls and advertising enabled.
+  The overlay exempts SmartTube/YouTube pages from OrbisWeb's built-in ad
+  blocking and disables OrbisWeb's built-in YouTube ad-skipping script.
+
+The WPE bridge does not use the native PS4 SceHttp transport. It also does not
+extract direct media streams or bypass YouTube advertising.
 
 ## Apply
 
@@ -22,15 +35,22 @@ python3 tools/apply_wpe_overlay.py
 ```
 
 The script is idempotent and fails closed if its upstream source anchors have
-changed. It only writes inside `vendor/orbisweb`.
+changed. It writes only inside `vendor/orbisweb`.
 
-## Not implemented yet
+## Not yet implemented or verified
 
-The current page is the first in-app shell, not the complete SmartTube feed.
-The portable InnerTube request builder/parser is connected to a same-origin WPE URI endpoint. The WPE UI process uses libsoup's asynchronous HTTPS API and returns parsed video IDs/titles as JSON; it does not call the native SceHttp transport.
-Favorites, queue, search-result cards, player state, and remote input mapping
-still need implementation and console validation.
+- Favorites, queue and persistent library state.
+- Full SmartTube navigation and polished DualShock remote mapping.
+- PS4 WPE cross-compilation and complete package assembly.
+- Console validation of YouTube codecs, Media Source Extensions, audio,
+  cookies/login, TLS, ads, memory use and process lifecycle.
 
-Do not distribute this overlay as a working WPE PKG until all four OrbisWeb
-processes and assets have been built and the resulting package has been tested
-on the target PS4.
+The source-validation workflow only verifies the upstream pin, overlay,
+portable parser and host syntax. It is **not** a PS4 WPE build. The existing
+native SmartTube PKG is also not a WPE-enabled package.
+
+Do not distribute or install this overlay as a working WPE PKG until all
+OrbisWeb processes and runtime assets have been built and the resulting
+package has passed testing on the target PS4. See
+[`docs/WPE_PS4_BUILD_GATE.md`](../docs/WPE_PS4_BUILD_GATE.md) for the
+required toolchain inputs, build sequence and acceptance tests.
