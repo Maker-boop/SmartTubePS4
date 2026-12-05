@@ -7,6 +7,9 @@ on:
       - ".gitmodules"
       - "vendor/orbisweb"
       - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "docs/WPE_BUILD_ENVIRONMENT.md"
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/wpe-build-preflight.sh"
       - "wpe/**"
       - "tools/apply_wpe_overlay.py"
       - "validation/**"
@@ -58,6 +61,7 @@ jobs:
             vendor/orbisweb/scripts/build-deps.sh
             vendor/orbisweb/scripts/build-mesa.sh
             vendor/orbisweb/scripts/build-webkit.sh
+            vendor/orbisweb/scripts/build-dawn.sh
             vendor/orbisweb/scripts/pack-webkit.sh
           )
           for file in "${required_files[@]}"; do
@@ -104,6 +108,19 @@ jobs:
             -Ivalidation/stubs -Iwpe/include -Inative/src \
             $(pkg-config --cflags libsoup-3.0 gio-2.0)
           echo 'Portable parser and libsoup feed bridge pass host syntax checks (not a PS4 WPE build)'
+
+      - name: Validate WPE runner preflight and gated build workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/wpe-build-preflight.sh
+          grep -q 'runs-on: \\[self-hosted, linux, x64, wpe-ps4\\]' .github/workflows/wpe-ps4-build.yml
+          grep -q 'build-dawn.sh' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp-web-gpu.bin' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp-net.bin' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp/smarttube/index.html' .github/workflows/wpe-ps4-build.yml
+          grep -q '24 GiB' docs/WPE_BUILD_ENVIRONMENT.md
+          echo 'WPE build gate syntax and required process/package checks verified'
 
       - name: Publish source validation manifest
         shell: bash
