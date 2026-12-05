@@ -16,6 +16,8 @@ on:
       - ".gitmodules"
       - "vendor/orbisweb"
       - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "wpe/**"
+      - "tools/apply_wpe_overlay.py"
       - ".github/workflows/orbisweb-source-validation.yml"
 
 permissions:
