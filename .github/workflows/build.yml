@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fix/http-request-url ]
     paths:
       - "Makefile"
       - "pkg.gp4"
