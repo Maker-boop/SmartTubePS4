@@ -151,7 +151,7 @@ jobs:
         run: |
           mkdir -p wpe-output/logs
           if test -d "$HOME/wisp-build/logs"; then
-            find "$HOME/wisp-build/logs" -maxdepth 1 -type f -name 'smarttube-*.log' -exec cp -f {} wpe-output/logs/ \\\;
+            cp "$HOME/wisp-build/logs"/smarttube-*.log wpe-output/logs/ 2>/dev/null || true
           fi
 
       - name: Upload WPE build outputs and logs
