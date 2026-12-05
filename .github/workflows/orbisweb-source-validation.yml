@@ -7,6 +7,8 @@ on:
       - ".gitmodules"
       - "vendor/orbisweb"
       - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "wpe/**"
+      - "tools/apply_wpe_overlay.py"
       - ".github/workflows/orbisweb-source-validation.yml"
   push:
     branches: [feature/orbisweb-wpe-base]
@@ -60,6 +62,17 @@ jobs:
             echo "OK: $file"
           done
 
+      - name: Apply and verify SmartTube WPE UI overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/apply_wpe_overlay.py
+          python3 tools/apply_wpe_overlay.py
+          grep -q 'serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'smarttube://home' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'wisp/smarttube/index.html' vendor/orbisweb/app/package.sh
+          test -s wpe/ui/index.html
+          echo 'SmartTube internal home route and package asset overlay verified (not a WPE compile)'
       - name: Publish source validation manifest
         shell: bash
         run: |
@@ -69,8 +82,8 @@ jobs:
             echo "SmartTubePS4 OrbisWeb source validation"
             echo "OrbisWeb repository: https://github.com/iHaiDeeZ/OrbisWeb"
             echo "Pinned revision: $(git -C vendor/orbisweb rev-parse HEAD)"
-            echo "Validation result: source pin and documented build entry points verified"
-            echo "Build result: NOT RUN"
+            echo "Validation result: source pin, build entry points, and SmartTube UI overlay verified"
+            echo "Build result: NOT RUN (overlay application only; no PS4 WPE compile)"
             echo "Reason: upstream requires the custom ps4-kit/WSL cross-build and a multi-stage dependency, Mesa, WebKit, and app build."
           } > validation-output/orbisweb-source-validation.txt
 
