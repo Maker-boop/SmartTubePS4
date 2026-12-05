@@ -8,7 +8,7 @@ BIN_DIR := $(TOOLCHAIN)/bin/linux
 BUILD_DIR := build
 FSELF := $(firstword $(wildcard .tools/create-fself) $(wildcard $(TOOLCHAIN)/bin/linux/create-fself))
 MODULE_SRC := $(firstword $(wildcard $(TOOLCHAIN)/bin/data/modules) $(wildcard $(TOOLCHAIN)/src/modules) $(wildcard $(TOOLCHAIN)/samples/hello_world/sce_module))
-OBJ := $(BUILD_DIR)/main_ps4.o
+OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o
 ELF := $(BUILD_DIR)/smarttube_ps4.elf
 CC := clang
 LD := ld.lld
@@ -28,7 +28,7 @@ prepare:
 	cp "$(MODULE_SRC)/libSceFios2.prx" sce_module/libSceFios2.prx
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
-$(OBJ): native/src/main_ps4.c | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: native/src/%.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(ELF): $(OBJ)
 	$(LD) $^ -o $@ $(LDFLAGS)
