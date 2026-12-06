@@ -1,0 +1,144 @@
+name: Package SmartTubePS4 WPE runtime (prebuilt)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-wpe-pkg.yml"
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/package_wpe_runtime.sh"
+      - "wpe/ui/index.html"
+      - "sce_sys/icon0.png"
+      - "docs/WPE_RUNTIME_BUNDLE.md"
+  workflow_dispatch:
+    inputs:
+      runtime_bundle_url:
+        description: "HTTPS URL of the SmartTube-compatible PS4 WPE runtime .tar.gz release asset"
+        required: true
+        type: string
+      runtime_bundle_sha256:
+        description: "64-character SHA-256 checksum of that exact .tar.gz asset"
+        required: true
+        type: string
+      version:
+        description: "PS4 app version (XX.YY)"
+        required: true
+        default: "03.00"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate WPE package pipeline and current UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Validate shell, workflow YAML, and official player UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/package_wpe_runtime.sh
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-wpe-pkg.yml", aliases: true); puts "WPE package workflow YAML OK"'
+          python3 - <<'PY'
+          import re
+          p = open("wpe/ui/index.html", encoding="utf-8").read()
+          scripts = re.findall(r"<script>(.*?)</script>", p, re.S)
+          assert scripts, "No WPE UI script found"
+          open("/tmp/smarttube-wpe-ui.js", "w", encoding="utf-8").write("\n".join(scripts))
+          PY
+          node --check /tmp/smarttube-wpe-ui.js
+          grep -Fq "https://www.youtube.com/iframe_api" wpe/ui/index.html
+          grep -Fq "new window.YT.Player" wpe/ui/index.html
+          grep -Fq "navigator.getGamepads" wpe/ui/index.html
+          grep -Fq "seekBy(-10)" wpe/ui/index.html
+          grep -Fq "seekBy(10)" wpe/ui/index.html
+          grep -Fq "togglePlayback()" wpe/ui/index.html
+          grep -Fq "player-progress-fill" wpe/ui/index.html
+          test -s sce_sys/icon0.png
+          echo "Current PR #38 WPE player UI and gamepad bindings verified"
+
+      - name: Exercise runtime bundle contract with a synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          mkdir -p "$fixture/stage/wisp/smarttube" "$fixture/stage/wisp/fonts/noto" \
+            "$fixture/stage/wisp/ext" "$fixture/stage/wisp/adblock" "$fixture/stage/fonts"
+          for name in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do
+            printf 'fixture-not-a-console-binary\n' > "$fixture/stage/$name"
+          done
+          printf '<html>fixture</html>\n' > "$fixture/stage/wisp/smarttube/index.html"
+          printf 'icu-fixture\n' > "$fixture/stage/wisp/icudt77l.dat"
+          printf 'ca-fixture\n' > "$fixture/stage/wisp/cacert.pem"
+          printf 'fontconfig-fixture\n' > "$fixture/stage/wisp/fonts.conf"
+          printf 'ext-fixture\n' > "$fixture/stage/wisp/ext/api.js"
+          printf '{}\n' > "$fixture/stage/wisp/adblock/default.json"
+          printf 'font-fixture\n' > "$fixture/stage/wisp/fonts/noto/NotoSansCJK-Regular.ttc"
+          printf 'font-fixture\n' > "$fixture/stage/fonts/Roboto-Regular.ttf"
+          printf 'font-fixture\n' > "$fixture/stage/fonts/Roboto-Bold.ttf"
+          cat > "$fixture/wpe-runtime-manifest.json" <<'JSON'
+          {
+            "schema_version": 1,
+            "orbisweb_commit": "5fd69213bb8f3a7174dc4cef7ed125ca0eff6de9",
+            "webkit_version": "2.54.2",
+            "smarttube_host_bridge": true,
+            "feed_bridge": true,
+            "processes": ["eboot.bin", "wisp-web.bin", "wisp-web-gpu.bin", "wisp-net.bin"]
+          }
+          JSON
+          tar -czf "$fixture/runtime.tar.gz" -C "$fixture" stage wpe-runtime-manifest.json
+          bash tools/package_wpe_runtime.sh --validate-only "$fixture/runtime.tar.gz"
+          echo "Synthetic bundle contract passed; no fake PKG was produced."
+
+  package:
+    name: Package supplied prebuilt WPE runtime into PS4 PKG
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Download and verify the supplied SmartTube WPE runtime
+        env:
+          RUNTIME_URL: ${{ inputs.runtime_bundle_url }}
+          EXPECTED_SHA256: ${{ inputs.runtime_bundle_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNTIME_URL" == https://* ]] || { echo "Runtime asset URL must use HTTPS." >&2; exit 1; }
+          [[ "$EXPECTED_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "runtime_bundle_sha256 must be 64 hexadecimal characters." >&2; exit 1; }
+          curl --fail --location --retry 3 --retry-delay 2 "$RUNTIME_URL" -o runtime-bundle.tar.gz
+          echo "$EXPECTED_SHA256  runtime-bundle.tar.gz" | sha256sum --check -
+
+      - name: Package with pinned OpenOrbis toolchain
+        env:
+          WPE_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$WPE_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Version must be XX.YY." >&2; exit 1; }
+          docker run --rm \
+            -e WPE_VERSION="$WPE_VERSION" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            openorbisofficial/toolchain:v0.5.1 \
+            bash -lc 'bash tools/package_wpe_runtime.sh runtime-bundle.tar.gz wpe-pkg-output "$WPE_VERSION"'
+          test -n "$(find wpe-pkg-output -maxdepth 1 -type f -name '*.pkg' -print -quit)"
+
+      - name: Upload standalone WPE PS4 PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartTubePS4-WPE-v${{ inputs.version }}-PKG
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            wpe-pkg-output/*.pkg
+            wpe-pkg-output/*.sha256
+            wpe-pkg-output/wpe-runtime-manifest.json
