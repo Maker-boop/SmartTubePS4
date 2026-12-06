@@ -60,3 +60,14 @@ assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,color)"
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
 assert "draw_nav_icon(fb,68,y+13,col,fg)" in source
 print("PS4 1080p safe-area, three-column geometry, metadata, empty state, navigation, and player-hook checks passed.")
+
+# UI polish regressions
+assert "g_search_index==13" in source
+assert "g_search_index>=8 && g_search_index<=12" in source
+assert "g_search_overlay" in source and "search_activate" in source
+assert 'text(fb,164,105,"SEARCH"' not in source
+assert 'text(fb,337,105,"PROFILE"' not in source
+assert "compact_stats" in source and "draw_ellipsis" in source
+assert "y+line*29" in source
+assert "g_show_debug_hud" in source and "g_default_quality" in source
+print("PS4 TV UI polish regression checks passed.")
