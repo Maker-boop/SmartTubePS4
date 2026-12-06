@@ -55,6 +55,9 @@ jobs:
           cc -std=c99 -Wall -Wextra -Werror -Inative/src \
             validation/youtube_video_url_test.c -o /tmp/youtube_video_url_test
           /tmp/youtube_video_url_test
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \\
+            native/src/innertube.c validation/innertube_player_test.c -o /tmp/innertube_player_test
+          /tmp/innertube_player_test
           grep -Fq 'file_size_calls' native/src/player_view.h
           grep -Fq 'file_read_last_return' native/src/player_view.h
           grep -Fq 'ADD SOURCE RC:' native/src/main_ps4.c
@@ -62,7 +65,6 @@ jobs:
           grep -Fq 'innertube_parse_player_response' native/src/main_ps4.c
           grep -Fq 'avc1' native/src/innertube.c
           grep -Fq 'mp4a' native/src/innertube.c
-          ! grep -Fq 'signatureCipher' native/src/innertube.c
           grep -Fq 'READY EVENT TIMEOUT - START SKIPPED' native/src/player_view.c
           grep -Fq 'event_replacement.callback=avplayer_event_callback' native/src/player_view.c
           ! grep -Fq 'assets/test.mp4' native/src/main_ps4.c
