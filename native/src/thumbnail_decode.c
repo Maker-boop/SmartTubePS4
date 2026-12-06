@@ -11,7 +11,7 @@
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
 #define STB_IMAGE_IMPLEMENTATION
-#include <stb/stb_image.h>
+#include "stb_image.h"
 
 #define THUMBNAIL_MAX_ENCODED (512u * 1024u)
 #define THUMBNAIL_MAX_WIDTH 640
