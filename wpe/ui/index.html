@@ -26,7 +26,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 .search-wrap{display:flex;align-items:center;gap:10px;width:min(560px,70%)}
 .search-wrap input{height:48px;flex:1;min-width:0;background:#242424;color:#fff;border:1px solid #444;border-radius:24px;padding:0 20px;font-size:17px}
 .search-wrap button{height:48px;padding:0 22px;border:0;border-radius:24px;background:#333;color:#fff;font-weight:700;cursor:pointer}
-.clock{text-align:right;color:#eee;font-size:19px;font-weight:700;white-space:nowrap;padding-top:4px}
+.top-actions{display:flex;align-items:flex-start;gap:14px}.top-actions>button{height:42px;padding:0 16px;border:1px solid #555;border-radius:22px;background:#303030;color:#fff;font-weight:700;cursor:pointer}.clock{text-align:right;color:#eee;font-size:19px;font-weight:700;white-space:nowrap;padding-top:4px}
 .clock small{display:block;font-size:12px;color:#aaa;font-weight:400;margin-top:3px}
 .shelf{margin:0 0 34px}
 .shelf-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 16px}
@@ -104,7 +104,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       <input id="query" name="q" type="search" maxlength="180" placeholder="Search YouTube" autocomplete="off">
       <button type="submit">Search</button>
     </form>
-    <div class="clock"><span id="clock-time">--:--</span><small id="clock-date"></small></div>
+    <div class="top-actions"><button id="youtube-key" type="button" title="Set YouTube Data API key">API Key</button><div class="clock"><span id="clock-time">--:--</span><small id="clock-date"></small></div></div>
   </header>
   <p class="status" id="status" role="status">Choose a section or search for videos.</p>
   <section class="shelf" aria-labelledby="recommended-title">
@@ -357,25 +357,126 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     }
   }
 
+  // Static-hosted UI: requests go straight from this browser to the official
+  // YouTube Data API v3. No /api backend or native feed_bridge is required.
+  const API_ROOT = 'https://www.googleapis.com/youtube/v3';
+  const API_KEY_STORAGE = 'smarttube.youtubeDataApiKey';
+  let youtubeApiKey = '';
+  try { youtubeApiKey = localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) {}
+
+  function configureApiKey() {
+    const next = window.prompt('Enter a YouTube Data API v3 key. It is stored only in this browser profile.', youtubeApiKey);
+    if (next === null) return false;
+    youtubeApiKey = next.trim();
+    try {
+      if (youtubeApiKey) localStorage.setItem(API_KEY_STORAGE, youtubeApiKey);
+      else localStorage.removeItem(API_KEY_STORAGE);
+    } catch (_) {}
+    if (!youtubeApiKey) {
+      status.textContent = 'A YouTube Data API key is required for search and feeds.';
+      return false;
+    }
+    status.textContent = 'YouTube API key saved on this device.';
+    loadHome();
+    return true;
+  }
+  document.getElementById('youtube-key').addEventListener('click', configureApiKey);
+
+  async function youtubeRequest(resource, params) {
+    if (!youtubeApiKey) throw new Error('Set your YouTube Data API key with the API Key button first.');
+    const url = new URL(API_ROOT + '/' + resource);
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+    });
+    url.searchParams.set('key', youtubeApiKey);
+    const response = await fetch(url.toString(), {headers:{'Accept':'application/json'}});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const reason = data && data.error && data.error.message ? data.error.message : ('HTTP ' + response.status);
+      throw new Error('YouTube API: ' + reason);
+    }
+    return data;
+  }
+
+  function compactCount(value) {
+    const count = Number(value);
+    if (!Number.isFinite(count)) return '';
+    return new Intl.NumberFormat(undefined, {notation:'compact',maximumFractionDigits:1}).format(count) + ' views';
+  }
+
+  function readableDuration(iso) {
+    const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
+    if (!match) return '';
+    const h = Number(match[1] || 0), m = Number(match[2] || 0), s = Number(match[3] || 0);
+    return h ? h + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0')
+      : m + ':' + String(s).padStart(2,'0');
+  }
+
+  async function videosToCards(ids) {
+    if (!ids.length) return [];
+    const data = await youtubeRequest('videos', {
+      part:'snippet,statistics,contentDetails',
+      id:ids.join(','),
+      maxResults:Math.min(ids.length, 50)
+    });
+    return (data.items || []).map(video => ({
+      id:video.id,
+      title:video.snippet && video.snippet.title || 'Untitled video',
+      channel:video.snippet && video.snippet.channelTitle || '',
+      views:compactCount(video.statistics && video.statistics.viewCount),
+      published:video.snippet && video.snippet.publishedAt
+        ? new Date(video.snippet.publishedAt).toLocaleDateString() : '',
+      duration:readableDuration(video.contentDetails && video.contentDetails.duration)
+    }));
+  }
+
   async function search(query) {
-    const response = await fetch('/api/search?q=' + encodeURIComponent(query), {headers:{'Accept':'application/json'}});
-    const data = await response.json();
-    if (!response.ok || data.error) throw new Error(data.error || ('Search failed: ' + response.status));
-    return Array.isArray(data.items) ? data.items : [];
+    const data = await youtubeRequest('search', {
+      part:'snippet', type:'video', q:query, maxResults:20,
+      order:'relevance', safeSearch:'moderate'
+    });
+    const ids = (data.items || []).map(item => item.id && item.id.videoId).filter(Boolean);
+    return videosToCards(ids);
+  }
+
+  async function loadPopular(categoryId) {
+    const params = {part:'snippet,statistics,contentDetails', chart:'mostPopular', regionCode:'US', maxResults:20};
+    if (categoryId) params.videoCategoryId = categoryId;
+    const data = await youtubeRequest('videos', params);
+    return (data.items || []).map(video => ({
+      id:video.id,
+      title:video.snippet && video.snippet.title || 'Untitled video',
+      channel:video.snippet && video.snippet.channelTitle || '',
+      views:compactCount(video.statistics && video.statistics.viewCount),
+      published:video.snippet && video.snippet.publishedAt
+        ? new Date(video.snippet.publishedAt).toLocaleDateString() : '',
+      duration:readableDuration(video.contentDetails && video.contentDetails.duration)
+    }));
   }
 
   async function loadHome() {
     const recommended = document.getElementById('recommended-rail');
     const explore = document.getElementById('explore-rail');
+    if (!youtubeApiKey) {
+      const message = '<div class="empty">Connect a YouTube Data API v3 key using the “API Key” button to load real search results and feeds.</div>';
+      recommended.innerHTML = message;
+      explore.innerHTML = '<div class="empty">Explore will show popular Gaming videos after the API key is configured.</div>';
+      status.textContent = 'Waiting for a YouTube Data API key.';
+      return;
+    }
+    status.textContent = 'Loading YouTube feeds…';
     try {
-      const [popular, gaming] = await Promise.all([search('trending videos'), search('gaming videos')]);
+      const [popular, gaming] = await Promise.all([loadPopular(), loadPopular('20')]);
       renderRail(recommended, popular);
       renderRail(explore, gaming);
-      status.textContent = 'Browse videos or search YouTube.';
+      status.textContent = 'Popular and Gaming feeds loaded from YouTube.';
     } catch (error) {
-      recommended.innerHTML = '<div class="empty">Could not load the home feed. Try searching.</div>';
-      explore.innerHTML = '<div class="empty">Explore videos after your connection is available.</div>';
-      status.textContent = 'Home feed unavailable: ' + (error && error.message ? error.message : 'network error');
+      recommended.textContent = '';
+      explore.textContent = '';
+      const message = error && error.message ? error.message : 'network error';
+      recommended.innerHTML = '<div class="empty">Could not load YouTube feeds. Check the API key and quota.</div>';
+      explore.innerHTML = '<div class="empty">Gaming feed unavailable.</div>';
+      status.textContent = message;
     }
   }
 
