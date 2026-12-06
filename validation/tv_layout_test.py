@@ -97,7 +97,7 @@ print("Premium 1080p UI redesign checks passed.")
 
 # Cinema UI polish regressions
 main_source = source
-assert "int sy=hero?(row==0?420:850):shelf_y[row];" in main_source or "int sy=hero?(row==0?420:850):shelf_y[row];" in main_source
+assert "const int shelf_y[2]={226,640};" in main_source
 assert "clean_video_text(v->title" in main_source and "clean_video_text(v->channel" in main_source
 assert "thumb_texture" in main_source and "draw_card_texture" in main_source
 assert "rgb(15,17,21)" in main_source and "rgb(26,29,36)" in main_source
