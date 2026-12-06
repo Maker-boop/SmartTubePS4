@@ -565,12 +565,13 @@ static void render(void) {
                     draw_play_mark(fb,x+card_w/2,y+thumb_h/2,rgb(220,55,65));
                 }
             }
-            if(g_videos[idx].duration[0]) {
-                int len=(int)strlen(g_videos[idx].duration);
+            if(g_videos[idx].duration[0] || g_search_index==4) {
+                const char *badge_text=g_videos[idx].duration[0]?g_videos[idx].duration:"LIVE";
+                int len=(int)strlen(badge_text);
                 int bw=len*9+22;
-                uint32_t badge_color=strcmp(g_videos[idx].duration,"LIVE")==0?rgb(205,35,45):rgb(12,12,12);
+                uint32_t badge_color=strcmp(badge_text,"LIVE")==0?rgb(205,35,45):rgb(12,12,12);
                 draw_round_rect(fb,x+card_w-bw-10,y+thumb_h-36,bw,26,8,badge_color);
-                text(fb,x+card_w-bw+1,y+thumb_h-29,g_videos[idx].duration,1,rgb(255,255,255));
+                text(fb,x+card_w-bw+1,y+thumb_h-29,badge_text,1,rgb(255,255,255));
             }
             draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,44,2,3,
                                   rgb(248,248,248),x+card_w);
