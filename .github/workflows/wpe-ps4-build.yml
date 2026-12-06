@@ -84,12 +84,8 @@ jobs:
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/build-media.sh" 2>&1 | tee "$WISP_LOGS/smarttube-media.log"
 
-      - name: Build Dawn WebGPU runtime for the GPU web process
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$HOME/wisp/scripts/env.sh"
-          bash "$HOME/wisp/scripts/build-dawn.sh" 2>&1 | tee "$WISP_LOGS/smarttube-dawn.log"
+      # WebGPU is deliberately omitted from the first YouTube-focused package.
+      # The app's CMake logic treats Dawn/WebGPU as optional; WebGL, media and JIT stay enabled.
 
       - name: Build and pack standard WPE WebKit
         shell: bash
@@ -104,7 +100,9 @@ jobs:
         run: |
           set -euo pipefail
           source "$HOME/wisp/scripts/env.sh"
-          WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit.log"
+          WISP_WEBKIT_JIT=1 WISP_WEBKIT_WEBGPU=0 bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit.log"
+          grep -qx "ENABLE_WEBGL:BOOL=ON" "$WB/build/webkit-jit/CMakeCache.txt"
+          ! grep -q -- "-DHAVE_WEBGPU_IMPLEMENTATION=1" "$WB/build/webkit-jit/CMakeCache.txt"
           WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit-pack.log"
 
       - name: Fetch runtime fonts
@@ -148,10 +146,9 @@ jobs:
             echo "ps4-kit: $(git -C "$HOME/ps4-kit" rev-parse HEAD)"
             echo "WebKit: $(git -C "$WB/src/WebKit" rev-parse HEAD)"
             echo "Mesa Zink: $(git -C "$WB/src/mesa" rev-parse HEAD)"
-            echo "Dawn: $(git -C "$WB/src/dawn" rev-parse HEAD)"
             # Record dirty/untracked state too: Mesa carries a deliberate local patch,
             # so HEAD SHAs alone do not fully identify the source actually compiled.
-            for source_tree in "$HOME/ps4-kit" "$WB/src/WebKit" "$WB/src/mesa" "$WB/src/dawn"; do
+            for source_tree in "$HOME/ps4-kit" "$WB/src/WebKit" "$WB/src/mesa"; do
               label="$(basename "$source_tree")"
               status_file="$GITHUB_WORKSPACE/wpe-output/${label}-git-status.txt"
               git -C "$source_tree" status --porcelain=v1 --untracked-files=all > "$status_file"
@@ -170,6 +167,10 @@ jobs:
             done
             echo "WISP_VERSION: $WISP_VERSION"
             echo "WISP_JOBS: $WISP_JOBS"
+            echo "WebKit media: enabled (GStreamer/FFmpeg/MSE)"
+            echo "GPU WebGL: enabled"
+            echo "JavaScript JIT: enabled in GPU web process"
+            echo "WebGPU/Dawn: intentionally disabled for first YouTube-focused build"
             echo "PS4 target: $PS4_TARGET"
             echo "Package: $(basename "$PKG")"
             echo "SHA256: $(sha256sum "$PKG" | awk '{print $1}')"
