@@ -30,6 +30,10 @@ constexpr const char *kUserAgent =
 constexpr size_t kBodyLimit = 1024u * 1024u;
 constexpr size_t kQueryLimit = 180u;
 
+void append_json_string(std::string &out, const char *value);
+void finish_json(WebKitURISchemeRequest *request, const std::string &json);
+void finish_error(WebKitURISchemeRequest *request, const char *message, int status);
+
 struct PendingSearch {
     WebKitURISchemeRequest *request = nullptr;
     SoupSession *session = nullptr;
