@@ -15,7 +15,7 @@ Search and public popular feeds use the official YouTube Data API v3 directly fr
 1. Create a Google Cloud project and enable **YouTube Data API v3**.
 2. Create an API key.
 3. Restrict the key to the YouTube Data API v3 and the deployed Pages HTTP referrer (for the default project URL, `https://maker-boop.github.io/SmartTubePS4/*`).
-4. Open SmartTube in OrbisWeb, choose **API Key**, and enter the key. It is stored in that browser profile's local storage and is not committed to this repository.
+4. Open SmartTube in OrbisWeb, choose **API Key**, enter the key in the on-page field, and select **Save key**. It is stored in that browser profile's local storage and is not committed to this repository.
 
 The key is visible to the browser running the page. Referrer/API restrictions are important; do not use an unrestricted key. Google may enforce quota limits, and search requests consume more quota than the public popular-video feed.
 
