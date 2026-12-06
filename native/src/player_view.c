@@ -3,7 +3,8 @@
 #include <orbis/Sysmodule.h>
 #include <stdio.h>
 #include <string.h>
-#define AVPLAYER_SYSMODULE_ID ORBIS_SYSMODULE_AV_PLAYER
+/* OpenOrbis v0.5.1 omits this enum entry in some SDK snapshots. */
+#define AVPLAYER_SYSMODULE_ID ((enum OrbisSysModule)0x00A5)
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
@@ -22,14 +23,16 @@ int player_view_start(player_view_t *v,const char *url) {
         OrbisKernelModule modules[128];
         size_t count=0,i;
         int found=0;
-        rc=sceKernelGetModuleList(modules,sizeof(modules),&count);
-        if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"MODULE ENUM ERROR: %d",rc); return rc; }
+        /* v0.5.1 declares these enumeration helpers as void. Their output
+           parameters carry the results; do not inspect a nonexistent return. */
+        sceKernelGetModuleList(modules,sizeof(modules),&count);
         if(count>sizeof(modules)/sizeof(modules[0])) count=sizeof(modules)/sizeof(modules[0]);
         for(i=0;i<count;i++) {
             OrbisKernelModuleInfo info;
             memset(&info,0,sizeof(info)); info.size=sizeof(info);
-            if(sceKernelGetModuleInfo(modules[i],&info)==0 &&
-               (strcmp(info.name,"libSceAvPlayer.sprx")==0 || strcmp(info.name,"libSceAvPlayer")==0)) {
+            sceKernelGetModuleInfo(modules[i],&info);
+            if(strcmp(info.name,"libSceAvPlayer.sprx")==0 ||
+               strcmp(info.name,"libSceAvPlayer")==0) {
                 v->module_id=modules[i]; found=1; break;
             }
         }
