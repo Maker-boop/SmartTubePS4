@@ -254,14 +254,14 @@ static void search_move(int dx,int dy) {
 static void search_activate(void) {
     if(g_keyboard_row==4) {
         size_t n=strlen(g_search_text);
-        if(g_keyboard_col==0) { if(n+1<sizeof(g_search_text)){g_search_text[n]=' ';g_search_text[n+1]='\\0';} }
-        else if(g_keyboard_col==1) { if(n)g_search_text[n-1]='\\0'; }
+        if(g_keyboard_col==0) { if(n+1<sizeof(g_search_text)){g_search_text[n]=' ';g_search_text[n+1]='\0';} }
+        else if(g_keyboard_col==1) { if(n)g_search_text[n-1]='\0'; }
         else submit_search_query();
     } else {
         char key=g_keyboard_rows[g_keyboard_row][g_keyboard_col];
         size_t n=strlen(g_search_text);
-        if(key=='<'){if(n)g_search_text[n-1]='\\0';}
-        else if(n+1<sizeof(g_search_text)){g_search_text[n]=key;g_search_text[n+1]='\\0';}
+        if(key=='<'){if(n)g_search_text[n-1]='\0';}
+        else if(n+1<sizeof(g_search_text)){g_search_text[n]=key;g_search_text[n+1]='\0';}
     }
 }
 
@@ -448,13 +448,13 @@ static int draw_ellipsis(uint32_t *fb,int x,int y,const char *value,int scale,ui
     while(keep>0 && value[keep]!=' ' && value[keep-1]!=' ')--keep;
     if(!keep)keep=(size_t)max-3;
     if(keep>sizeof(out)-4)keep=sizeof(out)-4;
-    memcpy(out,value,keep);out[keep]='.';out[keep+1]='.';out[keep+2]='.';out[keep+3]='\\0';
+    memcpy(out,value,keep);out[keep]='.';out[keep+1]='.';out[keep+2]='.';out[keep+3]='\0';
     text_clipped(fb,x,y,out,scale,color,right);return (int)(keep+3)*6*scale;
 }
 static void compact_stats(const char *src,char *out,size_t cap,int published) {
     char num[32];size_t n=0;const char *p=src;char *end;double v;
     while(*p&&n+1<sizeof(num)&&((*p>='0'&&*p<='9')||*p=='.'||(!published&&*p==','))){if(*p!=',')num[n++]=*p;p++;}
-    num[n]='\\0';
+    num[n]='\0';
     if(!n){snprintf(out,cap,"%s",src);return;}
     v=strtod(num,&end);
     if(published) {
@@ -488,7 +488,7 @@ static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,int max_
         if(p[n]&&last>0)n=last;
         while(n>0&&p[n-1]==' ')n--;
         if(!n){p++;continue;}
-        memcpy(chunk,p,(size_t)n);chunk[n]='\\0';
+        memcpy(chunk,p,(size_t)n);chunk[n]='\0';
         text_clipped(fb,x,y+line*29,chunk,scale,color,clip_right);
         p+=n;while(*p==' ')p++;line++;
     }
@@ -576,7 +576,9 @@ static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
     const int card_w=TV_CARD_WIDTH, thumb_h=TV_CARD_HEIGHT;
-    const int card_x[3]={TV_CARD_X0,TV_CARD_X1,TV_CARD_X2};
+    const int card_x[3]={TV_CARD_X0-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL),
+                         TV_CARD_X1-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL),
+                         TV_CARD_X2-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL)};
     const int shelf_y[2]={226,g_safe_area_enabled?654:610};
     if(!fb) return;
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(18,18,18));
@@ -618,6 +620,7 @@ static void render(void) {
         text(fb,1803,68,"S",4,rgb(255,255,255));
     }
 
+    if(!g_search_overlay && g_search_index!=13) {
     first=(g_selected/6)*6;
     for(row=0;row<2;row++) {
         int shelf_first=first+row*3;
@@ -661,6 +664,7 @@ static void render(void) {
             if(g_videos[idx].channel[0] || g_videos[idx].views[0] || g_videos[idx].published_time[0])
                 draw_card_metadata(fb,x,y+thumb_h+78,&g_videos[idx],x+card_w);
         }
+    }
     }
     if(g_search_overlay) {
         static const char *actions[]={"SPACE","BACKSPACE","SEARCH"};
