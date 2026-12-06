@@ -315,21 +315,16 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
 }
-/* Cross opens the packaged, known-good local H.264/AAC test clip in
-   the native AvPlayer view. The selected card and scroll state stay in the
-   grid globals, so Circle returns to the exact browse position. */
+/* Local test-media playback is retired. The next milestone resolves the
+   selected YouTube video ID to an authorized playable stream URL. */
 static int launch_selected_video(void) {
-    int rc;
     if (g_selected < 0 || g_selected >= g_video_count) {
         snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
         return -1;
     }
-    snprintf(g_player_status, sizeof(g_player_status), "OPENING LOCAL NATIVE TEST CLIP");
-    rc = player_view_start(&g_native_player, "/app0/assets/test.mp4");
-    if (rc != 0) {
-        snprintf(g_player_status, sizeof(g_player_status), "PLAYER INIT FAILED - HUD FALLBACK");
-    }
-    return rc;
+    snprintf(g_player_status, sizeof(g_player_status),
+             "YOUTUBE STREAM RESOLVER IS THE NEXT MILESTONE");
+    return -1;
 }
 
 static void fetch_feed(void) {
@@ -593,7 +588,7 @@ static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
     fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
-    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(245,248,255));
+    text(fb,90,72,"SMARTTUBE NATIVE PLAYER DIAGNOSTICS",3,rgb(245,248,255));
     fill(fb,90,150,1740,2,rgb(55,75,100));
     text(fb,100,210,"LIBSCEAVPLAYER MODULE STATUS",2,rgb(110,190,255));
     text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
@@ -613,7 +608,29 @@ static void render_native_player(void) {
     text(fb,100,615,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"ADD SOURCE RC:%d START RC:%s%d MODE:%s",g_native_player.add_source_error,g_native_player.start_called?"":"N/A ",g_native_player.start_called?g_native_player.start_error:0,g_native_player.direct_path_mode?"DIRECT /app0":"FILE CALLBACKS");
     text(fb,100,645,line,1,rgb(190,200,215));
-    text(fb,100,675,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
+    text(fb,100,675,"VIDEO/AUDIO OUTPUT NOT WIRED - DIAGNOSTIC ONLY",1,rgb(255,170,100));
+    snprintf(line,sizeof(line),"EVENTS:%u READY:%u LAST:%d SRC:%d PAYLOAD:%016llX",
+        __atomic_load_n(&g_native_player.event_count,__ATOMIC_ACQUIRE),
+        __atomic_load_n(&g_native_player.ready_event_count,__ATOMIC_ACQUIRE),
+        __atomic_load_n(&g_native_player.last_event_id,__ATOMIC_ACQUIRE),
+        __atomic_load_n(&g_native_player.last_event_source_id,__ATOMIC_ACQUIRE),
+        (unsigned long long)__atomic_load_n(&g_native_player.last_event_payload_address,__ATOMIC_ACQUIRE));
+    text(fb,100,930,line,1,rgb(190,200,215));
+    {
+        uint32_t head=__atomic_load_n(&g_native_player.event_log_sequence,__ATOMIC_ACQUIRE);
+        uint32_t first=head>5u?head-5u:1u, seq, row=0;
+        for(seq=first;seq<=head && row<6u;seq++,row++) {
+            player_event_record_t *e=&g_native_player.event_log[(seq-1u)%PLAYER_EVENT_LOG_CAPACITY];
+            uint32_t seen=__atomic_load_n(&e->sequence,__ATOMIC_ACQUIRE);
+            if(seen==seq) {
+                snprintf(line,sizeof(line),"EVT #%u ID:%d SRC:%d DATA:%016llX",
+                    seq,__atomic_load_n(&e->event_id,__ATOMIC_RELAXED),
+                    __atomic_load_n(&e->source_id,__ATOMIC_RELAXED),
+                    (unsigned long long)__atomic_load_n(&e->payload_address,__ATOMIC_RELAXED));
+                text(fb,930,370+(int)row*34,line,1,rgb(190,200,215));
+            }
+        }
+    }
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
     text(fb,100,710,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
@@ -635,7 +652,7 @@ static void render_native_player(void) {
     text(fb,100,890,line,1,rgb(190,200,215));
     fill(fb,90,920,1740,2,rgb(55,75,100));
     text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
-    text(fb,520,970,"TRIANGLE DIRECT /app0 TEST",1,rgb(220,230,245));
+    text(fb,520,970,"TRIANGLE RETRY AFTER READY",1,rgb(220,230,245));
     text(fb,1120,970,"L1 R1 SEEK",1,rgb(220,230,245));
     text(fb,1500,970,"O BACK",1,rgb(220,230,245));
 }
@@ -685,8 +702,7 @@ int main(int argc,char **argv) {
         if(g_native_player.visible) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-                player_view_stop(&g_native_player);
-                (void)player_view_start_direct(&g_native_player,"/app0/assets/test.mp4");
+                (void)player_view_start_if_ready(&g_native_player);
             }
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
@@ -736,9 +752,8 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
-                /* Square is a direct test shortcut; Cross uses the selected card
-                   but both exercise the same packaged MP4 source. */
-                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+                snprintf(g_player_status,sizeof(g_player_status),
+                         "LOCAL TEST CLIP REMOVED - YOUTUBE RESOLVER NEXT");
             }
         }
 
