@@ -63,7 +63,7 @@ print("PS4 1080p safe-area, three-column geometry, metadata, empty state, naviga
 
 # UI polish regressions
 assert "g_search_index==13" in source
-assert "g_search_index>=8 && g_search_index<=12" in source
+assert "g_search_index>=8&&g_search_index<=12" in source
 assert "g_search_overlay" in source and "search_activate" in source
 assert 'text(fb,164,105,"SEARCH"' not in source
 assert 'text(fb,337,105,"PROFILE"' not in source
