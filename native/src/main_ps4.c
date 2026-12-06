@@ -35,14 +35,14 @@
 #define TV_SIDEBAR_ROW_START 188
 #define TV_SIDEBAR_ROW_STEP 56
 #define TV_SIDEBAR_ROW_HEIGHT 50
-#define TV_FOOTER_Y 1020
+#define TV_FOOTER_Y 982
 #if (TV_CARD_X2 + TV_CARD_WIDTH) > (SCREEN_W - TV_SAFE_HORIZONTAL)
 #error "TV cards exceed the horizontal overscan safe area"
 #endif
 #if (TV_SIDEBAR_ROW_START + 13 * TV_SIDEBAR_ROW_STEP + TV_SIDEBAR_ROW_HEIGHT) > (SCREEN_H - TV_SAFE_VERTICAL)
 #error "Sidebar rows exceed the vertical overscan safe area"
 #endif
-#if (TV_FOOTER_Y + 7) > (SCREEN_H - TV_SAFE_VERTICAL)
+#if (TV_FOOTER_Y + 54) > (SCREEN_H - TV_SAFE_VERTICAL)
 #error "Footer exceeds the vertical overscan safe area"
 #endif
 #define FRAME_BUFFER_COUNT 3
@@ -579,7 +579,7 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     const int art_w=392;
     char views[64],published[48];
     int i;
-    draw_round_rect(fb,x,y,w,h,18,rgb(35,43,59));
+    draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(35,43,59));
     draw_round_rect(fb,x+1,y+1,w-2,h-2,17,rgb(22,27,38));
     if(g_video_count>0) {
         const uint8_t *thumb=NULL;int tw=0,th=0;
@@ -670,9 +670,9 @@ static void render(void) {
         }
         text(fb,1510,47,date_text,1,rgb(147,160,180));
         text(fb,1510,75,clock_text,2,rgb(242,245,251));
-        draw_round_rect(fb,1780,42,72,72,18,rgb(255,78,69));
-        draw_round_rect(fb,1782,44,68,34,16,rgb(255,112,103));
-        text(fb,1801,57,"S",3,rgb(255,255,255));
+        draw_round_rect(fb,1780,48,72,64,18,rgb(255,78,69));
+        draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
+        text(fb,1801,62,"S",3,rgb(255,255,255));
     }
 
     hero=(g_search_index==0 && g_selected<3 && !g_search_overlay);
@@ -681,7 +681,7 @@ static void render(void) {
         first=(g_selected/6)*6;
         rows_to_draw=hero?1:2;
         for(row=0;row<rows_to_draw;row++) {
-            int shelf_first=first+row*3;
+            int shelf_first=hero?1+row*3:first+row*3;
             const char *shelf_title="MORE TO EXPLORE";
             int sy=hero?420:shelf_y[row];
             if(row==0)shelf_title=(g_search_index==0)?"YOUR NEXT WATCH":"RECOMMENDED";
