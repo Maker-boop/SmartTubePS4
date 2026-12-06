@@ -22,3 +22,12 @@ The metadata does not identify NV12 versus planar YUV420P, and it does not provi
 ## Output safety gate
 
 VideoOut framebuffer conversion/submission and AudioOut port creation/output remain disabled. Do not infer buffer ownership/lifetime, plane strides, pixel format, PCM encoding, or AudioOut parameter semantics from this probe alone. Use the firmware 14.02 console results to guide the next separately reviewed implementation.
+
+
+## Source-start diagnostic follow-up
+
+The HUD now reports AddSource and Start return codes separately. It also records open, close, readOffset, and size callback counts and last return values, including the most recent read offset and requested byte count. Callback typedefs use 32-bit int-compatible returns for open/close/read, a 64-bit offset, a 32-bit read length, and a 64-bit file size. Pointer-width assertions check the x86-64 function-pointer size; these callback definitions remain reverse-engineered rather than Sony-published typed SDK declarations.
+
+The normal local test (Square from the grid) uses fileReplacement callbacks. Triangle restarts the packaged path with fileReplacement callbacks left unset, testing direct /app0 access as a separate diagnostic comparison.
+
+CI now generates a two-second local MP4 with ffmpeg and verifies H.264 High Profile, level 4.1, yuv420p, AAC at 48 kHz stereo, and fast-start moov-before-mdat ordering. VideoOut and AudioOut decoded-data submission remain disabled.
