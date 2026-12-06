@@ -1,5 +1,6 @@
 #include "thumbnail_queue.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "innertube.h"
