@@ -296,9 +296,9 @@ int main(int argc,char **argv) {
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
         if(g_focus_sidebar) {
-            if(nav_nav_pressed&ORBIS_PAD_BUTTON_UP)
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP)
                 g_sidebar_selected=(g_sidebar_selected+4)%5;
-            if(nav_nav_pressed&ORBIS_PAD_BUTTON_DOWN)
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN)
                 g_sidebar_selected=(g_sidebar_selected+1)%5;
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
@@ -316,13 +316,13 @@ int main(int argc,char **argv) {
                 }
             }
         } else {
-            if((nav_nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
+            if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
-            } else if(pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
-            if(pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
-            if(pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
-            if(pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
+            } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
+            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
         }
