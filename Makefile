@@ -13,10 +13,11 @@ ELF := $(BUILD_DIR)/smarttube_ps4.elf
 CC := clang
 LD := ld.lld
 LIBS := -lc -lkernel -lSceUserService -lSceVideoOut -lScePad -lSceAudioOut -lSceImeDialog -lSceNet -lSceSsl -lSceHttp -lSceSystemService
+AVPLAYER_LIBS := -lSceAvPlayer
 CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
-.PHONY: all clean prepare
-all: $(CONTENT_ID).pkg
+.PHONY: all clean prepare avplayer-sdk-check
+all: avplayer-sdk-check $(CONTENT_ID).pkg
 prepare:
 	@test -n "$(OO_PS4_TOOLCHAIN)" || (echo "OO_PS4_TOOLCHAIN is not set"; exit 1)
 	@mkdir -p $(BUILD_DIR) sce_sys/about sce_module
@@ -32,6 +33,11 @@ $(BUILD_DIR)/%.o: native/src/%.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(ELF): $(OBJ)
 	$(LD) $^ -o $@ $(LDFLAGS)
+$(BUILD_DIR)/avplayer_sdk_probe.o: validation/avplayer_sdk_probe.c native/src/av_player_abi.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -Inative/src -c $< -o $@
+$(BUILD_DIR)/avplayer_sdk_probe.so: $(BUILD_DIR)/avplayer_sdk_probe.o
+	$(LD) -shared -o $@ $< -L$(TOOLCHAIN)/lib $(AVPLAYER_LIBS)
+avplayer-sdk-check: $(BUILD_DIR)/avplayer_sdk_probe.so
 eboot.bin: $(ELF)
 	$(FSELF) -in=$< -out=$(BUILD_DIR)/smarttube_ps4.oelf --eboot "$@" --paid 0x3800000000000011
 sce_module/libc.prx sce_module/libSceFios2.prx: | prepare

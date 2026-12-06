@@ -1,0 +1,195 @@
+#ifndef SMARTTUBE_AV_PLAYER_ABI_H
+#define SMARTTUBE_AV_PLAYER_ABI_H
+
+/*
+ * Reverse-engineered libSceAvPlayer ABI declarations.
+ *
+ * OpenOrbis v0.5.1 ships NID/link stubs with untyped declarations; these
+ * layouts are cross-checked against the independent shadPS4 and fpPS4
+ * implementations. They are not Sony-published SDK declarations. Keep
+ * firmware 14.02 runtime behavior marked unverified until tested on-console.
+ *
+ * References:
+ * - https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/blob/v0.5.1/include/orbis/AvPlayer.h
+ * - https://github.com/shadps4-emu/shadPS4/blob/main/src/core/libraries/avplayer/avplayer.h
+ * - https://github.com/red-prig/fpPS4/blob/trunk/src/ps4_libsceavplayer.pas
+ */
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef uint64_t SceAvPlayerHandle;
+
+typedef void *(*SceAvPlayerAllocate)(void *object, uint32_t alignment, uint32_t size);
+typedef void (*SceAvPlayerDeallocate)(void *object, void *memory);
+
+typedef struct SceAvPlayerMemAllocator {
+    void *object;
+    SceAvPlayerAllocate allocate;
+    SceAvPlayerDeallocate deallocate;
+    SceAvPlayerAllocate allocate_texture;
+    SceAvPlayerDeallocate deallocate_texture;
+} SceAvPlayerMemAllocator;
+
+typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);
+typedef int32_t (*SceAvPlayerCloseFile)(void *object);
+typedef int32_t (*SceAvPlayerReadOffsetFile)(void *object, uint8_t *buffer,
+                                             uint64_t offset, uint32_t length);
+typedef uint64_t (*SceAvPlayerGetFileSize)(void *object);
+
+typedef struct SceAvPlayerFileReplacement {
+    void *object;
+    SceAvPlayerOpenFile open;
+    SceAvPlayerCloseFile close;
+    SceAvPlayerReadOffsetFile read_offset;
+    SceAvPlayerGetFileSize size;
+} SceAvPlayerFileReplacement;
+
+typedef void (*SceAvPlayerEventCallback)(void *object, int32_t event,
+                                         int32_t source_id, void *event_data);
+
+typedef struct SceAvPlayerEventReplacement {
+    void *object;
+    SceAvPlayerEventCallback callback;
+} SceAvPlayerEventReplacement;
+
+typedef struct SceAvPlayerInitData {
+    SceAvPlayerMemAllocator memory_replacement;
+    SceAvPlayerFileReplacement file_replacement;
+    SceAvPlayerEventReplacement event_replacement;
+    uint32_t debug_level;
+    uint32_t base_priority;
+    int32_t num_output_video_framebuffers;
+    int32_t auto_start;
+    uint8_t reserved[3];
+    const char *default_language;
+} SceAvPlayerInitData;
+
+typedef struct SceAvPlayerAudio {
+    uint16_t channel_count;
+    uint8_t reserved[2];
+    uint32_t sample_rate;
+    uint32_t size;
+    char language_code[4];
+} SceAvPlayerAudio;
+
+typedef struct SceAvPlayerVideo {
+    uint32_t width;
+    uint32_t height;
+    float aspect_ratio;
+    char language_code[4];
+} SceAvPlayerVideo;
+
+typedef struct SceAvPlayerTimedText {
+    char language_code[4];
+    uint16_t text_size;
+    uint16_t font_size;
+    uint16_t top;
+    uint16_t left;
+    uint16_t bottom;
+    uint16_t right;
+} SceAvPlayerTimedText;
+
+typedef union SceAvPlayerStreamDetails {
+    uint8_t reserved[16];
+    SceAvPlayerAudio audio;
+    SceAvPlayerVideo video;
+    SceAvPlayerTimedText timed_text;
+} SceAvPlayerStreamDetails;
+
+typedef struct SceAvPlayerFrameInfo {
+    uint8_t *data;
+    uint32_t reserved;
+    uint32_t reserved2;
+    uint64_t timestamp_ms;
+    SceAvPlayerStreamDetails details;
+} SceAvPlayerFrameInfo;
+
+typedef struct SceAvPlayerAudioEx {
+    uint16_t channel_count;
+    uint8_t reserved[2];
+    uint32_t sample_rate;
+    uint32_t size;
+    uint8_t language_code[4];
+    uint8_t reserved1[64];
+} SceAvPlayerAudioEx;
+
+typedef struct SceAvPlayerVideoEx {
+    uint32_t width;
+    uint32_t height;
+    float aspect_ratio;
+    char language_code[4];
+    uint32_t frame_rate;
+    uint32_t crop_left;
+    uint32_t crop_right;
+    uint32_t crop_top;
+    uint32_t crop_bottom;
+    uint32_t pitch;
+    uint8_t luma_bit_depth;
+    uint8_t chroma_bit_depth;
+    uint8_t full_range;
+    uint8_t reserved[37];
+} SceAvPlayerVideoEx;
+
+typedef struct SceAvPlayerTimedTextEx {
+    char language_code[4];
+    uint8_t reserved[76];
+} SceAvPlayerTimedTextEx;
+
+typedef union SceAvPlayerStreamDetailsEx {
+    SceAvPlayerAudioEx audio;
+    SceAvPlayerVideoEx video;
+    SceAvPlayerTimedTextEx timed_text;
+    uint8_t reserved[80];
+} SceAvPlayerStreamDetailsEx;
+
+typedef struct SceAvPlayerFrameInfoEx {
+    uint8_t *data;
+    uint32_t reserved;
+    uint32_t reserved2;
+    uint64_t timestamp_ms;
+    SceAvPlayerStreamDetailsEx details;
+} SceAvPlayerFrameInfoEx;
+
+typedef struct SceAvPlayerStreamInfo {
+    uint32_t type;
+    uint32_t reserved;
+    SceAvPlayerStreamDetails details;
+    uint64_t duration_ms;
+    uint64_t start_ms;
+} SceAvPlayerStreamInfo;
+
+/* ABI layout checks for the x86-64 Orbis target. */
+#if defined(__cplusplus)
+static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
+static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");
+static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
+#else
+_Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+_Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
+_Static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");
+_Static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
+#endif
+
+SceAvPlayerHandle sceAvPlayerInit(SceAvPlayerInitData *data);
+int32_t sceAvPlayerAddSource(SceAvPlayerHandle handle, const char *path);
+int32_t sceAvPlayerStart(SceAvPlayerHandle handle);
+int32_t sceAvPlayerPause(SceAvPlayerHandle handle);
+int32_t sceAvPlayerResume(SceAvPlayerHandle handle);
+int32_t sceAvPlayerJumpToTime(SceAvPlayerHandle handle, uint64_t time_ms);
+uint64_t sceAvPlayerCurrentTime(SceAvPlayerHandle handle);
+int32_t sceAvPlayerGetVideoData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
+int32_t sceAvPlayerGetVideoDataEx(SceAvPlayerHandle handle, SceAvPlayerFrameInfoEx *frame);
+int32_t sceAvPlayerGetAudioData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
+int32_t sceAvPlayerStop(SceAvPlayerHandle handle);
+int32_t sceAvPlayerClose(SceAvPlayerHandle handle);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
