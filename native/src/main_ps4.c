@@ -583,7 +583,7 @@ static void render(void) {
                 draw_round_rect(fb,x+card_w-bw-10,y+thumb_h-36,bw,26,8,badge_color);
                 text(fb,x+card_w-bw+1,y+thumb_h-29,badge_text,1,rgb(255,255,255));
             }
-            draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,44,2,3,
+            draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,23,2,3,
                                   rgb(248,248,248),x+card_w);
             if(g_videos[idx].channel[0]) {
                 char meta[120];
@@ -709,10 +709,7 @@ int main(int argc,char **argv) {
 
         if(g_native_player.visible) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
-            else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-                player_view_stop(&g_native_player);
-                (void)player_view_start_direct(&g_native_player,"/app0/assets/test.mp4");
-            }
+            else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
@@ -755,8 +752,8 @@ int main(int argc,char **argv) {
                 g_search_focus=0;
             } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=3;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
