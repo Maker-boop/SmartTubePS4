@@ -36,7 +36,7 @@
 
 typedef struct {
  char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
- char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP];
+ char views[INNERTUBE_STAT_CAP]; char published_time[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP];
  char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
  uint8_t *thumb_pixels; int thumb_w, thumb_h;
 } VideoItem;
@@ -312,6 +312,7 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
     snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
+    snprintf(v->published_time,sizeof(v->published_time),"%s",item->published_time);
     snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
@@ -577,7 +578,9 @@ static void render(void) {
                                   rgb(248,248,248),x+card_w);
             if(g_videos[idx].channel[0]) {
                 char meta[120];
-                if(g_videos[idx].views[0])
+                if(g_videos[idx].views[0] && g_videos[idx].published_time[0])
+                    snprintf(meta,sizeof(meta),"%s  |  %s  |  %s",g_videos[idx].channel,g_videos[idx].views,g_videos[idx].published_time);
+                else if(g_videos[idx].views[0])
                     snprintf(meta,sizeof(meta),"%s  |  %s",g_videos[idx].channel,g_videos[idx].views);
                 else snprintf(meta,sizeof(meta),"%s",g_videos[idx].channel);
                 text_clipped(fb,x,y+thumb_h+78,meta,2,rgb(150,150,150),x+card_w);
