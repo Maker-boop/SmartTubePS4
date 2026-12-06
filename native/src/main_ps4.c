@@ -126,7 +126,7 @@ static void draw_play_icon(uint32_t *fb,int cx,int cy) {
 }
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
-    int i,row,col,first;
+    int row,col,first;
     if(!fb)return;
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(14,16,22));
 
