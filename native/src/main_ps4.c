@@ -338,15 +338,6 @@ static int init_video(void) {
     return 0;
 }
 
-static void clean_video_text(char *out,size_t cap,const char *in) {
-    size_t used=0; const unsigned char *p=(const unsigned char *)(in?in:"");
-    while(*p && used+1<cap) {
-        if(*p<0x80) { if(*p>=32 && *p<=126)out[used++]=(char)*p; ++p; continue; }
-        if((*p&0xE0)==0xC0 && p[1])p+=2; else if((*p&0xF0)==0xE0 && p[1] && p[2])p+=3;
-        else if((*p&0xF8)==0xF0 && p[1] && p[2] && p[3])p+=4; else ++p;
-    }
-    out[used]='\0';
-}
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
     int i;
@@ -361,8 +352,8 @@ static int add_video(const innertube_video_t *item) {
     v=&g_videos[g_video_count++];
     memset(v,0,sizeof(*v));
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
-    clean_video_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");
-    clean_video_text(v->channel,sizeof(v->channel),item->channel);
+    snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
+    snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
     snprintf(v->published_time,sizeof(v->published_time),"%s",item->published_time);
     snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
