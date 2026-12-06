@@ -32,6 +32,8 @@ extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
 extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_t size);
 extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
 extern int32_t sceHttpGetResponseContentLength(int32_t requestId, int32_t *result, size_t *contentLength);
+extern int32_t sceHttpGetAllResponseHeaders(int32_t requestId, char **header, size_t *headerSize);
+extern int32_t sceHttpCreateRequestWithURL(int32_t connId, int32_t method, const char *url, uint64_t contentLength);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
 extern int32_t sceHttpSetRecvTimeOut(int32_t id, uint32_t usec);
@@ -272,32 +274,84 @@ cleanup:
 }
 
 
-/* AvPlayer performs random-access reads. Keep each callback request isolated:
-   the decoder may ask for arbitrary offsets, so no shared streaming cursor is
-   used. The existing SceNet/SceSsl/SceHttp stack is initialized lazily. */
-static int32_t avplayer_http_request(const char *url, int method,
-                                     const char *range, uint8_t *out,
-                                     uint32_t out_len, uint64_t *content_len)
+/* AvPlayer uses random-access file callbacks. Each request owns its HTTP
+   handles, follows redirects, and sends an explicit byte range for reads.
+   Use SceHttp from the OpenOrbis SDK: libcurl is not part of this PS4 build. */
+static int header_value_u64(const char *headers,const char *name,uint64_t *value)
 {
-    int32_t template_id=-1, conn_id=-1, request_id=-1;
-    int32_t rc=-1, status=0;
-    const char *authority, *path, *slash, *scheme_end;
-    char range_value[96];
-    size_t response_len=0;
+    const char *p=headers;
+    size_t n=strlen(name);
+    if(!headers || !name || !value) return -1;
+    while(*p) {
+        const char *line=p,*colon;
+        while(*p && *p!='\\r' && *p!='\\n') p++;
+        colon=memchr(line,':',(size_t)(p-line));
+        if(colon && (size_t)(colon-line)==n) {
+            size_t i; int match=1;
+            for(i=0;i<n;i++) {
+                char a=line[i],b=name[i];
+                if(a>='A'&&a<='Z') a=(char)(a-'A'+'a');
+                if(b>='A'&&b<='Z') b=(char)(b-'A'+'a');
+                if(a!=b) { match=0; break; }
+            }
+            if(match) {
+                const char *v=colon+1;
+                uint64_t x=0; int digits=0;
+                while(v<p && (*v==' '||*v=='\\t')) v++;
+                while(v<p && *v>='0'&&*v<='9') {
+                    uint32_t d=(uint32_t)(*v-'0');
+                    if(x>(UINT64_MAX-d)/10u) return -1;
+                    x=x*10u+d; digits=1; v++;
+                }
+                if(digits) { *value=x; return 0; }
+            }
+        }
+        while(*p=='\\r'||*p=='\\n') p++;
+    }
+    return -1;
+}
+
+static int header_content_range_total(const char *headers,uint64_t *total)
+{
+    const char *p=headers;
+    if(!headers || !total) return -1;
+    while(*p) {
+        const char *line=p,*colon;
+        while(*p && *p!='\\r' && *p!='\\n') p++;
+        colon=memchr(line,':',(size_t)(p-line));
+        if(colon && (size_t)(colon-line)==13 &&
+           strncasecmp(line,"Content-Range",13)==0) {
+            const char *v=memchr(colon+1,'/',(size_t)(p-(colon+1)));
+            uint64_t x=0; int digits=0;
+            if(!v) return -1;
+            v++;
+            while(v<p && *v>='0'&&*v<='9') {
+                uint32_t d=(uint32_t)(*v-'0');
+                if(x>(UINT64_MAX-d)/10u) return -1;
+                x=x*10u+d; digits=1; v++;
+            }
+            if(digits) { *total=x; return 0; }
+            return -1;
+        }
+        while(*p=='\\r'||*p=='\\n') p++;
+    }
+    return -1;
+}
+
+static int32_t avplayer_http_request(const char *url,int method,
+                                     const char *range,uint8_t *out,
+                                     uint32_t out_len,uint64_t *content_len)
+{
+    int32_t template_id=-1,conn_id=-1,request_id=-1;
+    int32_t rc=-1,status=0;
+    size_t response_len=0,header_size=0;
     int32_t content_len_type=0;
     uint32_t total=0;
+    char *headers=NULL;
 
     if(content_len) *content_len=0;
     if(!url || (method==ORBIS_METHOD_GET && (!out || out_len==0))) return -1;
-    if(strncmp(url,"https://",8)==0) authority=url+8;
-    else if(strncmp(url,"http://",7)==0) authority=url+7;
-    else return -1;
-    slash=strpbrk(authority,"/?#");
-    if(!slash || *slash!='/') return -1;
-    path=slash;
-    scheme_end=authority;
-    (void)scheme_end;
-
+    if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
     rc=ssl_stage_init(); if(rc<0) return rc;
     rc=http_stage_init(); if(rc<0) return rc;
 
@@ -312,25 +366,31 @@ static int32_t avplayer_http_request(const char *url, int method,
     if(rc<0) goto done;
     conn_id=sceHttpCreateConnectionWithURL(template_id,url,0);
     if(conn_id<0) { rc=conn_id; goto done; }
-    request_id=sceHttpCreateRequest(conn_id,method,path,0);
+    request_id=sceHttpCreateRequestWithURL(conn_id,method,url,0);
     if(request_id<0) { rc=request_id; goto done; }
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);
     if(rc<0) goto done;
     if(range) {
-        (void)snprintf(range_value,sizeof(range_value),"%s",range);
-        rc=sceHttpAddRequestHeader(request_id,"Range",range_value,0);
+        rc=sceHttpAddRequestHeader(request_id,"Range",range,0);
         if(rc<0) goto done;
     }
     rc=sceHttpSendRequest(request_id,NULL,0);
     if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status);
     if(rc<0) goto done;
+    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+
     if(method==ORBIS_METHOD_HEAD) {
         if(status<200 || status>=300) { rc=-status; goto done; }
         rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
-        if(rc<0 || response_len==0) { if(rc>=0) rc=-1; goto done; }
-        if(content_len) *content_len=(uint64_t)response_len;
-        rc=0;
+        if(rc==0 && response_len>0) {
+            if(content_len) *content_len=(uint64_t)response_len;
+            rc=0;
+            goto done;
+        }
+        /* HEAD can be unsupported or omit its length. Retry with a one-byte
+           range and read the complete object size from Content-Range. */
+        rc=-1;
         goto done;
     }
     if(status!=206 && !(status==200 && (!range || strncmp(range,"bytes=0-",8)==0))) {
@@ -354,6 +414,48 @@ done:
     return rc;
 }
 
+static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
+{
+    int32_t template_id=-1,conn_id=-1,request_id=-1;
+    int32_t rc=-1,status=0,content_len_type=0;
+    size_t response_len=0,header_size=0;
+    char *headers=NULL;
+    uint8_t probe;
+    uint64_t total_size=0;
+    if(size) *size=0;
+    rc=ssl_stage_init(); if(rc<0) return rc;
+    rc=http_stage_init(); if(rc<0) return rc;
+    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0) { rc=template_id; goto done; }
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US); if(rc<0) goto done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US); if(rc<0) goto done;
+    rc=sceHttpSetAutoRedirect(template_id,1); if(rc<0) goto done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,url,0); if(conn_id<0) { rc=conn_id; goto done; }
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0); if(request_id<0) { rc=request_id; goto done; }
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0); if(rc<0) goto done;
+    rc=sceHttpAddRequestHeader(request_id,"Range","bytes=0-0",0); if(rc<0) goto done;
+    rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
+    rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
+    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+    if(status==206) {
+        if(header_content_range_total(headers,&total_size)<0) { rc=-1; goto done; }
+        rc=sceHttpReadData(request_id,&probe,1);
+        if(rc!=1) { if(rc>=0) rc=-1; goto done; }
+    } else if(status==200) {
+        rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
+        if(rc<0 || response_len==0) { if(rc>=0) rc=-1; goto done; }
+        total_size=(uint64_t)response_len;
+    } else { rc=-status; goto done; }
+    if(total_size==0) { rc=-1; goto done; }
+    if(size) *size=total_size;
+    rc=0;
+done:
+    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
+
 int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
                                      const char *url)
 {
@@ -364,7 +466,8 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
     (void)snprintf(file->url,sizeof(file->url),"%s",url);
     rc=avplayer_http_request(file->url,ORBIS_METHOD_HEAD,NULL,NULL,0,&size);
-    if(rc<0 || size==0) { file->url[0]='\0'; return rc<0?rc:-1; }
+    if(rc<0 || size==0) rc=avplayer_http_probe_range(file->url,&size);
+    if(rc<0 || size==0) { file->url[0]='\\0'; return rc<0?rc:-1; }
     file->size=size;
     file->opened=1;
     return 0;
@@ -376,14 +479,15 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
 {
     char range[96];
     uint64_t end;
+    int32_t rc;
     if(!file || !file->opened || !buffer || length==0 || offset>=file->size)
         return 0;
     if((uint64_t)length>file->size-offset) length=(uint32_t)(file->size-offset);
     end=offset+(uint64_t)length-1u;
     (void)snprintf(range,sizeof(range),"bytes=%llu-%llu",
                    (unsigned long long)offset,(unsigned long long)end);
-    return avplayer_http_request(file->url,ORBIS_METHOD_GET,range,
-                                 buffer,length,NULL);
+    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,NULL);
+    return rc;
 }
 
 uint64_t smarttube_avplayer_http_size(const smarttube_avplayer_http_file_t *file)
@@ -396,7 +500,7 @@ int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file)
     if(!file) return -1;
     file->opened=0;
     file->size=0;
-    file->url[0]='\0';
+    file->url[0]='\\0';
     return 0;
 }
 
