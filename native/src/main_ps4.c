@@ -590,7 +590,7 @@ static void render(void) {
 }
 
 static void render_native_player(void) {
-    uint32_t *fb=g_frames[g_frame_index]; char line[96];
+    uint32_t *fb=g_frames[g_frame_index]; char line[160];
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
     fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
     text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(245,248,255));
@@ -603,35 +603,41 @@ static void render_native_player(void) {
     text(fb,100,425,line,2,rgb(190,200,215));
     snprintf(line,sizeof(line),"POSITION: %llu MS",(unsigned long long)player_view_current_time(&g_native_player));
     text(fb,100,480,line,2,rgb(190,200,215));
-    snprintf(line,sizeof(line),"FILE OPEN CALLS: %u  SUCCESS: %u",g_native_player.file_open_calls,g_native_player.file_open_successes);
-    text(fb,100,535,line,2,rgb(190,200,215));
-    snprintf(line,sizeof(line),"FILE OPEN ERROR: %d",g_native_player.file_open_error);
-    text(fb,100,585,line,2,rgb(190,200,215));
-    text(fb,100,635,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
+    snprintf(line,sizeof(line),"FILE OPEN: %u OK:%u RC:%d",g_native_player.file_open_calls,g_native_player.file_open_successes,g_native_player.file_open_last_return);
+    text(fb,100,525,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"FILE CLOSE: %u RC:%d",g_native_player.file_close_calls,g_native_player.file_close_last_return);
+    text(fb,100,555,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"SIZE CALLBACKS: %u LAST SIZE:%llu",g_native_player.file_size_calls,(unsigned long long)g_native_player.file_size_last_return);
+    text(fb,100,585,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"READ CALLBACKS: %u RC:%d OFFSET:%llu WANT:%u",g_native_player.file_read_calls,g_native_player.file_read_last_return,(unsigned long long)g_native_player.file_read_last_offset,g_native_player.file_read_last_length);
+    text(fb,100,615,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"ADD SOURCE RC:%d START RC:%s%d MODE:%s",g_native_player.add_source_error,g_native_player.start_called?"":"N/A ",g_native_player.start_called?g_native_player.start_error:0,g_native_player.direct_path_mode?"DIRECT /app0":"FILE CALLBACKS");
+    text(fb,100,645,line,1,rgb(190,200,215));
+    text(fb,100,675,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
-    text(fb,100,675,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u  SIZE: %ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
     text(fb,100,710,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"VIDEO TS: %llu MS  PITCH: %u  PLANE OFFSET CANDIDATE: %llu",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset);
-    text(fb,100,745,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"VIDEO BITS: LUMA %u CHROMA %u  PDATA[0..15]:",g_native_player.probe_luma_bit_depth,g_native_player.probe_chroma_bit_depth);
-    text(fb,100,780,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
+    text(fb,100,740,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"VIDEO TS:%llu MS PITCH:%u PLANE CANDIDATE:%llu",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset);
+    text(fb,100,770,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"VIDEO BITS:LUMA %u CHROMA %u PDATA[0..15]:",g_native_player.probe_luma_bit_depth,g_native_player.probe_chroma_bit_depth);
+    text(fb,100,800,line,1,rgb(190,200,215));
     {
         char bytes[96]; size_t used=0; uint32_t i;
         used+=(size_t)snprintf(bytes+used,sizeof(bytes)-used,"BYTES:");
         for(i=0;i<g_native_player.probe_video_bytes_count && used<sizeof(bytes);i++)
             used+=(size_t)snprintf(bytes+used,sizeof(bytes)-used," %02X",g_native_player.probe_video_bytes[i]);
-        text(fb,100,815,bytes,1,rgb(190,200,215));
+        text(fb,100,830,bytes,1,rgb(190,200,215));
     }
     snprintf(line,sizeof(line),"AUDIO CALLS/FRAMES: %u / %u",g_native_player.audio_probe_calls,g_native_player.audio_probe_frames);
-    text(fb,100,850,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"AUDIO CHANNELS: %u  RATE: %u HZ  SIZE: %u BYTES",g_native_player.probe_audio_channels,g_native_player.probe_audio_sample_rate,g_native_player.probe_audio_size);
-    text(fb,100,885,line,1,rgb(190,200,215));
-    fill(fb,90,900,1740,2,rgb(55,75,100));
-    text(fb,100,955,"X PLAY PAUSE",2,rgb(220,230,245));
-    text(fb,520,955,"TRIANGLE LOCAL MP4 TEST",2,rgb(220,230,245));
-    text(fb,1120,955,"L1 R1 SEEK",2,rgb(220,230,245));
-    text(fb,1500,955,"O BACK",2,rgb(220,230,245));
+    text(fb,100,860,line,1,rgb(190,200,215));
+    snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",g_native_player.probe_audio_channels,g_native_player.probe_audio_sample_rate,g_native_player.probe_audio_size);
+    text(fb,100,890,line,1,rgb(190,200,215));
+    fill(fb,90,920,1740,2,rgb(55,75,100));
+    text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
+    text(fb,520,970,"TRIANGLE DIRECT /app0 TEST",1,rgb(220,230,245));
+    text(fb,1120,970,"L1 R1 SEEK",1,rgb(220,230,245));
+    text(fb,1500,970,"O BACK",1,rgb(220,230,245));
 }
 
 int main(int argc,char **argv) {
@@ -680,7 +686,7 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
                 player_view_stop(&g_native_player);
-                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+                (void)player_view_start_direct(&g_native_player,"/app0/assets/test.mp4");
             }
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
