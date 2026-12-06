@@ -115,8 +115,8 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 
     if REFERER_MARKER not in browser:
         if "#include <libsoup/soup.h>" not in browser:
-            browser = replace_once(browser, "#include <wpe/webkit.h>\\n",
-                "#include <wpe/webkit.h>\\n#include <libsoup/soup.h>\\n",
+            browser = replace_once(browser, "#include <wpe/webkit.h>\n",
+                "#include <wpe/webkit.h>\n#include <libsoup/soup.h>\n",
                 "include libsoup headers for YouTube Referer")
         referer_handler = r'''/* SMARTTUBE_YOUTUBE_REFERER_V1 */
 // YouTube requires an HTTPS Referer identifying the installed application. STBP00001 is
