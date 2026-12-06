@@ -82,6 +82,8 @@ jobs:
           python3 -m py_compile tools/apply_wpe_overlay.py
           python3 tools/apply_wpe_overlay.py
           python3 tools/apply_wpe_overlay.py
+          python3 -c 'import re; p=open("wpe/ui/index.html", encoding="utf-8").read(); scripts=re.findall(r"<script>(.*?)</script>", p, re.S); assert scripts, "No inline UI script found"; open("/tmp/smarttube-ui.js", "w", encoding="utf-8").write("\\n".join(scripts))'
+          node --check /tmp/smarttube-ui.js
           grep -q 'serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube://home' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube_feed_serve' vendor/orbisweb/app/src/ui/browser.cpp
