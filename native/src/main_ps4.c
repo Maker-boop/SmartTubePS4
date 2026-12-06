@@ -116,14 +116,6 @@ static uint32_t rgb(int r,int g,int b){return OPAQUE|((uint32_t)r<<16)|((uint32_
 static void pixel(uint32_t *fb,int x,int y,uint32_t c){if(x>=0&&y>=0&&x<SCREEN_W&&y<SCREEN_H)fb[(size_t)y*SCREEN_W+x]=c;}
 static void fill(uint32_t *fb,int x,int y,int w,int h,uint32_t c){int a,b;for(b=y;b<y+h;b++)for(a=x;a<x+w;a++)pixel(fb,a,b,c);}
 static void text(uint32_t *fb,int x,int y,const char *s,int scale,uint32_t c){for(;*s;s++,x+=6*scale){int k=-1,a,b;unsigned char ch=(unsigned char)*s;if(ch>='0'&&ch<='9')k=ch-'0';else if(ch>='A'&&ch<='Z')k=10+ch-'A';else if(ch>='a'&&ch<='z')k=10+ch-'a';else if(ch==':')k=36;else if(ch=='/')k=37;else if(ch=='.')k=38;else if(ch=='?')k=39;else if(ch=='=')k=40;else if(ch=='_')k=41;else if(ch=='>')k=42;else if(ch=='<')k=43;if(ch=='-'){fill(fb,x,y+3*scale,4*scale,scale,c);continue;}if(k<0)continue;for(a=0;a<5;a++)for(b=0;b<7;b++)if(font[k][a]&(1u<<b))fill(fb,x+a*scale,y+b*scale,scale,scale,c);}}
-static void draw_play_icon(uint32_t *fb,int cx,int cy) {
-    int row;
-    for(row=0;row<42;row++) {
-        int width = row<21 ? row*2+1 : (41-row)*2+1;
-        int x = cx-width/2;
-        fill(fb,x,cy+row,width,1,rgb(245,247,252));
-    }
-}
 static uint32_t card_color(int idx, int part) {
     static const uint8_t palettes[8][3] = {
         {92,34,48},{36,72,91},{76,48,92},{91,61,34},
@@ -172,7 +164,7 @@ static void render(void) {
         size_t n=strlen(g_status);
         if(n>72)n=72;
         memcpy(status_line,g_status,n);
-        status_line[n]='\\0';
+        status_line[n]='\0';
         text(fb,1250,48,status_line,1,rgb(113,124,142));
     }
 
@@ -225,7 +217,7 @@ static void render(void) {
             n=strlen(g_videos[idx].title);
             if(n>29)n=29;
             memcpy(title_line,g_videos[idx].title,n);
-            title_line[n]='\\0';
+            title_line[n]='\0';
             text(fb,x+2,y+190,title_line,1,
                  idx==g_selected?rgb(247,248,250):rgb(190,196,207));
             if(n<strlen(g_videos[idx].title))
