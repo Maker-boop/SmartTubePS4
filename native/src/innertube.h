@@ -27,6 +27,8 @@ extern "C" {
 #define INNERTUBE_STAT_CAP    48
 #define INNERTUBE_DURATION_CAP 24
 #define INNERTUBE_THUMBNAIL_CAP 256
+#define INNERTUBE_STREAM_URL_CAP 2048
+#define INNERTUBE_STREAM_MIME_CAP 160
 
 typedef struct {
     char video_id[INNERTUBE_ID_CAP];
@@ -61,6 +63,14 @@ int32_t innertube_parse_search(const char *json, size_t len,
 
 /* Accept only HTTPS thumbnail URLs hosted by known YouTube image domains. */
 int innertube_thumbnail_url_is_allowed(const char *url);
+
+/* Build/parse the public InnerTube player request. The parser accepts only
+   direct, muxed MP4 URLs with H.264 video + AAC audio; cipher-only formats,
+   DASH pairs, DRM and non-googlevideo hosts are deliberately rejected. */
+int32_t innertube_build_player_body(const char *video_id, char *out, size_t out_cap);
+int32_t innertube_parse_player_response(const char *json, size_t len,
+                                        innertube_stream_t *out);
+int innertube_video_url_is_allowed(const char *url);
 
 #ifdef __cplusplus
 } /* extern "C" */
