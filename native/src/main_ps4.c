@@ -345,7 +345,7 @@ static void clean_video_text(char *out,size_t cap,const char *in) {
         if((*p&0xE0)==0xC0 && p[1])p+=2; else if((*p&0xF0)==0xE0 && p[1] && p[2])p+=3;
         else if((*p&0xF8)==0xF0 && p[1] && p[2] && p[3])p+=4; else ++p;
     }
-    out[used]='\\0';
+    out[used]='\0';
 }
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
