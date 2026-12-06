@@ -291,7 +291,8 @@ int main(int argc,char **argv) {
             g_pad_handle=-1;
         }
         if(g_pad_handle<0 && (++retry_pad%60)==0) init_controller();
-        pressed=buttons&~prev;\n        nav_pressed=navigation_events(buttons,prev);
+        pressed=buttons&~prev;
+        nav_pressed=navigation_events(buttons,prev);
 
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
