@@ -161,9 +161,9 @@ static void render(void) {
     text(fb,326,266,"DISCOVER MUSIC AND VIDEOS",2,rgb(177,190,214));
 
     text(fb,294,333,"RECOMMENDED",2,rgb(244,246,250));
-    first=(g_selected/10)*10;
+    first=(g_selected/8)*8;
     for(row=0;row<2;row++) {
-        for(col=0;col<5;col++) {
+        for(col=0;col<4;col++) {
             int slot=row*5+col;
             int idx=first+slot;
             int x=294+col*390;
@@ -192,8 +192,8 @@ static void render(void) {
     }
     if(g_video_count==0)
         text(fb,316,414,"NO VIDEOS FOUND - TRY SEARCH",2,rgb(195,202,215));
-    text(fb,294,988,"DPAD MOVE  X SELECT  O BACK",2,rgb(155,168,190));
-    text(fb,760,988,"TRIANGLE SEARCH",2,rgb(155,168,190));
+    text(fb,294,988,"DPAD / STICK MOVE   X SELECT   O BACK",2,rgb(155,168,190));
+    text(fb,960,988,"TRIANGLE SEARCH  L1/R1 CATEGORIES",2,rgb(155,168,190));
     text(fb,1450,988,"OPTIONS EXIT",2,rgb(155,168,190));
     {
         char page[32];
@@ -251,13 +251,13 @@ int main(int argc,char **argv) {
                 }
             }
         } else {
-            if((pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%5==0) {
+            if((pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%4==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
             } else if(pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
             if(pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected+1<g_video_count) ++g_selected;
-            if(pressed&ORBIS_PAD_BUTTON_UP && g_selected>=5) g_selected-=5;
-            if(pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+5<g_video_count) g_selected+=5;
+            if(pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=4;
+            if(pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
         }
@@ -279,7 +279,7 @@ int main(int argc,char **argv) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
-        g_scroll=(g_selected/10)*10;
+        g_scroll=(g_selected/8)*8;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
