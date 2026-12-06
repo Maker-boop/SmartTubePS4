@@ -398,19 +398,20 @@ static void copy_text_field(const char *obj, const char *obj_end,
     text_value = find_member(value, field_end, "simpleText");
     if (text_value && text_value < field_end && *text_value == '"') {
         decode_string(text_value, field_end, out, cap);
-        return;
-    }
-
-    text_value = find_member(value, field_end, "runs");
-    if (text_value && text_value < field_end && *text_value == '[') {
-        const char *run = skip_ws(text_value + 1, field_end);
-        const char *run_end;
-        if (run >= field_end || *run != '{') return;
-        run_end = match_object(run, field_end);
-        if (!run_end) return;
-        text_value = find_member(run, run_end, "text");
-        if (text_value && text_value < run_end && *text_value == '"')
-            decode_string(text_value, run_end, out, cap);
+    } else {
+        text_value = find_member(value, field_end, "runs");
+        if (text_value && text_value < field_end && *text_value == '[') {
+            const char *run = skip_ws(text_value + 1, field_end);
+            const char *run_end;
+            if (run < field_end && *run == '{') {
+                run_end = match_object(run, field_end);
+                if (run_end) {
+                    text_value = find_member(run, run_end, "text");
+                    if (text_value && text_value < run_end && *text_value == '"')
+                        decode_string(text_value, run_end, out, cap);
+                }
+            }
+        }
     }
 
     /* Keep metadata single-line, matching the title display policy. */
