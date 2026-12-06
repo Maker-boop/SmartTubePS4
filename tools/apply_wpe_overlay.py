@@ -10,6 +10,7 @@ CMAKE = ORBI / "app" / "CMakeLists.txt"
 PACKAGE = ORBI / "app" / "package.sh"
 SETUP = ORBI / "scripts" / "setup-tree.sh"
 MARKER = "/* SMARTTUBE_WPE_OVERLAY_V1 */"
+REFERER_MARKER = "/* SMARTTUBE_YOUTUBE_REFERER_V1 */"
 FEED_MARKER = "# SMARTTUBE_WPE_FEED_BRIDGE_V1"
 TLS_MARKER = "# SMARTTUBE_WPE_TLS_BACKEND_V1"
 SETUP_MARKER = "# SMARTTUBE_WPE_BUILD_PATH_V1"
@@ -27,7 +28,6 @@ def main() -> int:
     cmake = CMAKE.read_text()
     package = PACKAGE.read_text()
     setup = SETUP.read_text()
-    # Migrate an existing overlay: the UI-process libsoup bridge needs its own static TLS backend.
     if FEED_MARKER in cmake and TLS_MARKER not in cmake:
         cmake = replace_once(cmake, FEED_MARKER,
             FEED_MARKER + "\n" + TLS_MARKER + "\ntarget_link_libraries(wisp PRIVATE ${WISP_SYSROOT}/lib/libgioopenssl.a)",
@@ -36,17 +36,14 @@ def main() -> int:
         setup = replace_once(setup, 'PROJ="/mnt/e/PS4 Projects/Wisp"',
             SETUP_MARKER + '\nPROJ="${WISP_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"',
             "make OrbisWeb build path portable")
-    if MARKER in browser and FEED_MARKER in cmake and TLS_MARKER in cmake and SETUP_MARKER in setup and "smarttube/index.html" in package:
-        CMAKE.write_text(cmake)
-        SETUP.write_text(setup)
-        print("SmartTube WPE UI, feed bridge, and TLS backend overlay already applied")
-        return 0
 
-    browser = replace_once(browser, "#include <wpe/webkit.h>\n",
-        '#include <wpe/webkit.h>\n#include "feed_bridge.h"\n', "include feed bridge header")
+    if MARKER not in browser:
+        browser = replace_once(browser, "#include <wpe/webkit.h>\n",
+            '#include <wpe/webkit.h>\n#include <libsoup/soup.h>\n#include "feed_bridge.h"\n',
+            "include feed bridge and libsoup headers")
 
-    handler_anchor = "// orbisweb:// pages (v00.24's wisp:// too): about, and the icon it shows (the package's own, sce_sys/icon0.png)\n"
-    handler = r'''/* SMARTTUBE_WPE_OVERLAY_V1 */
+        handler_anchor = "// orbisweb:// pages (v00.24's wisp:// too): about, and the icon it shows (the package's own, sce_sys/icon0.png)\n"
+        handler = r'''/* SMARTTUBE_WPE_OVERLAY_V1 */
 void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 {
     const std::string uri = webkit_uri_scheme_request_get_uri(request);
@@ -83,24 +80,24 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
 }
 
 '''
-    browser = replace_once(browser, handler_anchor, handler + handler_anchor, "insert SmartTube URI handler")
+        browser = replace_once(browser, handler_anchor, handler + handler_anchor, "insert SmartTube URI handler")
 
-    scheme_anchor = '    webkit_web_context_register_uri_scheme(S.context, "wisp", serve_wisp_page, nullptr, nullptr);\n'
-    browser = replace_once(browser, scheme_anchor, scheme_anchor + '    webkit_web_context_register_uri_scheme(S.context, "smarttube", serve_smarttube_page, nullptr, nullptr);\n', "register SmartTube URI scheme")
+        scheme_anchor = '    webkit_web_context_register_uri_scheme(S.context, "wisp", serve_wisp_page, nullptr, nullptr);\n'
+        browser = replace_once(browser, scheme_anchor, scheme_anchor + '    webkit_web_context_register_uri_scheme(S.context, "smarttube", serve_smarttube_page, nullptr, nullptr);\n', "register SmartTube URI scheme")
 
-    home_anchor = '''    // (v1.01) the last run's tabs again (Settings > General > Open the last tabs again), else the home page
+        home_anchor = '''    // (v1.01) the last run's tabs again (Settings > General > Open the last tabs again), else the home page
     const std::string restore = wisp_setting("restore_tabs", "crash");
     const bool want_restore = restore == "always" || (restore == "crash" && (last_run == "running" || last_run == "restart"));
     if (!want_restore || !restore_session())
         new_tab(wisp_setting("home", HOME_DEFAULT), nullptr, true);
 '''
-    browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
+        browser = replace_once(browser, home_anchor, '    new_tab("smarttube://home", nullptr, true);\n', "set SmartTube home")
 
-    adblock_anchor = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view))
+        adblock_anchor = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view))
         if (const int i = tab_index(view); i >= 0)
             ext::set_tab_adblock(S.tabs[i].id, !site_of(page_host(webkit_web_view_get_uri(view))).ads);
 '''
-    adblock_replacement = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view)) {
+        adblock_replacement = '''    if (event == WEBKIT_LOAD_STARTED && webkit_web_view_get_uri(view)) {
         if (const int i = tab_index(view); i >= 0) {
             const std::string host = page_host(webkit_web_view_get_uri(view));
             const bool smarttube_or_youtube = host == "home" || host == "youtube.com" ||
@@ -110,11 +107,47 @@ void serve_smarttube_page(WebKitURISchemeRequest *request, gpointer)
         }
     }
 '''
-    browser = replace_once(browser, adblock_anchor, adblock_replacement, "allow official YouTube ads in SmartTube")
-    browser = replace_once(browser,
-        'if (ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
-        'if (false && ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
-        "disable YouTube ad-skipping script")
+        browser = replace_once(browser, adblock_anchor, adblock_replacement, "allow official YouTube ads in SmartTube")
+        browser = replace_once(browser,
+            'if (ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
+            'if (false && ext::adblock() && wisp_setting_int("youtube_ad_skip", 1)) {',
+            "disable YouTube ad-skipping script")
+
+    if REFERER_MARKER not in browser:
+        if "#include <libsoup/soup.h>" not in browser:
+            browser = replace_once(browser, "#include <wpe/webkit.h>\n",
+                "#include <wpe/webkit.h>\n#include <libsoup/soup.h>\n",
+                "include libsoup headers for YouTube Referer")
+        referer_handler = r'''/* SMARTTUBE_YOUTUBE_REFERER_V1 */
+// YouTube requires an HTTPS Referer identifying the installed application. STBP00001 is
+// SmartTubePS4's PS4 TITLE_ID (sce_sys/param.sfo), not a fabricated web origin.
+void smarttube_set_youtube_referer(WebKitWebView *, WebKitWebResource *, WebKitURIRequest *request, gpointer)
+{
+    if (!request)
+        return;
+    const char *uri = webkit_uri_request_get_uri(request);
+    if (!uri)
+        return;
+    const bool youtube = g_str_has_prefix(uri, "https://www.youtube.com/") ||
+        g_str_has_prefix(uri, "https://youtube.com/") ||
+        g_str_has_prefix(uri, "https://m.youtube.com/") ||
+        g_str_has_prefix(uri, "https://www.youtube-nocookie.com/") ||
+        g_str_has_prefix(uri, "https://youtube-nocookie.com/");
+    if (!youtube)
+        return;
+    SoupMessageHeaders *headers = webkit_uri_request_get_http_headers(request);
+    if (headers)
+        soup_message_headers_replace(headers, "Referer", "https://stbp00001/");
+}
+
+'''
+        handler_anchor = "// orbisweb:// pages (v00.24's wisp:// too): about, and the icon it shows (the package's own, sce_sys/icon0.png)\n"
+        browser = replace_once(browser, handler_anchor, referer_handler + handler_anchor,
+            "add official YouTube app identity handler")
+        signal_anchor = '    g_signal_connect(view, "decide-policy", G_CALLBACK(on_decide_policy), nullptr);\n'
+        browser = replace_once(browser, signal_anchor,
+            signal_anchor + '    g_signal_connect(view, "resource-load-started", G_CALLBACK(smarttube_set_youtube_referer), nullptr);\n',
+            "attach YouTube Referer handler")
 
     cmake_anchor = "target_include_directories(wisp BEFORE PRIVATE"
     cmake_insert = '''# SMARTTUBE_WPE_FEED_BRIDGE_V1
@@ -127,16 +160,18 @@ target_include_directories(wisp PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/../../../native/src
     ${CMAKE_CURRENT_LIST_DIR}/../../../wpe/include)
 '''
-    cmake = replace_once(cmake, cmake_anchor, cmake_insert + cmake_anchor, "add feed bridge to WPE UI target")
+    if FEED_MARKER not in cmake:
+        cmake = replace_once(cmake, cmake_anchor, cmake_insert + cmake_anchor, "add feed bridge to WPE UI target")
 
     package_anchor = 'cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"\n'
-    package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
+    if "wisp/smarttube/index.html" not in package:
+        package = replace_once(package, package_anchor, package_anchor + 'mkdir -p "$STAGE/wisp/smarttube"\ncp "$HERE/../../../wpe/ui/index.html" "$STAGE/wisp/smarttube/index.html"\n', "stage SmartTube page")
 
     BROWSER.write_text(browser)
     CMAKE.write_text(cmake)
     PACKAGE.write_text(package)
     SETUP.write_text(setup)
-    print("Applied SmartTube WPE home page and asynchronous InnerTube feed bridge")
+    print("Applied SmartTube WPE UI, async feed bridge, TLS backend, and YouTube app Referer")
     return 0
 
 if __name__ == "__main__":
