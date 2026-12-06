@@ -540,10 +540,18 @@ static void draw_round_rect(uint32_t *fb,int x,int y,int w,int h,int r,uint32_t 
     }
 }
 static void draw_cloud(uint32_t *fb,int cx,int cy,uint32_t color) {
+    uint32_t face=rgb(55,55,55);
     draw_circle(fb,cx-28,cy+4,24,color);
     draw_circle(fb,cx,cy-8,32,color);
     draw_circle(fb,cx+31,cy+5,23,color);
     fill(fb,cx-48,cy+4,96,24,color);
+    draw_circle(fb,cx-13,cy+4,3,face);
+    draw_circle(fb,cx+13,cy+4,3,face);
+    pixel(fb,cx-4,cy+16,face); pixel(fb,cx-3,cy+15,face);
+    pixel(fb,cx-2,cy+14,face); pixel(fb,cx-1,cy+13,face);
+    pixel(fb,cx,cy+13,face); pixel(fb,cx+1,cy+13,face);
+    pixel(fb,cx+2,cy+14,face); pixel(fb,cx+3,cy+15,face);
+    pixel(fb,cx+4,cy+16,face);
 }
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
