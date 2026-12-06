@@ -420,7 +420,7 @@ static int draw_ellipsis(uint32_t *fb,int x,int y,const char *value,int scale,
     keep=len<sizeof(out)-4?len:sizeof(out)-4;
     while(keep>0) {
         memcpy(out,value,keep);
-        out[keep]='.';out[keep+1]='.';out[keep+2]='.';out[keep+3]='\\0';
+        out[keep]='.';out[keep+1]='.';out[keep+2]='.';out[keep+3]='\0';
         if(font_renderer_measure(out,px)<=max_width)break;
         --keep;
     }
@@ -860,7 +860,7 @@ int main(int argc,char **argv) {
     init_user();
     init_controller();
     if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
-        fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\\n");
+        fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
         shutdown_controller();
         return 2;
     }
