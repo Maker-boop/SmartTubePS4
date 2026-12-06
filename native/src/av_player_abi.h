@@ -79,7 +79,7 @@ typedef struct SceAvPlayerInitData {
     uint32_t debug_level;
     uint32_t base_priority;
     int32_t num_output_video_framebuffers;
-    int32_t auto_start;
+    bool auto_start;
     uint8_t reserved[3];
     const char *default_language;
 } SceAvPlayerInitData;
@@ -187,8 +187,10 @@ static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offs
 static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
-static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
+static_assert(offsetof(SceAvPlayerInitData, reserved) == 109, "reserved offset");
+static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
+static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
 static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
 static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
@@ -208,8 +210,10 @@ _Static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel off
 _Static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 _Static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 _Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
-_Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+_Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
+_Static_assert(offsetof(SceAvPlayerInitData, reserved) == 109, "reserved offset");
+_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
+_Static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
