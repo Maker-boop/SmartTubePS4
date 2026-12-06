@@ -458,44 +458,61 @@ static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,in
         if(i){draw_circle(fb,cursor+5,y+7,2,c);cursor+=14;}
         w=draw_ellipsis(fb,cursor,y,parts[i],1,c,right);cursor+=w;if(cursor>=right)break;}
 }
-static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,int max_chars,int max_lines,int scale,uint32_t color,int clip_right) {
-    int line=0;const char *p=s;
-    while(*p&&line<max_lines){char chunk[64];int n=0,last=-1;
-        while(p[n]&&n<max_chars&&n<(int)sizeof(chunk)-1){if(p[n]==' ')last=n;n++;}
-        if(p[n]&&last>0)n=last;
-        while(n>0&&p[n-1]==' ')n--;
-        if(!n){p++;continue;}
-        memcpy(chunk,p,(size_t)n);chunk[n]='\0';
-        text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
-        p+=n;while(*p==' ')p++;line++;
-    }
-}
-static void draw_wrapped(uint32_t *fb,int x,int y,const char *s,int max_chars,int max_lines,int scale,uint32_t color) {
-    int line=0;
+static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
+                                 int max_chars,int max_lines,int scale,
+                                 uint32_t color,int clip_right) {
     const char *p=s;
+    int line=0,px=ui_font_size(scale),available=clip_right-x;
+    if(!p || available<=0)return;
     while(*p && line<max_lines) {
-        char chunk[64];
-        int n=0;
-        while(p[n] && n<max_chars && n<(int)sizeof(chunk)-1) n++;
-        if(n==0) break;
-        if(p[n] && n==max_chars) {
-            int cut=n;
-            while(cut>0 && p[cut]!=' ' && p[cut-1]!=' ') cut--;
-            if(cut>0) n=cut;
+        char chunk[128];
+        int n=0,last_space=-1;
+        while(p[n] && p[n]!='\n' && n<max_chars && n<(int)sizeof(chunk)-5) {
+            chunk[n]=p[n];
+            chunk[n+1]='\0';
+            if(font_renderer_measure(chunk,px)>available) {
+                if(last_space>0)n=last_space;
+                break;
+            }
+            if(p[n]==' ')last_space=n;
+            ++n;
         }
-        memcpy(chunk,p,(size_t)n); chunk[n]='\0';
-        text(fb,x,y+line*24,chunk,scale,color);
-        p+=n; while(*p==' ') p++;
-        line++;
-    }}
-static void draw_play_mark(uint32_t *fb, int cx, int cy, uint32_t color) {
-    int row;
-    for (row = 0; row < 28; ++row) {
-        int width = row < 14 ? row * 2 + 2 : (27 - row) * 2 + 2;
-        fill(fb, cx - 10 + (28 - width) / 2, cy - 14 + row, width, 1, color);
+        if(p[n] && p[n]!='\n' && n>=max_chars && last_space>0)n=last_space;
+        if(n<=0 && *p)n=1;
+        while(n>0 && p[n-1]==' ')--n;
+        if(n<=0) {
+            if(*p=='\n')++p;
+            else if(*p)++p;
+            continue;
+        }
+        if(line==max_lines-1 && p[n] && p[n]!='\n') {
+            while(n>0) {
+                size_t len;
+                memcpy(chunk,p,(size_t)n);
+                chunk[n]='\0';
+                len=strlen(chunk);
+                if(len+3<sizeof(chunk))strcat(chunk,"...");
+                if(font_renderer_measure(chunk,px)<=available)break;
+                if(last_space>0 && n>last_space)n=last_space;
+                else --n;
+            }
+            if(n>0) {
+                memcpy(chunk,p,(size_t)n);
+                chunk[n]='\0';
+                strcat(chunk,"...");
+                text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
+            }
+            break;
+        }
+        memcpy(chunk,p,(size_t)n);
+        chunk[n]='\0';
+        text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
+        p+=n;
+        while(*p==' ')++p;
+        if(*p=='\n')++p;
+        ++line;
     }
 }
-
 static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
     int x,y;
     for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
@@ -597,7 +614,7 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     draw_pill(fb,x+art_w+42,y+24,126,30,rgb(31,39,55),rgb(54,65,84));
     text(fb,x+art_w+58,y+30,"FEATURED",1,rgb(255,112,104));
     if(g_video_count>0) {
-        text_clipped(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,255),x+w-28);
+        draw_ellipsis(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,255),x+w-28);
         compact_stats(g_videos[0].views,views,sizeof(views),0);
         compact_stats(g_videos[0].published_time,published,sizeof(published),1);
         draw_pill(fb,x+art_w+42,y+130,190,34,rgb(31,39,55),rgb(48,59,77));
@@ -675,7 +692,7 @@ static void render(void) {
         text(fb,1801,62,"S",3,rgb(255,255,255));
     }
 
-    hero=(g_search_index==0 && g_selected<3 && !g_search_overlay);
+    hero=(g_search_index==0 && g_selected==0 && !g_search_overlay);
     if(hero)draw_hero_banner(fb,main_x,132,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,220);
     if(!g_search_overlay && g_search_index!=13) {
         first=(g_selected/6)*6;
@@ -720,7 +737,7 @@ static void render(void) {
                     } else draw_pill(fb,bx,by,bw,28,rgb(9,11,16),rgb(65,76,96));
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
-                draw_wrapped_clipped(fb,x,y+thumb_h+16,g_videos[idx].title,36,2,2,
+                draw_wrapped_clipped(fb,x,y+thumb_h+16,g_videos[idx].title,64,2,2,
                                       rgb(242,245,251),x+card_w);
                 if(g_videos[idx].channel[0]||g_videos[idx].views[0]||g_videos[idx].published_time[0])
                     draw_card_metadata(fb,x,y+thumb_h+76,&g_videos[idx],x+card_w);

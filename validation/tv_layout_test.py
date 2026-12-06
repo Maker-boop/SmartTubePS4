@@ -54,7 +54,7 @@ assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 21px Roboto size.
-assert "g_videos[idx].title,36,2,2" in source
+assert "g_videos[idx].title,64,2,2" in source
 assert "g_search_index>=8&&g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
@@ -77,6 +77,8 @@ assert '#include "font_renderer.h"' in source
 assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
+assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
+assert "font_renderer_measure(chunk,px)>available" in source
 assert "rgb(9,11,16)" in source and "rgb(17,21,30)" in source
 assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
