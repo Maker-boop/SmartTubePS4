@@ -31,7 +31,7 @@ extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
                                        const char *value, uint32_t mode);
 extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_t size);
 extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
-extern int32_t sceHttpGetResponseContentLength(int32_t requestId, uint64_t *contentLength);
+extern int32_t sceHttpGetResponseContentLength(int32_t requestId, int32_t *result, size_t *contentLength);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
 extern int32_t sceHttpSetRecvTimeOut(int32_t id, uint32_t usec);
@@ -283,7 +283,8 @@ static int32_t avplayer_http_request(const char *url, int method,
     int32_t rc=-1, status=0;
     const char *authority, *path, *slash, *scheme_end;
     char range_value[96];
-    uint64_t response_len=0;
+    size_t response_len=0;
+    int32_t content_len_type=0;
     uint32_t total=0;
 
     if(content_len) *content_len=0;
@@ -326,16 +327,16 @@ static int32_t avplayer_http_request(const char *url, int method,
     if(rc<0) goto done;
     if(method==ORBIS_METHOD_HEAD) {
         if(status<200 || status>=300) { rc=-status; goto done; }
-        rc=sceHttpGetResponseContentLength(request_id,&response_len);
-        if(rc<0) goto done;
-        if(content_len) *content_len=response_len;
+        rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
+        if(rc<0 || response_len==0) { if(rc>=0) rc=-1; goto done; }
+        if(content_len) *content_len=(uint64_t)response_len;
         rc=0;
         goto done;
     }
     if(status!=206 && !(status==200 && (!range || strncmp(range,"bytes=0-",8)==0))) {
         rc=-status; goto done;
     }
-    rc=sceHttpGetResponseContentLength(request_id,&response_len);
+    rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
     if(rc<0) goto done;
     while(total<out_len) {
         uint32_t want=out_len-total;
