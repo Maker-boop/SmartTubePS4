@@ -45,14 +45,16 @@ static int32_t avplayer_open_file(void *object,const char *name) {
     player_view_t *v=(player_view_t *)object;
     if(!v || !name) return -1;
     v->file_open_calls++;
+    v->file_open_error=0;
     if(strncmp(name,"http://",7)==0 || strncmp(name,"https://",8)==0) {
         int32_t rc=smarttube_avplayer_http_open(&v->http_file,name);
         if(rc==0) v->file_open_successes++;
+        else v->file_open_error=rc;
         return rc;
     }
-    if(strncmp(name,"/app0/",6)!=0) return -1;
+    if(strncmp(name,"/app0/",6)!=0) { v->file_open_error=-1; return -1; }
     v->local_file=(void *)fopen(name,"rb");
-    if(!v->local_file) return -1;
+    if(!v->local_file) { v->file_open_error=-1; return -1; }
     v->file_open_successes++;
     return 0;
 }
