@@ -1,10 +1,14 @@
 #include "player_view.h"
 #include <orbis/libkernel.h>
-#include <orbis/Sysmodule.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-/* OpenOrbis v0.5.1 omits this enum entry in some SDK snapshots. */
-#define AVPLAYER_SYSMODULE_ID ((enum OrbisSysModule)0x00A5)
+
+/* OpenOrbis v0.5.1 omits the AV Player ID from Sysmodule.h.
+   Keep the ABI argument as the SDK's underlying unsigned 16-bit ID. */
+#define ORBIS_SYSMODULE_AV_PLAYER 0x00A5u
+extern int sceSysmoduleLoadModule(uint16_t id);
+
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
@@ -17,7 +21,7 @@ int player_view_start(player_view_t *v,const char *url) {
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); v->visible=1;
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
-    rc=sceSysmoduleLoadModule(AVPLAYER_SYSMODULE_ID);
+    rc=sceSysmoduleLoadModule((uint16_t)ORBIS_SYSMODULE_AV_PLAYER);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYSMODULE LOAD ERROR: %d",rc); return rc; }
     {
         OrbisKernelModule modules[128];
