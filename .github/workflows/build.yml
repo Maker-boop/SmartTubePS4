@@ -51,9 +51,12 @@ jobs:
             native/src/innertube.c native/src/thumbnail_queue.c \
             validation/thumbnail_queue_test.c -o /tmp/thumbnail_queue_test
           /tmp/thumbnail_queue_test
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \
+            validation/youtube_video_url_test.c -o /tmp/youtube_video_url_test
+          /tmp/youtube_video_url_test
           grep -Fq 'sceSystemServiceLaunchWebBrowser(const char *url, void *param)' native/src/main_ps4.c
-          grep -Fq 'https://www.youtube.com/embed/%s?autoplay=1&fs=1&rel=0' native/src/main_ps4.c
           grep -Fq 'BROWSER LAUNCH RC: %d' native/src/main_ps4.c
+          grep -Fq 'RETURNED FROM BROWSER' native/src/main_ps4.c
           grep -Fq -- '-lSceSystemService' Makefile
       - name: Build with OpenOrbis toolchain container
         shell: bash
