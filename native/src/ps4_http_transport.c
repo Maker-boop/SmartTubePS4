@@ -34,6 +34,7 @@ extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
 extern int32_t sceHttpSetRecvTimeOut(int32_t id, uint32_t usec);
+extern int32_t sceHttpSetAutoRedirect(int32_t id, int32_t enabled);
 
 #define ORBIS_METHOD_GET 0
 #define ORBIS_METHOD_POST 1
@@ -216,6 +217,9 @@ int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
     if (rc < 0) goto cleanup;
     rc = sceHttpSetRecvTimeOut(template_id, THUMBNAIL_HTTP_TIMEOUT_US);
     if (rc < 0) goto cleanup;
+    /* Never follow a redirect away from the validated YouTube image host. */
+    rc = sceHttpSetAutoRedirect(template_id, 0);
+    if (rc < 0) goto cleanup;
 
     conn_id = sceHttpCreateConnectionWithURL(template_id, url, 0);
     if (conn_id < 0) { rc = conn_id; goto cleanup; }
@@ -223,7 +227,7 @@ int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
     if (request_id < 0) { rc = request_id; goto cleanup; }
 
     rc = sceHttpAddRequestHeader(request_id, "Accept",
-                                 "image/jpeg,image/webp,image/png,*/*", 0);
+                                 "image/jpeg,*/*;q=0.1", 0);
     if (rc < 0) goto cleanup;
     rc = sceHttpAddRequestHeader(request_id, "Accept-Encoding", "identity", 0);
     if (rc < 0) goto cleanup;
