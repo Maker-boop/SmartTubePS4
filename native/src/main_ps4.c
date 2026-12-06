@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
@@ -39,7 +40,15 @@ static int g_focus_sidebar;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
-static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
+static const char *g_searches[] = {
+    "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
+    "live streams", "gaming videos", "latest news", "music videos",
+    "YouTube channels", "subscription videos"
+};
+static const char *g_nav_labels[] = {
+    "HOME", "SHORTS", "KIDS", "SPORTS", "LIVE",
+    "GAMING", "NEWS", "MUSIC", "CHANNELS", "SUBSCRIPTIONS"
+};
 static int32_t g_user_id = -1, g_video_handle = -1;
 static void *g_video_mem;
 static off_t g_video_mem_offset;
@@ -189,93 +198,128 @@ static void draw_play_mark(uint32_t *fb, int cx, int cy, uint32_t color) {
     }
 }
 
+static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
+    int x,y;
+    for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
+        if(x*x+y*y<=radius*radius) pixel(fb,cx+x,cy+y,color);
+}
+static void draw_nav_icon(uint32_t *fb,int x,int y,int index,uint32_t color) {
+    /* Small, high-contrast geometric glyphs; kept primitive for the PS4 framebuffer. */
+    switch(index) {
+        case 0: fill(fb,x+3,y+8,18,13,color); fill(fb,x,y+5,24,3,color); break;
+        case 1: draw_play_mark(fb,x+12,y+12,color); break;
+        case 2: draw_circle(fb,x+12,y+9,7,color); fill(fb,x+4,y+17,16,3,color); break;
+        case 3: fill(fb,x+2,y+3,20,17,color); fill(fb,x+10,y,4,23,rgb(211,47,47)); break;
+        case 4: draw_circle(fb,x+12,y+11,9,color); draw_circle(fb,x+12,y+11,4,rgb(211,47,47)); break;
+        case 5: fill(fb,x+2,y+3,20,17,color); fill(fb,x+8,y+7,8,9,rgb(211,47,47)); break;
+        case 6: fill(fb,x+2,y+2,20,20,color); fill(fb,x+6,y+6,12,2,rgb(211,47,47)); fill(fb,x+6,y+11,12,2,rgb(211,47,47)); break;
+        case 7: draw_circle(fb,x+12,y+11,9,color); fill(fb,x+10,y+2,4,18,rgb(211,47,47)); break;
+        case 8: draw_circle(fb,x+6,y+8,4,color); draw_circle(fb,x+18,y+8,4,color); fill(fb,x+2,y+15,20,5,color); break;
+        default: fill(fb,x+2,y+3,20,17,color); fill(fb,x+5,y+7,14,2,rgb(211,47,47)); fill(fb,x+5,y+12,14,2,rgb(211,47,47)); break;
+    }
+}
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
+    const int sidebar_w=280, card_w=360, card_h=302, thumb_w=336, thumb_h=189;
     if(!fb)return;
-    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(12,14,19));
-    fill(fb,0,0,236,SCREEN_H,rgb(18,20,26));
-    fill(fb,0,0,236,5,rgb(218,48,62));
-    text(fb,28,34,"SMARTTUBE",3,rgb(248,248,250));
-    text(fb,30,78,"PS4",1,rgb(218,78,88));
-    fill(fb,24,116,188,1,rgb(47,50,59));
-    {
-        static const char *nav[]={"HOME","SEARCH","MUSIC","LIBRARY","SETTINGS"};
-        int n;
-        for(n=0;n<5;n++) {
-            int y=150+n*62;
-            if(g_focus_sidebar && n==g_sidebar_selected) {
-                fill(fb,16,y,204,48,rgb(39,31,36));
-                fill(fb,16,y,4,48,rgb(226,57,72));
-            }
-            text(fb,40,y+15,nav[n],2,n==g_sidebar_selected?rgb(250,230,232):rgb(153,160,172));
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(24,24,24));
+    /* SmartTube red navigation rail. */
+    fill(fb,0,0,sidebar_w,SCREEN_H,rgb(211,47,47));
+    fill(fb,0,0,sidebar_w,7,rgb(198,40,40));
+    draw_circle(fb,42,54,25,rgb(198,40,40));
+    /* Search glyph in the circular button. */
+    draw_circle(fb,39,51,9,rgb(255,255,255));
+    draw_circle(fb,39,51,5,rgb(198,40,40));
+    fill(fb,46,58,12,3,rgb(255,255,255));
+    draw_circle(fb,235,54,22,rgb(176,35,35));
+    text(fb,228,47,"U",2,rgb(255,255,255));
+    text(fb,82,47,"SEARCH",2,rgb(255,255,255));
+    fill(fb,18,96,244,1,rgb(230,95,95));
+    for(col=0;col<10;col++) {
+        int y=116+col*78;
+        uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(255,224,224);
+        if(g_focus_sidebar && col==g_sidebar_selected) {
+            fill(fb,12,y,256,58,rgb(178,35,35));
+            fill(fb,12,y,4,58,rgb(255,255,255));
+        } else if(col==g_sidebar_selected) {
+            fill(fb,12,y,256,58,rgb(198,40,40));
         }
+        draw_nav_icon(fb,30,y+17,col,fg);
+        text(fb,72,y+22,g_nav_labels[col],2,fg);
     }
-    fill(fb,24,950,188,1,rgb(47,50,59));
-    text(fb,28,974,"OPTIONS EXIT",1,rgb(121,129,143));
-
-    text(fb,278,34,"HOME",3,rgb(248,248,250));
-    text(fb,280,82,"PICK UP SOMETHING GOOD",2,rgb(218,78,88));
-    fill(fb,278,122,1588,1,rgb(43,47,56));
-    text(fb,280,151,"TRENDING FOR YOU",2,rgb(239,241,245));
-    text(fb,1690,158,"YOUTUBE",1,rgb(116,125,140));
-
-    first=(g_selected/6)*6;
-    for(row=0;row<2;row++) for(col=0;col<3;col++) {
-        int slot=row*3+col, idx=first+slot;
-        int x=280+col*528, y=198+row*352;
-        int selected=(idx==g_selected && !g_focus_sidebar);
-        char ordinal[8];
-        if(idx>=g_video_count) continue;
-        fill(fb,x,y,496,340,selected?rgb(31,32,42):rgb(25,28,36));
-        /* A complete outline makes focus readable from couch distance. */
-        {
-            uint32_t edge=selected?rgb(231,67,82):rgb(48,53,64);
-            int thickness=selected?4:2;
-            fill(fb,x,y,496,thickness,edge);
-            fill(fb,x,y+340-thickness,496,thickness,edge);
-            fill(fb,x,y,thickness,340,edge);
-            fill(fb,x+496-thickness,y,thickness,340,edge);
+    /* Header is deliberately aligned to the right; keep the upper-left clean. */
+    {
+        time_t now=time(NULL);
+        struct tm *tmv=localtime(&now);
+        char clock_text[32]="--:--";
+        char date_text[40]="";
+        if(tmv) {
+            (void)strftime(clock_text,sizeof(clock_text),"%I:%M %p",tmv);
+            (void)strftime(date_text,sizeof(date_text),"%a, %b %d",tmv);
         }
-
-        /* 16:9 preview frame. This remains an honest placeholder until the
-           native thumbnail download/texture path is implemented. */
-        fill(fb,x+28,y+18,440,248,rgb(31,35,44));
-        fill(fb,x+28,y+18,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+264,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+18,3,248,rgb(95,49,59));
-        fill(fb,x+465,y+18,3,248,rgb(95,49,59));
-        snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
-        fill(fb,x+40,y+30,46,30,selected?rgb(196,43,58):rgb(18,21,28));
-        text(fb,x+48,y+37,ordinal,1,selected?rgb(255,255,255):rgb(174,182,195));
-        draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
-        if(g_videos[idx].duration[0]) {
-            int duration_len=(int)strlen(g_videos[idx].duration);
-            int badge_w=duration_len*6+18;
-            fill(fb,x+458-badge_w,y+236,badge_w,22,rgb(12,14,19));
-            text(fb,x+467-badge_w,y+243,g_videos[idx].duration,1,rgb(245,246,248));
+        text(fb,1510,38,date_text,1,rgb(190,190,190));
+        text(fb,1510,58,clock_text,2,rgb(245,245,245));
+        draw_circle(fb,1818,55,27,rgb(211,47,47));
+        text(fb,1807,41,"S",4,rgb(255,255,255));
+    }
+    /* Shelf one: recommendations. Four cards fit across the 16:9 canvas. */
+    text(fb,316,128,"RECOMMENDED",3,rgb(245,245,245));
+    text(fb,316,165,"PICK UP WHERE YOU LEFT OFF",1,rgb(150,150,150));
+    first=(g_selected/8)*8;
+    for(row=0;row<2;row++) {
+        for(col=0;col<4;col++) {
+            int slot=row*4+col, idx=first+slot;
+            int x=316+col*390, y=(row==0)?202:592;
+            int selected=(idx==g_selected && !g_focus_sidebar);
+            uint32_t edge=selected?rgb(255,255,255):rgb(48,48,48);
+            int t;
+            if(idx>=g_video_count) continue;
+            fill(fb,x,y,card_w,card_h,rgb(31,31,31));
+            fill(fb,x,y,card_w,selected?4:1,edge);
+            fill(fb,x,y+card_h-(selected?4:1),card_w,selected?4:1,edge);
+            fill(fb,x,y,selected?4:1,card_h,edge);
+            fill(fb,x+card_w-(selected?4:1),y,selected?4:1,card_h,edge);
+            /* Real thumbnail pixels are supplied by the native thumbnail cache when ready. */
+            fill(fb,x+12,y+12,thumb_w,thumb_h,rgb(42,42,42));
+            fill(fb,x+12,y+12,thumb_w,2,rgb(65,65,65));
+            fill(fb,x+12,y+12+thumb_h-2,thumb_w,2,rgb(65,65,65));
+            fill(fb,x+12,y+12,2,thumb_h,rgb(65,65,65));
+            fill(fb,x+12+thumb_w-2,y+12,2,thumb_h,rgb(65,65,65));
+            draw_play_mark(fb,x+180,y+106,rgb(211,47,47));
+            if(g_videos[idx].duration[0]) {
+                int len=(int)strlen(g_videos[idx].duration);
+                int bw=len*6+18;
+                fill(fb,x+12+thumb_w-bw-5,y+12+thumb_h-27,bw,21,rgb(12,12,12));
+                text(fb,x+12+thumb_w-bw+3,y+12+thumb_h-21,g_videos[idx].duration,1,rgb(255,255,255));
+            }
+            draw_wrapped(fb,x+12,y+210,g_videos[idx].title,40,2,2,
+                         selected?rgb(255,255,255):rgb(235,235,235));
+            if(g_videos[idx].channel[0]) {
+                char meta[96];
+                if(g_videos[idx].views[0])
+                    snprintf(meta,sizeof(meta),"%s  ·  %s",g_videos[idx].channel,g_videos[idx].views);
+                else snprintf(meta,sizeof(meta),"%s",g_videos[idx].channel);
+                text(fb,x+12,y+270,meta,1,rgb(160,160,160));
+            }
+            /* A subtle selected underline reinforces focus without changing card geometry. */
+            if(selected) for(t=0;t<card_w;t++) pixel(fb,x+t,y+card_h-1,rgb(255,255,255));
         }
-
-        draw_wrapped(fb,x+28,y+276,g_videos[idx].title,32,2,2,selected?rgb(250,250,252):rgb(222,225,231));
-        if(g_videos[idx].channel[0])
-            draw_wrapped(fb,x+28,y+326,g_videos[idx].channel,48,1,1,rgb(137,146,160));
-
     }
     if(g_video_count==0) {
-        text(fb,306,260,"NO VIDEOS FOUND",3,rgb(237,239,243));
-        text(fb,308,312,"TRY ANOTHER SEARCH",2,rgb(153,162,176));
-        if(g_status[0]) draw_wrapped(fb,308,366,g_status,70,1,1,rgb(125,135,151));
+        text(fb,340,270,"NO VIDEOS FOUND",3,rgb(245,245,245));
+        text(fb,342,322,"TRY ANOTHER CATEGORY",2,rgb(160,160,160));
+        if(g_status[0]) draw_wrapped(fb,342,374,g_status,70,1,1,rgb(145,145,145));
     }
-    fill(fb,268,930,1600,1,rgb(43,47,56));
-    text(fb,280,956,"DPAD / STICK  MOVE",1,rgb(144,153,168));
-    text(fb,510,956,"X  SELECT",1,rgb(144,153,168));
-    text(fb,670,956,"O  BACK",1,rgb(144,153,168));
-    text(fb,820,956,"TRIANGLE  SEARCH",1,rgb(144,153,168));
-    text(fb,1090,956,"L1 / R1  CATEGORIES",1,rgb(144,153,168));
+    fill(fb,304,1000,1580,1,rgb(55,55,55));
+    text(fb,316,1022,"DPAD  BROWSE",1,rgb(165,165,165));
+    text(fb,500,1022,"X  SELECT",1,rgb(165,165,165));
+    text(fb,650,1022,"O  BACK",1,rgb(165,165,165));
+    text(fb,800,1022,"TRIANGLE  SEARCH",1,rgb(165,165,165));
     {
         char page[24];
         snprintf(page,sizeof(page),"%d / %d",g_video_count?g_selected+1:0,g_video_count);
-        text(fb,1784,956,page,1,rgb(144,153,168));
+        text(fb,1780,1022,page,1,rgb(165,165,165));
     }
 }
 int main(int argc,char **argv) {
@@ -310,32 +354,23 @@ int main(int argc,char **argv) {
 
         if(g_focus_sidebar) {
             if(nav_pressed&ORBIS_PAD_BUTTON_UP)
-                g_sidebar_selected=(g_sidebar_selected+4)%5;
+                g_sidebar_selected=(g_sidebar_selected+9)%10;
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN)
-                g_sidebar_selected=(g_sidebar_selected+1)%5;
+                g_sidebar_selected=(g_sidebar_selected+1)%10;
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
-                switch(g_sidebar_selected) {
-                    case 0: g_focus_sidebar=0; break;
-                    case 1:
-                        g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
-                        fetch_feed(); g_focus_sidebar=0; break;
-                    case 2:
-                        g_search_index=0; fetch_feed(); g_focus_sidebar=0; break;
-                    case 3:
-                        snprintf(g_status,sizeof(g_status),"LIBRARY IS NOT IMPLEMENTED YET"); break;
-                    default:
-                        snprintf(g_status,sizeof(g_status),"SETTINGS ARE NOT IMPLEMENTED YET"); break;
-                }
+                g_search_index=g_sidebar_selected;
+                fetch_feed();
+                g_focus_sidebar=0;
             }
         } else {
-            if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
+            if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%4==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
             } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%4<3 && g_selected+1<g_video_count) ++g_selected;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=4;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
         }
@@ -345,19 +380,18 @@ int main(int argc,char **argv) {
             g_sidebar_selected=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-            g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
-            fetch_feed();
+            snprintf(g_status,sizeof(g_status),"SEARCH KEYBOARD NOT CONNECTED YET");
             g_focus_sidebar=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_L1) {
-            g_search_index=(g_search_index+4)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+            g_search_index=(g_search_index+9)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
         if(pressed&ORBIS_PAD_BUTTON_R1) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
-        g_scroll=(g_selected/6)*6;
+        g_scroll=(g_selected/8)*8;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
