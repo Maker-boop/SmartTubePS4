@@ -1,0 +1,28 @@
+#ifndef SMARTTUBE_PLAYER_VIEW_H
+#define SMARTTUBE_PLAYER_VIEW_H
+#include <stdint.h>
+#include "av_player_abi.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct player_view {
+    uint32_t module_id; SceAvPlayerHandle handle;
+    int active, visible, paused, last_error;
+    char status[128];
+    int32_t (*pause_fn)(SceAvPlayerHandle);
+    int32_t (*resume_fn)(SceAvPlayerHandle);
+    int32_t (*jump_fn)(SceAvPlayerHandle,uint64_t);
+    uint64_t (*current_time_fn)(SceAvPlayerHandle);
+    int32_t (*stop_fn)(SceAvPlayerHandle);
+    int32_t (*close_fn)(SceAvPlayerHandle);
+} player_view_t;
+int player_view_start(player_view_t *,const char *);
+int player_view_toggle_pause(player_view_t *);
+int player_view_seek(player_view_t *,int64_t);
+uint64_t player_view_current_time(const player_view_t *);
+const char *player_view_status(const player_view_t *);
+void player_view_stop(player_view_t *);
+#ifdef __cplusplus
+}
+#endif
+#endif
