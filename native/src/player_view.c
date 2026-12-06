@@ -128,6 +128,10 @@ int player_view_start(player_view_t *v,const char *url) {
     rc=resolve_symbol(v->module_id,"sceAvPlayerCurrentTime",(void **)&v->current_time_fn); if(rc<0||!v->current_time_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStop",(void **)&v->stop_fn); if(rc<0||!v->stop_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerClose",(void **)&v->close_fn); if(rc<0||!v->close_fn)goto fail_symbol;
+    /* Optional probe exports: the HUD remains usable if a symbol is absent. */
+    (void)resolve_symbol(v->module_id,"sceAvPlayerGetVideoData",(void **)&v->get_video_data_fn);
+    (void)resolve_symbol(v->module_id,"sceAvPlayerGetVideoDataEx",(void **)&v->get_video_data_ex_fn);
+    (void)resolve_symbol(v->module_id,"sceAvPlayerGetAudioData",(void **)&v->get_audio_data_fn);
     memset(&data,0,sizeof(data));
     data.memory_replacement.object=NULL;
     data.memory_replacement.allocate=avplayer_allocate;
@@ -165,6 +169,66 @@ int player_view_start(player_view_t *v,const char *url) {
     v->active=1; snprintf(v->status,sizeof(v->status),"SOURCE STARTED - OUTPUT NOT WIRED"); return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
+}
+void player_view_poll_probe(player_view_t *v) {
+    if(!v || !v->active || !v->handle) return;
+    if(v->get_video_data_ex_fn) {
+        SceAvPlayerFrameInfoEx frame;
+        memset(&frame,0,sizeof(frame));
+        v->video_ex_probe_calls++;
+        if(v->get_video_data_ex_fn(v->handle,&frame)) {
+            uint32_t i;
+            const SceAvPlayerVideoEx *video=&frame.details.video;
+            v->video_ex_probe_frames++;
+            v->probe_video_is_ex=1;
+            v->probe_width=video->width;
+            v->probe_height=video->height;
+            v->probe_pitch=video->pitch;
+            v->probe_video_timestamp=frame.timeStamp;
+            v->probe_luma_bit_depth=video->luma_bit_depth;
+            v->probe_chroma_bit_depth=video->chroma_bit_depth;
+            v->probe_video_plane_offset=(uint64_t)video->pitch*(uint64_t)video->height;
+            v->probe_video_bytes_count=0;
+            /* Only sample the first 16 bytes. Plane offsets are candidates,
+               never dereferenced until allocation size/layout are verified. */
+            if(frame.pData) for(i=0;i<16;i++) {
+                v->probe_video_bytes[i]=frame.pData[i];
+                v->probe_video_bytes_count++;
+            }
+        }
+    } else if(v->get_video_data_fn) {
+        SceAvPlayerFrameInfo frame;
+        memset(&frame,0,sizeof(frame));
+        v->video_probe_calls++;
+        if(v->get_video_data_fn(v->handle,&frame)) {
+            uint32_t i;
+            v->video_probe_frames++;
+            v->probe_video_is_ex=0;
+            v->probe_width=frame.details.video.width;
+            v->probe_height=frame.details.video.height;
+            v->probe_pitch=0;
+            v->probe_video_timestamp=frame.timeStamp;
+            v->probe_luma_bit_depth=0;
+            v->probe_chroma_bit_depth=0;
+            v->probe_video_plane_offset=(uint64_t)frame.details.video.width*(uint64_t)frame.details.video.height;
+            v->probe_video_bytes_count=0;
+            if(frame.pData) for(i=0;i<16;i++) {
+                v->probe_video_bytes[i]=frame.pData[i];
+                v->probe_video_bytes_count++;
+            }
+        }
+    }
+    if(v->get_audio_data_fn) {
+        SceAvPlayerFrameInfo frame;
+        memset(&frame,0,sizeof(frame));
+        v->audio_probe_calls++;
+        if(v->get_audio_data_fn(v->handle,&frame)) {
+            v->audio_probe_frames++;
+            v->probe_audio_channels=frame.details.audio.channel_count;
+            v->probe_audio_sample_rate=frame.details.audio.sample_rate;
+            v->probe_audio_size=frame.details.audio.size;
+        }
+    }
 }
 int player_view_toggle_pause(player_view_t *v) {
     int rc; if(!v||!v->active)return -1;
