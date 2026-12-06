@@ -345,6 +345,60 @@ static uint32_t rgb(int r,int g,int b){return OPAQUE|((uint32_t)r<<16)|((uint32_
 static void pixel(uint32_t *fb,int x,int y,uint32_t c){if(x>=0&&y>=0&&x<SCREEN_W&&y<SCREEN_H)fb[(size_t)y*SCREEN_W+x]=c;}
 static void fill(uint32_t *fb,int x,int y,int w,int h,uint32_t c){int a,b;for(b=y;b<y+h;b++)for(a=x;a<x+w;a++)pixel(fb,a,b,c);}
 static void text(uint32_t *fb,int x,int y,const char *s,int scale,uint32_t c){for(;*s;s++,x+=6*scale){int k=-1,a,b;unsigned char ch=(unsigned char)*s;if(ch>='0'&&ch<='9')k=ch-'0';else if(ch>='A'&&ch<='Z')k=10+ch-'A';else if(ch>='a'&&ch<='z')k=10+ch-'a';else if(ch==':')k=36;else if(ch=='/')k=37;else if(ch=='.')k=38;else if(ch=='?')k=39;else if(ch=='=')k=40;else if(ch=='_')k=41;else if(ch=='>')k=42;else if(ch=='<')k=43;if(ch=='-'){fill(fb,x,y+3*scale,4*scale,scale,c);continue;}if(k<0)continue;for(a=0;a<5;a++)for(b=0;b<7;b++)if(font[k][a]&(1u<<b))fill(fb,x+a*scale,y+b*scale,scale,scale,c);}}
+/* Draw text without allowing any glyph pixel to escape its card's right edge. */
+static void text_clipped(uint32_t *fb,int x,int y,const char *s,int scale,
+                         uint32_t color,int clip_right) {
+    for(;*s && x<clip_right;s++,x+=6*scale) {
+        int k=-1,a,b;
+        unsigned char ch=(unsigned char)*s;
+        if(ch>='0'&&ch<='9') k=ch-'0';
+        else if(ch>='A'&&ch<='Z') k=10+ch-'A';
+        else if(ch>='a'&&ch<='z') k=10+ch-'a';
+        else if(ch==':') k=36;
+        else if(ch=='/') k=37;
+        else if(ch=='.') k=38;
+        else if(ch=='?') k=39;
+        else if(ch=='=') k=40;
+        else if(ch=='_') k=41;
+        else if(ch=='>') k=42;
+        else if(ch=='<') k=43;
+        if(ch=='-') {
+            int width=4*scale;
+            if(x+width>clip_right) width=clip_right-x;
+            if(width>0) fill(fb,x,y+3*scale,width,scale,color);
+            continue;
+        }
+        if(k<0) continue;
+        for(a=0;a<5;a++) for(b=0;b<7;b++) if(font[k][a]&(1u<<b)) {
+            int px=x+a*scale, width=scale;
+            if(px+width>clip_right) width=clip_right-px;
+            if(width>0) fill(fb,px,y+b*scale,width,scale,color);
+        }
+    }
+}
+static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
+                                 int max_chars,int max_lines,int scale,
+                                 uint32_t color,int clip_right) {
+    int line=0;
+    const char *p=s;
+    while(*p && line<max_lines) {
+        char chunk[64];
+        int n=0;
+        while(p[n] && n<max_chars && n<(int)sizeof(chunk)-1) ++n;
+        if(n==0) break;
+        if(p[n] && n==max_chars) {
+            int cut=n;
+            while(cut>0 && p[cut]!=' ' && p[cut-1]!=' ') --cut;
+            if(cut>0) n=cut;
+        }
+        memcpy(chunk,p,(size_t)n);
+        chunk[n]='\\0';
+        text_clipped(fb,x,y+line*24,chunk,scale,color,clip_right);
+        p+=n;
+        while(*p==' ') ++p;
+        ++line;
+    }
+}
 static void draw_wrapped(uint32_t *fb,int x,int y,const char *s,int max_chars,int max_lines,int scale,uint32_t color) {
     int line=0;
     const char *p=s;
@@ -401,17 +455,18 @@ static void render(void) {
     /* SmartTube red navigation rail. */
     fill(fb,0,0,sidebar_w,SCREEN_H,rgb(211,47,47));
     fill(fb,0,0,sidebar_w,7,rgb(198,40,40));
-    draw_circle(fb,42,54,25,(g_focus_sidebar && g_search_focus)?rgb(155,24,24):rgb(198,40,40));
+    /* Keep Search below the PS4 top-left system overlay, with Home directly beneath. */
+    draw_circle(fb,42,82,25,(g_focus_sidebar && g_search_focus)?rgb(155,24,24):rgb(198,40,40));
     /* Search glyph in the circular button. */
-    draw_circle(fb,39,51,9,rgb(255,255,255));
-    draw_circle(fb,39,51,5,rgb(198,40,40));
-    fill(fb,46,58,12,3,rgb(255,255,255));
-    draw_circle(fb,235,54,22,rgb(176,35,35));
-    text(fb,228,47,"U",2,rgb(255,255,255));
-    text(fb,82,47,"SEARCH",2,rgb(255,255,255));
-    fill(fb,18,96,244,1,rgb(230,95,95));
+    draw_circle(fb,39,79,9,rgb(255,255,255));
+    draw_circle(fb,39,79,5,rgb(198,40,40));
+    fill(fb,46,86,12,3,rgb(255,255,255));
+    draw_circle(fb,235,82,22,rgb(176,35,35));
+    text(fb,228,75,"U",2,rgb(255,255,255));
+    text(fb,82,75,"SEARCH",2,rgb(255,255,255));
+    fill(fb,18,124,244,1,rgb(230,95,95));
     for(col=0;col<10;col++) {
-        int y=116+col*78;
+        int y=144+col*78;
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(255,224,224);
         if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected) {
             fill(fb,12,y,256,58,rgb(178,35,35));
@@ -480,8 +535,9 @@ static void render(void) {
                 fill(fb,x+12+thumb_w-bw-5,y+12+thumb_h-27,bw,21,rgb(12,12,12));
                 text(fb,x+12+thumb_w-bw+3,y+12+thumb_h-21,g_videos[idx].duration,1,rgb(255,255,255));
             }
-            draw_wrapped(fb,x+12,y+210,g_videos[idx].title,40,2,2,
-                         selected?rgb(255,255,255):rgb(235,235,235));
+            draw_wrapped_clipped(fb,x+12,y+210,g_videos[idx].title,28,2,2,
+                                  selected?rgb(255,255,255):rgb(235,235,235),
+                                  x+card_w-12);
             if(g_videos[idx].channel[0]) {
                 char meta[96];
                 if(g_videos[idx].views[0])
