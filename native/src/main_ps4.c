@@ -676,7 +676,7 @@ static void render(void) {
     const int main_x=TV_CARD_X0-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
     const int card_x[3]={main_x,main_x+TV_CARD_WIDTH+TV_CARD_GAP,
                          main_x+2*(TV_CARD_WIDTH+TV_CARD_GAP)};
-    const int shelf_y[2]={226,600};
+    const int shelf_y[2]={226,640};
     if(!fb)return;
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(15,17,21));
     fill(fb,0,0,TV_SIDEBAR_WIDTH,SCREEN_H,rgb(26,29,36));
@@ -699,6 +699,7 @@ static void render(void) {
         int yy=TV_SIDEBAR_ROW_START+col*TV_SIDEBAR_ROW_STEP;
         uint32_t fg=(col==g_sidebar_selected)?rgb(248,250,255):rgb(158,170,189);
         if(col==g_sidebar_selected) {
+            draw_round_rect(fb,14,yy-5,352,TV_SIDEBAR_ROW_HEIGHT+10,18,rgb(245,248,255));
             draw_round_rect(fb,18,yy-1,344,TV_SIDEBAR_ROW_HEIGHT+2,16,rgb(31,39,55));
             draw_round_rect(fb,18,yy+8,4,34,2,rgb(255,78,69));
             fg=rgb(248,250,255);
@@ -789,6 +790,7 @@ static void render(void) {
             for(kc=0;kc<count;kc++) {
                 int xx=start+kc*(kw+gap),yy=310+kr*76;
                 int active=(g_keyboard_row==kr&&g_keyboard_col==kc);
+                if(active)draw_round_rect(fb,xx-3,yy-3,kw+6,64,13,rgb(245,248,255));
                 draw_round_rect(fb,xx,yy,kw,58,10,active?rgb(255,78,69):rgb(22,27,38));
                 draw_round_rect(fb,xx,yy,kw,1,1,active?rgb(255,140,130):rgb(43,53,70));
                 {char key[2]={g_keyboard_rows[kr][kc],0};int tw=font_renderer_measure(key,ui_font_size(2));text(fb,xx+(kw-tw)/2,yy+13,key,2,rgb(245,248,255));}
@@ -813,7 +815,10 @@ static void render(void) {
         text(fb,main_x,188,"Tune the living-room experience",1,rgb(147,160,180));
         for(k=0;k<4;k++) {
             int yy=238+k*112;
-            if(k==g_setting_selected)draw_round_rect(fb,main_x,yy,1412,76,16,rgb(31,39,55));
+            if(k==g_setting_selected) {
+                draw_round_rect(fb,main_x-3,yy-3,1418,82,19,rgb(245,248,255));
+                draw_round_rect(fb,main_x,yy,1412,76,16,rgb(31,39,55));
+            }
             else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(26,29,36));
             draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
             text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
