@@ -26,6 +26,7 @@ extern "C" {
 #define INNERTUBE_CHANNEL_CAP 96
 #define INNERTUBE_STAT_CAP    48
 #define INNERTUBE_DURATION_CAP 24
+#define INNERTUBE_THUMBNAIL_CAP 256
 
 typedef struct {
     char video_id[INNERTUBE_ID_CAP];
@@ -34,6 +35,7 @@ typedef struct {
     char view_count[INNERTUBE_STAT_CAP];
     char published_time[INNERTUBE_STAT_CAP];
     char duration[INNERTUBE_DURATION_CAP];
+    char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
 } innertube_video_t;
 
 typedef struct {
