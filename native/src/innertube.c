@@ -44,7 +44,7 @@ int innertube_thumbnail_url_is_allowed(const char *url)
     /* Reject control bytes, whitespace, backslashes and fragments. */
     for (i = 0; i < url_len; ++i) {
         unsigned char ch = (unsigned char)url[i];
-        if (ch <= 0x20 || ch == 0x7f || ch == '\\\\' || ch == '#')
+        if (ch <= 0x20 || ch == 0x7f || ch == '\\' || ch == '#')
             return 0;
     }
     return path[1] != '\\0';
