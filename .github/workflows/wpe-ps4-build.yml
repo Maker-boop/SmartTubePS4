@@ -203,6 +203,43 @@ jobs:
             echo "Package identity: upstream OrbisWeb smoke-test identity; final SmartTube branding is a later gate"
           } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
 
+      - name: Export reusable SmartTube WPE runtime bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$HOME/wisp-build/build/app/stage"
+          BUNDLE="$GITHUB_WORKSPACE/wpe-runtime-export"
+          test -s "$STAGE/eboot.bin"
+          test -s "$STAGE/wisp-web.bin"
+          test -s "$STAGE/wisp-web-gpu.bin"
+          test -s "$STAGE/wisp-net.bin"
+          test -s "$STAGE/wisp/smarttube/index.html"
+          mkdir -p "$BUNDLE"
+          cp -a "$STAGE" "$BUNDLE/stage"
+          python3 - "$BUNDLE/wpe-runtime-manifest.json" <<'PY'
+          import json, subprocess, sys
+          manifest = {
+              "schema_version": 1,
+              "orbisweb_commit": subprocess.check_output(
+                  ["git", "-C", "vendor/orbisweb", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "webkit_version": "2.54.2",
+              "source_commit": subprocess.check_output(
+                  ["git", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "smarttube_host_bridge": True,
+              "feed_bridge": True,
+              "processes": ["eboot.bin", "wisp-web.bin", "wisp-web-gpu.bin", "wisp-net.bin"]
+          }
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\\n")
+          PY
+          GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \\
+            -C "$BUNDLE" stage wpe-runtime-manifest.json
+          sha256sum "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \\
+            > "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz.sha256"
+
       - name: Collect logs even after a failed build stage
         if: always()
         shell: bash
