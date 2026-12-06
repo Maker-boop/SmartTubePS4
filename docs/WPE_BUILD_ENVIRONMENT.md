@@ -90,9 +90,11 @@ This removes the Dawn/Tint build stage and avoids compiling WebGPU implementatio
 
 After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90, set jobs to 1 initially, and enter the reviewed 40-character WebKit and Mesa commit SHAs that match the runner's existing source worktrees. The workflow refuses missing or mismatched SHAs. Keep the runner home and wisp-build between runs or builds restart from scratch.
 
-Important: this workflow currently lives on the WPE integration branch, not the repository's default `main` branch. GitHub only exposes the manual `workflow_dispatch` action after that workflow file exists on the default branch. Therefore the Run workflow control is not available yet. Bringing the WPE workflow to `main` requires a separate reviewed PR and explicit approval; this repair PR does not merge or retarget the integration into `main`.
+The full source-build workflow is now present on `main` as `.github/workflows/wpe-ps4-build.yml`, but it remains manual and requires the provisioned `wpe-ps4` self-hosted runner. It is not the package-only workflow.
 
-This workflow is manual and self-hosted. It does not use GitHub's small hosted runners or install/patch a toolchain from an unverified source.
+For packaging already-built PS4 WPE binaries without compiling WebKit again, use `.github/workflows/build-wpe-pkg.yml`. It accepts a public HTTPS URL and SHA-256 for a SmartTube-compatible runtime bundle, then packages it in the pinned OpenOrbis v0.5.1 Docker image. The source-build workflow exports that reusable runtime bundle when it completes. See [WPE_RUNTIME_BUNDLE.md](WPE_RUNTIME_BUNDLE.md) for the required archive layout and manifest. No compatible runtime asset URL is currently available, so the package-only workflow can validate its pipeline on pull requests but cannot produce a real WPE PKG until that asset is published.
+
+The native `.github/workflows/build.yml` remains a separate, unchanged native C/framebuffer PKG workflow.
 
 ## Feed bridge safety and TLS registration
 
