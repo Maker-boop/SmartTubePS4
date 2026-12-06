@@ -32,7 +32,7 @@ typedef struct { char id[32]; char title[TITLE_CAPACITY]; } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
 static feed_diag_t g_diag;
-static int g_video_count, g_selected, g_scroll, g_search_index;
+static int g_video_count, g_selected, g_scroll, g_search_index;\nstatic int g_pad_handle = -1;\nstatic int g_sidebar_selected;\nstatic int g_focus_sidebar;\nstatic int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
@@ -49,6 +49,19 @@ static void init_user(void) {
     memset(&p, 0, sizeof(p)); p.priority = 0x2BC;
     (void)sceUserServiceInitialize(&p);
     if (sceUserServiceGetInitialUser(&g_user_id) != 0 || g_user_id < 0) g_user_id = -1;
+}
+static void init_controller(void) {
+    if (!g_pad_initialized) {
+        if (scePadInit() == 0) g_pad_initialized = 1;
+    }
+    if (g_pad_initialized && g_user_id >= 0 && g_pad_handle < 0)
+        g_pad_handle = scePadOpen(g_user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
+}
+static void shutdown_controller(void) {
+    if (g_pad_handle >= 0) {
+        (void)scePadClose(g_pad_handle);
+        g_pad_handle = -1;
+    }
 }
 static void shutdown_video(void) {
     if (g_video_handle >= 0) { (void)sceVideoOutUnregisterBuffers(g_video_handle, 0); (void)sceVideoOutClose(g_video_handle); g_video_handle = -1; }
@@ -118,13 +131,19 @@ static void render(void) {
     fill(fb,0,0,250,8,rgb(238,35,55));
     text(fb,32,38,"SMARTTUBE",3,rgb(250,250,252));
     text(fb,32,82,"PS4",2,rgb(238,55,70));
-    fill(fb,24,145,202,54,rgb(58,27,36));
-    fill(fb,24,145,6,54,rgb(245,45,65));
-    text(fb,48,164,"HOME",2,rgb(255,255,255));
-    text(fb,48,238,"SEARCH",2,rgb(180,188,202));
-    text(fb,48,300,"MUSIC",2,rgb(180,188,202));
-    text(fb,48,362,"LIBRARY",2,rgb(180,188,202));
-    text(fb,48,424,"SETTINGS",2,rgb(180,188,202));
+    {
+        static const char *nav[] = {"HOME","SEARCH","MUSIC","LIBRARY","SETTINGS"};
+        int n;
+        for(n=0;n<5;n++) {
+            int y=145+n*62;
+            if(n==g_sidebar_selected) {
+                fill(fb,24,y,202,50,g_focus_sidebar?rgb(92,35,48):rgb(58,27,36));
+                fill(fb,24,y,6,50,rgb(245,45,65));
+            }
+            text(fb,48,y+15,nav[n],2,
+                 (n==g_sidebar_selected&&g_focus_sidebar)?rgb(255,255,255):rgb(180,188,202));
+        }
+    }
     fill(fb,24,1000,202,2,rgb(52,57,69));
     text(fb,32,1022,"OPTIONS EXIT",1,rgb(145,155,174));
 
@@ -158,7 +177,7 @@ static void render(void) {
             fill(fb,x+119,y+52,4,58,rgb(240,240,246));
             fill(fb,x+123,y+52,42,29,rgb(240,240,246));
             fill(fb,x+123,y+81,42,29,rgb(240,240,246));
-            if(idx==g_selected) {
+            if(idx==g_selected && !g_focus_sidebar) {
                 fill(fb,x-4,y-4,296,4,rgb(245,45,65));
                 fill(fb,x-4,y-4,4,170,rgb(245,45,65));
                 fill(fb,x+288,y-4,4,170,rgb(245,45,65));
@@ -175,7 +194,7 @@ static void render(void) {
     }
     if(g_video_count==0)
         text(fb,316,414,"NO VIDEOS FOUND - TRY SEARCH",2,rgb(195,202,215));
-    text(fb,294,988,"DPAD MOVE",2,rgb(155,168,190));
+    text(fb,294,988,"DPAD MOVE  X SELECT  O BACK",2,rgb(155,168,190));
     text(fb,760,988,"TRIANGLE SEARCH",2,rgb(155,168,190));
     text(fb,1450,988,"OPTIONS EXIT",2,rgb(155,168,190));
     {
@@ -184,14 +203,93 @@ static void render(void) {
         text(fb,294,1024,page,1,rgb(130,142,163));
     }
 }
-int main(int argc,char **argv){int running=1;uint32_t prev=0;(void)argc;(void)argv;setvbuf(stdout,NULL,_IONBF,0);init_user();if(init_video()!=0){shutdown_video();return 1;}if(g_user_id>=0)(void)scePadInit();fetch_feed();
-    while(running){OrbisPadData d;uint32_t buttons=0,pressed;memset(&d,0,sizeof(d));if(g_user_id>=0&&scePadReadState(0,&d)==0)buttons=d.buttons;pressed=buttons&~prev;
-        if(pressed&ORBIS_PAD_BUTTON_OPTIONS)running=0;
-        if(pressed&ORBIS_PAD_BUTTON_LEFT&&g_selected>0)--g_selected;
-        if(pressed&ORBIS_PAD_BUTTON_RIGHT&&g_selected+1<g_video_count)++g_selected;
-        if(pressed&ORBIS_PAD_BUTTON_UP&&g_selected>=5)g_selected-=5;
-        if(pressed&ORBIS_PAD_BUTTON_DOWN&&g_selected+5<g_video_count)g_selected+=5;
+int main(int argc,char **argv) {
+    int running=1, retry_pad=0;
+    uint32_t prev=0;
+    (void)argc; (void)argv;
+    setvbuf(stdout,NULL,_IONBF,0);
+    init_user();
+    init_controller();
+    if(init_video()!=0) { shutdown_controller(); shutdown_video(); return 1; }
+    fetch_feed();
+    while(running) {
+        OrbisPadData d;
+        uint32_t buttons=0, pressed;
+        memset(&d,0,sizeof(d));
+        if(g_pad_handle>=0 && scePadReadState(g_pad_handle,&d)==0 && d.connected) {
+            buttons=d.buttons;
+            /* Left-stick navigation uses a conservative dead zone. */
+            if(d.leftStick.x<64) buttons|=ORBIS_PAD_BUTTON_LEFT;
+            if(d.leftStick.x>192) buttons|=ORBIS_PAD_BUTTON_RIGHT;
+            if(d.leftStick.y<64) buttons|=ORBIS_PAD_BUTTON_UP;
+            if(d.leftStick.y>192) buttons|=ORBIS_PAD_BUTTON_DOWN;
+        } else if(g_pad_handle>=0) {
+            (void)scePadClose(g_pad_handle);
+            g_pad_handle=-1;
+        }
+        if(g_pad_handle<0 && (++retry_pad%60)==0) init_controller();
+        pressed=buttons&~prev;
+
+        if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
+
+        if(g_focus_sidebar) {
+            if(pressed&ORBIS_PAD_BUTTON_UP)
+                g_sidebar_selected=(g_sidebar_selected+4)%5;
+            if(pressed&ORBIS_PAD_BUTTON_DOWN)
+                g_sidebar_selected=(g_sidebar_selected+1)%5;
+            if(pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
+            if(pressed&ORBIS_PAD_BUTTON_CROSS) {
+                switch(g_sidebar_selected) {
+                    case 0: g_focus_sidebar=0; break;
+                    case 1:
+                        g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+                        fetch_feed(); g_focus_sidebar=0; break;
+                    case 2:
+                        g_search_index=0; fetch_feed(); g_focus_sidebar=0; break;
+                    case 3:
+                        snprintf(g_status,sizeof(g_status),"LIBRARY IS NOT IMPLEMENTED YET"); break;
+                    default:
+                        snprintf(g_status,sizeof(g_status),"SETTINGS ARE NOT IMPLEMENTED YET"); break;
+                }
+            }
+        } else {
+            if((pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%5==0) {
+                g_focus_sidebar=1;
+                g_sidebar_selected=0;
+            } else if(pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
+            if(pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected+1<g_video_count) ++g_selected;
+            if(pressed&ORBIS_PAD_BUTTON_UP && g_selected>=5) g_selected-=5;
+            if(pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+5<g_video_count) g_selected+=5;
+            if(pressed&ORBIS_PAD_BUTTON_CROSS)
+                snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
+        }
+
+        if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
+            g_focus_sidebar=0;
+            g_sidebar_selected=0;
+        }
+        if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
+            g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+            fetch_feed();
+            g_focus_sidebar=0;
+        }
+        if(pressed&ORBIS_PAD_BUTTON_L1) {
+            g_search_index=(g_search_index+4)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+            fetch_feed();
+        }
+        if(pressed&ORBIS_PAD_BUTTON_R1) {
+            g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+            fetch_feed();
+        }
         g_scroll=(g_selected/10)*10;
-        if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));fetch_feed();}
-        render();(void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;prev=buttons;sceKernelUsleep(FRAME_INTERVAL_US);}
-    smarttube_http_transport_shutdown();shutdown_video();return 0;}
+        render();
+        (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+        g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
+        prev=buttons;
+        sceKernelUsleep(FRAME_INTERVAL_US);
+    }
+    shutdown_controller();
+    smarttube_http_transport_shutdown();
+    shutdown_video();
+    return 0;
+}
