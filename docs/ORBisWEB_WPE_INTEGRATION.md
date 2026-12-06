@@ -26,6 +26,10 @@ The submodule pin is deliberate: it preserves upstream history and makes the exa
 3. Port SmartTube's feed client as a native service. Keep network work off the UI thread; expose results to the UI through a bounded message/data model.
 4. Replace the browser start page and browser chrome with SmartTube navigation: Home, Search, Library, Queue, Favorites, and Player.
 5. Keep the official YouTube embedded player in a WPE web view. Preserve YouTube's player controls, required identification/referrer behavior, and ads. Do not use stream extraction or ad/sponsor circumvention.
+
+### YouTube embedded-player identity
+
+The SmartTube home page is served from a custom `smarttube://` URI, which is not a valid HTTPS app identity for YouTube's embedded-player requirements. The overlay therefore hooks WebKit's `resource-load-started` signal and sets the `Referer` header on YouTube and YouTube-nocookie requests to `https://stbp00001/`. `STBP00001` is the package's PS4 `TITLE_ID` from its SFO metadata. This follows YouTube's documented requirement to identify an app distributed through an alternative channel using its installed app ID. The header implementation still requires validation against the pinned WPE WebKit headers and an actual YouTube playback test on PS4; it is not yet proof that YouTube accepts the identity.
 6. Package with a new app version while preserving a clear rollback path to the native v2.9 shell.
 
 ## First UI migration targets
