@@ -251,6 +251,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   }
 
   function createYoutubePlayer(id) {
+    // The IFrame API creates the official https://www.youtube.com/embed/VIDEO_ID
+    // player (equivalent embed URL: ?autoplay=1&fs=1&rel=0) inside this WPE view.
     const iframe = document.createElement('iframe');
     iframe.title = 'Official YouTube embedded player';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; web-share';
