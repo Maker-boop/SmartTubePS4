@@ -512,7 +512,7 @@ static void render(void) {
     fill(fb,64,164,252,1,rgb(70,70,70));
 
     for(col=0;col<14;col++) {
-        int y=190+col*58;
+        int y=188+col*56;
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(190,190,190);
         if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected)
             draw_round_rect(fb,48,y,300,50,12,rgb(76,76,76));
@@ -527,7 +527,7 @@ static void render(void) {
         if(tmv) {
             (void)strftime(clock_text,sizeof(clock_text),"%I:%M %p",tmv);
             (void)strftime(date_text,sizeof(date_text),"%a %b %d",tmv);
-            if(date_text[4]=='0') memmove(date_text+4,date_text+5,strlen(date_text+5)+1);
+            if(date_text[8]=='0') memmove(date_text+8,date_text+9,strlen(date_text+9)+1);
         }
         text(fb,1490,48,date_text,2,rgb(175,175,175));
         text(fb,1490,76,clock_text,2,rgb(245,245,245));
@@ -538,7 +538,13 @@ static void render(void) {
     first=(g_selected/6)*6;
     for(row=0;row<2;row++) {
         int shelf_first=first+row*3;
-        const char *shelf_title=row==0?"RECOMMENDED":(g_search_index==9?"FOR THE FAMILY":"MORE TO EXPLORE");
+        const char *shelf_title="MORE TO EXPLORE";
+        if(row==0) shelf_title="RECOMMENDED";
+        else if(g_search_index==2 || g_search_index==9) shelf_title="FOR THE FAMILY";
+        else if(g_search_index==5) shelf_title="GAMING";
+        else if(g_search_index==7) shelf_title="MUSIC";
+        else if(g_search_index==3) shelf_title="SPORTS";
+        else if(g_search_index==4) shelf_title="LIVE";
         text(fb,444,shelf_y[row]-56,shelf_title,3,rgb(245,245,245));
         for(col=0;col<3;col++) {
             int idx=shelf_first+col;
@@ -562,7 +568,8 @@ static void render(void) {
             if(g_videos[idx].duration[0]) {
                 int len=(int)strlen(g_videos[idx].duration);
                 int bw=len*9+22;
-                draw_round_rect(fb,x+card_w-bw-10,y+thumb_h-36,bw,26,8,rgb(12,12,12));
+                uint32_t badge_color=strcmp(g_videos[idx].duration,"LIVE")==0?rgb(205,35,45):rgb(12,12,12);
+                draw_round_rect(fb,x+card_w-bw-10,y+thumb_h-36,bw,26,8,badge_color);
                 text(fb,x+card_w-bw+1,y+thumb_h-29,g_videos[idx].duration,1,rgb(255,255,255));
             }
             draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,44,2,3,
