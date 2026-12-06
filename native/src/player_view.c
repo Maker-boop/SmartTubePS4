@@ -28,7 +28,7 @@ int player_view_start(player_view_t *v,const char *url) {
     rc=resolve_symbol(v->module_id,"sceAvPlayerClose",(void **)&v->close_fn); if(rc<0||!v->close_fn)goto fail_symbol;
     memset(&data,0,sizeof(data)); data.num_output_video_framebuffers=3; data.auto_start=0;
     v->handle=init_fn(&data);
-    if((int64_t)v->handle<0||v->handle==0) { v->last_error=(int32_t)v->handle; snprintf(v->status,sizeof(v->status),"AVPLAYER INIT ERROR: %d",v->last_error); return v->last_error?v->last_error:-1; }
+    if((int64_t)v->handle<0||v->handle==0) { v->last_error=(int32_t)v->handle; snprintf(v->status,sizeof(v->status),"AVPLAYER INIT ERROR: %d",v->last_error); v->handle=0; return v->last_error?v->last_error:-1; }
     rc=add_fn(v->handle,url);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"ADD SOURCE ERROR: %d",rc); (void)v->close_fn(v->handle); v->handle=0; return rc; }
     rc=start_fn(v->handle);
