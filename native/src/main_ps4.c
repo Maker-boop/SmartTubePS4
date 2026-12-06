@@ -96,9 +96,18 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
         for(dx=0;dx<w;dx++) {
             int sx=(dx*src_w)/w;
             const uint8_t *p=rgba+((size_t)sy*(size_t)src_w+(size_t)sx)*4u;
-            if(x+dx>=0 && y+dy>=0 && x+dx<SCREEN_W && y+dy<SCREEN_H)
-                fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=OPAQUE|((uint32_t)p[0]<<16)|
-                    ((uint32_t)p[1]<<8)|(uint32_t)p[2];
+            {
+                int corner=10, cx=dx, cy=dy, outside=0;
+                if(dx<corner && dy<corner) { cx=corner-1-dx; cy=corner-1-dy; }
+                else if(dx>=w-corner && dy<corner) { cx=dx-(w-corner); cy=corner-1-dy; }
+                else if(dx<corner && dy>=h-corner) { cx=corner-1-dx; cy=dy-(h-corner); }
+                else if(dx>=w-corner && dy>=h-corner) { cx=dx-(w-corner); cy=dy-(h-corner); }
+                if((dx<corner || dx>=w-corner) && (dy<corner || dy>=h-corner) &&
+                   cx*cx+cy*cy>=corner*corner) outside=1;
+                if(!outside && x+dx>=0 && y+dy>=0 && x+dx<SCREEN_W && y+dy<SCREEN_H)
+                    fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=OPAQUE|((uint32_t)p[0]<<16)|
+                        ((uint32_t)p[1]<<8)|(uint32_t)p[2];
+            }
         }
     }
 }
