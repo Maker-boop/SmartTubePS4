@@ -430,6 +430,26 @@ static void text_clipped(uint32_t *fb,int x,int y,const char *s,int scale,
         }
     }
 }
+static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,int clip_right) {
+    const char *parts[3];
+    uint32_t color=rgb(150,150,150);
+    int i, cursor=x, have_part=0;
+    parts[0]=item->channel;
+    parts[1]=item->views;
+    parts[2]=item->published_time;
+    for(i=0;i<3;i++) {
+        int width;
+        if(!parts[i][0] || cursor>=clip_right) continue;
+        if(have_part) {
+            draw_circle(fb,cursor+5,y+7,2,color);
+            cursor+=14;
+        }
+        text_clipped(fb,cursor,y,parts[i],2,color,clip_right);
+        width=(int)strlen(parts[i])*12;
+        cursor+=width;
+        have_part=1;
+    }
+}
 static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
                                  int max_chars,int max_lines,int scale,
                                  uint32_t color,int clip_right) {
@@ -606,15 +626,8 @@ static void render(void) {
             }
             draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,23,2,3,
                                   rgb(248,248,248),x+card_w);
-            if(g_videos[idx].channel[0]) {
-                char meta[120];
-                if(g_videos[idx].views[0] && g_videos[idx].published_time[0])
-                    snprintf(meta,sizeof(meta),"%s  |  %s  |  %s",g_videos[idx].channel,g_videos[idx].views,g_videos[idx].published_time);
-                else if(g_videos[idx].views[0])
-                    snprintf(meta,sizeof(meta),"%s  |  %s",g_videos[idx].channel,g_videos[idx].views);
-                else snprintf(meta,sizeof(meta),"%s",g_videos[idx].channel);
-                text_clipped(fb,x,y+thumb_h+78,meta,2,rgb(150,150,150),x+card_w);
-            }
+            if(g_videos[idx].channel[0] || g_videos[idx].views[0] || g_videos[idx].published_time[0])
+                draw_card_metadata(fb,x,y+thumb_h+78,&g_videos[idx],x+card_w);
         }
     }
     if(g_video_count==0) {
