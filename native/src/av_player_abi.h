@@ -15,6 +15,7 @@
  * - https://github.com/red-prig/fpPS4/blob/trunk/src/ps4_libsceavplayer.pas
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -102,10 +103,10 @@ typedef union SceAvPlayerStreamDetails {
 } SceAvPlayerStreamDetails;
 
 typedef struct SceAvPlayerFrameInfo {
-    uint8_t *data;
+    uint8_t *pData;
     uint32_t reserved;
     uint32_t reserved2;
-    uint64_t timestamp_ms;
+    uint64_t timeStamp;
     SceAvPlayerStreamDetails details;
 } SceAvPlayerFrameInfo;
 
@@ -148,10 +149,10 @@ typedef union SceAvPlayerStreamDetailsEx {
 } SceAvPlayerStreamDetailsEx;
 
 typedef struct SceAvPlayerFrameInfoEx {
-    uint8_t *data;
+    uint8_t *pData;
     uint32_t reserved;
     uint32_t reserved2;
-    uint64_t timestamp_ms;
+    uint64_t timeStamp;
     SceAvPlayerStreamDetailsEx details;
 } SceAvPlayerFrameInfoEx;
 
@@ -175,7 +176,15 @@ static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offse
 static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
 static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
 static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
+static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
+static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
+static_assert(offsetof(SceAvPlayerFrameInfo, details) == 24, "FrameInfo details offset");
 static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");
+static_assert(offsetof(SceAvPlayerFrameInfoEx, pData) == 0, "FrameInfoEx pData offset");
+static_assert(offsetof(SceAvPlayerFrameInfoEx, timeStamp) == 16, "FrameInfoEx timeStamp offset");
+static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx details offset");
+static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
+static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 48, "VideoEx pitch offset");
 static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #else
 _Static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
@@ -188,7 +197,15 @@ _Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offs
 _Static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
 _Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
+_Static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
+_Static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
+_Static_assert(offsetof(SceAvPlayerFrameInfo, details) == 24, "FrameInfo details offset");
 _Static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");
+_Static_assert(offsetof(SceAvPlayerFrameInfoEx, pData) == 0, "FrameInfoEx pData offset");
+_Static_assert(offsetof(SceAvPlayerFrameInfoEx, timeStamp) == 16, "FrameInfoEx timeStamp offset");
+_Static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx details offset");
+_Static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
+_Static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 48, "VideoEx pitch offset");
 _Static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #endif
 
@@ -199,9 +216,9 @@ int32_t sceAvPlayerPause(SceAvPlayerHandle handle);
 int32_t sceAvPlayerResume(SceAvPlayerHandle handle);
 int32_t sceAvPlayerJumpToTime(SceAvPlayerHandle handle, uint64_t time_ms);
 uint64_t sceAvPlayerCurrentTime(SceAvPlayerHandle handle);
-int32_t sceAvPlayerGetVideoData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
-int32_t sceAvPlayerGetVideoDataEx(SceAvPlayerHandle handle, SceAvPlayerFrameInfoEx *frame);
-int32_t sceAvPlayerGetAudioData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
+bool sceAvPlayerGetVideoData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
+bool sceAvPlayerGetVideoDataEx(SceAvPlayerHandle handle, SceAvPlayerFrameInfoEx *frame);
+bool sceAvPlayerGetAudioData(SceAvPlayerHandle handle, SceAvPlayerFrameInfo *frame);
 int32_t sceAvPlayerStop(SceAvPlayerHandle handle);
 int32_t sceAvPlayerClose(SceAvPlayerHandle handle);
 
