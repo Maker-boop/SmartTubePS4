@@ -14,7 +14,7 @@ typedef struct {
     int width,height,xoff,yoff,advance;
 } font_glyph_t;
 
-static const int g_font_sizes[FONT_SIZE_COUNT]={16,21,34,44};
+static const int g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44};
 static font_glyph_t g_glyphs[FONT_SIZE_COUNT][FONT_ASCII_COUNT];
 static float g_scales[FONT_SIZE_COUNT];
 static int g_baselines[FONT_SIZE_COUNT];
