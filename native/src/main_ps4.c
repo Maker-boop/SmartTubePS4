@@ -18,6 +18,7 @@
 #include "ps4_http_transport.h"
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
+#include "youtube_video_url.h"
 
 /* OpenOrbis v0.5.1 leaves this export untyped. */
 int32_t sceSystemServiceLaunchWebBrowser(const char *url, void *param);
@@ -59,6 +60,8 @@ static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
+static int g_browser_handoff_pending;
+static int g_browser_waiting_for_pad;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -318,8 +321,13 @@ static int add_video(const innertube_video_t *item) {
 }
 static int launch_selected_video(void) {
     char url[128];
+    char saved_custom_search[sizeof(g_custom_search)];
+    int saved_selected=g_selected, saved_scroll=g_scroll;
+    int saved_search_index=g_search_index;
+    int saved_sidebar_selected=g_sidebar_selected;
+    int saved_focus_sidebar=g_focus_sidebar;
+    int saved_search_focus=g_search_focus;
     const char *id;
-    size_t i, id_len;
     int32_t rc;
 
     if (g_selected < 0 || g_selected >= g_video_count) {
@@ -327,38 +335,41 @@ static int launch_selected_video(void) {
         return -1;
     }
     id = g_videos[g_selected].id;
-    id_len = strlen(id);
-    if (id_len != 11) {
+    if (smarttube_youtube_embed_url(url, sizeof(url), id) != 0) {
         snprintf(g_player_status, sizeof(g_player_status), "INVALID VIDEO ID");
         return -1;
     }
-    for (i = 0; i < id_len; ++i) {
-        unsigned char ch = (unsigned char)id[i];
-        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) {
-            snprintf(g_player_status, sizeof(g_player_status), "INVALID VIDEO ID");
-            return -1;
-        }
-    }
-    if (snprintf(url, sizeof(url),
-                 "https://www.youtube.com/embed/%s?autoplay=1&fs=1&rel=0",
-                 id) >= (int)sizeof(url)) {
-        snprintf(g_player_status, sizeof(g_player_status), "PLAYER URL TOO LONG");
-        return -1;
-    }
-    snprintf(g_player_status, sizeof(g_player_status), "LAUNCHING PLAYER: %s", id);
-    /* Present the launch message before handing control to the system browser. */
+
+    memcpy(saved_custom_search, g_custom_search, sizeof(saved_custom_search));
+    snprintf(g_player_status, sizeof(g_player_status), "LAUNCHING YOUTUBE PLAYER");
     render();
     (void)sceVideoOutSubmitFlip(g_video_handle, g_frame_index,
                                 ORBIS_VIDEO_OUT_FLIP_VSYNC, g_flip_arg++);
     g_frame_index = (g_frame_index + 1) % FRAME_BUFFER_COUNT;
     (void)sceKernelUsleep(FRAME_INTERVAL_US);
+
     rc = sceSystemServiceLaunchWebBrowser(url, NULL);
+
+    /* Keep the user's exact browse context intact across the system-app handoff. */
+    g_selected=saved_selected;
+    g_scroll=saved_scroll;
+    g_search_index=saved_search_index;
+    g_sidebar_selected=saved_sidebar_selected;
+    g_focus_sidebar=saved_focus_sidebar;
+    g_search_focus=saved_search_focus;
+    memcpy(g_custom_search, saved_custom_search, sizeof(g_custom_search));
+
     if (rc != 0) {
-        snprintf(g_player_status, sizeof(g_player_status), "BROWSER LAUNCH RC: %d", (int)rc);
+        g_browser_handoff_pending=0;
+        g_browser_waiting_for_pad=0;
+        snprintf(g_player_status, sizeof(g_player_status),
+                 "BROWSER LAUNCH RC: %d", (int)rc);
         return (int)rc;
     }
-    snprintf(g_player_status, sizeof(g_player_status), "BROWSER REQUEST SENT: %s", id);
+
+    g_browser_handoff_pending=1;
+    g_browser_waiting_for_pad=0;
+    snprintf(g_player_status, sizeof(g_player_status), "BROWSER LAUNCH REQUESTED");
     return 0;
 }
 
@@ -639,10 +650,22 @@ int main(int argc,char **argv) {
             if(d.leftStick.y<64) buttons|=ORBIS_PAD_BUTTON_UP;
             if(d.leftStick.y>192) buttons|=ORBIS_PAD_BUTTON_DOWN;
         } else if(g_pad_handle>=0) {
+            if(g_browser_handoff_pending) g_browser_waiting_for_pad=1;
             (void)scePadClose(g_pad_handle);
             g_pad_handle=-1;
         }
-        if(g_pad_handle<0 && (++retry_pad%60)==0) init_controller();
+        if(g_pad_handle<0 && (++retry_pad%60)==0) {
+            init_controller();
+            if(g_pad_handle>=0 && g_browser_handoff_pending &&
+               g_browser_waiting_for_pad) {
+                /* Controller ownership has returned from the system browser. */
+                g_browser_handoff_pending=0;
+                g_browser_waiting_for_pad=0;
+                prev=0;
+                snprintf(g_player_status, sizeof(g_player_status),
+                         "RETURNED FROM BROWSER");
+            }
+        }
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
