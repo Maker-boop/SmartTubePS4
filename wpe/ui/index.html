@@ -48,6 +48,19 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 .video-meta{font-size:12px;color:#c0c0c0;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{color:#aaa;background:#242424;border:1px solid #353535;border-radius:12px;padding:22px 24px;font-size:15px}
 .status{color:#aaa;font-size:13px;min-height:18px;margin:0 0 14px}
+#details{position:fixed;inset:6vh 7vw;background:#202020;border:1px solid #555;border-radius:18px;padding:24px;z-index:15;display:grid;grid-template-columns:minmax(260px,42%) 1fr;gap:26px;box-shadow:0 18px 80px #000;overflow:auto}
+#details[hidden]{display:none}
+.details-thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:#111;align-self:start}
+.details-copy{min-width:0;display:flex;flex-direction:column;gap:14px}
+.details-copy h2{font-size:clamp(22px,3vw,34px);line-height:1.2;margin:0}
+.details-meta{color:#bbb;font-size:15px;line-height:1.5}
+.details-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+.details-actions button{border:0;border-radius:24px;padding:13px 22px;font-weight:700;cursor:pointer}
+#details-play{background:#e62117;color:white}
+#details-back{background:#383838;color:white}
+.details-note{color:#aaa;font-size:13px}
+.details-actions button:focus-visible{outline:4px solid white;outline-offset:3px}
+@media(max-width:700px){#details{inset:3vh 3vw;grid-template-columns:1fr;padding:16px;gap:16px}.details-thumb{max-height:36vh;object-fit:contain}}
 #player{position:fixed;inset:4vh 4vw;background:#080808;border:1px solid #444;border-radius:16px;padding:18px;z-index:20;box-shadow:0 18px 80px #000;display:flex;flex-direction:column}
 #player[hidden]{display:none}
 .player-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
@@ -102,6 +115,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     <div class="rail" id="search-rail"></div>
   </section>
 </main>
+<section id="details" hidden role="dialog" aria-modal="true" aria-labelledby="details-title">
+  <img id="details-thumb" class="details-thumb" alt="">
+  <div class="details-copy">
+    <h2 id="details-title">Video details</h2>
+    <div id="details-meta" class="details-meta"></div>
+    <p class="details-note">Playback uses the official YouTube embedded player with its normal controls and ads.</p>
+    <div class="details-actions">
+      <button id="details-play" type="button">▶ Play</button>
+      <button id="details-back" type="button">Back to videos</button>
+    </div>
+  </div>
+</section>
 <section id="player" hidden aria-label="YouTube player">
   <div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">Back to videos</button></div>
   <iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
@@ -118,6 +143,40 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   const nowPlaying = document.getElementById('now-playing');
   const watchLink = document.getElementById('watch-link');
   let busy = false;
+  let selectedVideo = null;
+  let lastCard = null;
+
+  const details = document.getElementById('details');
+  const detailsTitle = document.getElementById('details-title');
+  const detailsMeta = document.getElementById('details-meta');
+  const detailsThumb = document.getElementById('details-thumb');
+
+  function showDetails(item, card) {
+    if (!item || !/^[A-Za-z0-9_-]{11}$/.test(item.id || '')) return;
+    selectedVideo = item;
+    lastCard = card || document.activeElement;
+    detailsTitle.textContent = item.title || 'Untitled video';
+    detailsThumb.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.id) + '/hqdefault.jpg';
+    detailsThumb.alt = '';
+    detailsMeta.textContent = [item.channel, item.views, item.published, item.duration]
+      .filter(value => typeof value === 'string' && value.trim()).join(' · ') || 'Video details supplied by YouTube';
+    details.hidden = false;
+    document.getElementById('details-play').focus();
+  }
+
+  function closeDetails() {
+    details.hidden = true;
+    selectedVideo = null;
+    if (lastCard && lastCard.isConnected) lastCard.focus();
+  }
+
+  document.getElementById('details-back').addEventListener('click', closeDetails);
+  document.getElementById('details-play').addEventListener('click', () => {
+    if (!selectedVideo) return;
+    const item = selectedVideo;
+    details.hidden = true;
+    openVideo(item.id, item.title);
+  });
 
   function updateClock() {
     const now = new Date();
@@ -181,7 +240,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       meta.textContent = details.length ? details.join(' · ') : 'YouTube · Select to play';
       info.append(title, meta);
       card.appendChild(info);
-      card.addEventListener('click', () => openVideo(item.id, item.title));
+      card.addEventListener('click', () => showDetails(item, card));
       rail.appendChild(card);
     }
   }
@@ -265,6 +324,20 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   }
 
   document.addEventListener('keydown', event => {
+    if (details.hidden === false) {
+      if (event.key === 'Escape' || event.key === 'Backspace') {
+        event.preventDefault();
+        closeDetails();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const actions = [document.getElementById('details-play'), document.getElementById('details-back')];
+        const index = actions.indexOf(document.activeElement);
+        if (index >= 0) {
+          event.preventDefault();
+          actions[event.key === 'ArrowRight' ? 1 : 0].focus();
+        }
+      }
+      return;
+    }
     if (player.hidden === false) {
       if (event.key === 'Escape' || event.key === 'Backspace') {
         event.preventDefault();
