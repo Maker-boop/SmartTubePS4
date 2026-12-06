@@ -453,6 +453,37 @@ static void copy_thumbnail_url(const char *obj, const char *obj_end,
     }
 }
 
+/* Extract the first usable thumbnail URL from renderer.thumbnail.thumbnails[].url. */
+static void copy_thumbnail_url(const char *obj, const char *obj_end,
+                               char *out, size_t cap)
+{
+    const char *thumbnail, *thumbnail_end, *items, *item, *item_end, *url;
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    thumbnail = find_member(obj, obj_end, "thumbnail");
+    if (!thumbnail || thumbnail >= obj_end || *thumbnail != '{') return;
+    thumbnail_end = match_object(thumbnail, obj_end);
+    if (!thumbnail_end) return;
+    items = find_member(thumbnail, thumbnail_end, "thumbnails");
+    if (!items || items >= thumbnail_end || *items != '[') return;
+    item = skip_ws(items + 1, thumbnail_end);
+    while (item < thumbnail_end && *item == '{') {
+        item_end = match_object(item, thumbnail_end);
+        if (!item_end) return;
+        url = find_member(item, item_end, "url");
+        if (url && url < item_end && *url == '"' &&
+            decode_string(url, item_end, out, cap) && out[0]) {
+            if (strncmp(out, "https://", 8) == 0) return;
+            out[0] = '\0';
+        }
+        item = skip_ws(item_end, thumbnail_end);
+        if (item < thumbnail_end && *item == ',')
+            item = skip_ws(item + 1, thumbnail_end);
+        else
+            break;
+    }
+}
+
 /* Returns 1 if a usable entry was filled in, 0 otherwise. */
 static int parse_renderer(const char *obj, const char *obj_end,
                           innertube_video_t *v)
@@ -465,6 +496,7 @@ static int parse_renderer(const char *obj, const char *obj_end,
     v->view_count[0] = '\0';
     v->published_time[0] = '\0';
     v->duration[0] = '\0';
+    v->thumbnail_url[0] = '\0';
 
     idv = find_member(obj, obj_end, "videoId");
     if (!idv || idv >= obj_end || *idv != '"') {
@@ -484,6 +516,7 @@ static int parse_renderer(const char *obj, const char *obj_end,
     copy_text_field(obj, obj_end, "viewCountText", v->view_count, sizeof(v->view_count));
     copy_text_field(obj, obj_end, "publishedTimeText", v->published_time, sizeof(v->published_time));
     copy_text_field(obj, obj_end, "lengthText", v->duration, sizeof(v->duration));
+    copy_thumbnail_url(obj, obj_end, v->thumbnail_url, sizeof(v->thumbnail_url));
     copy_thumbnail_url(obj, obj_end, v->thumbnail_url, sizeof(v->thumbnail_url));
     return 1;
 }
