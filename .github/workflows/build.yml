@@ -55,7 +55,7 @@ jobs:
           cc -std=c99 -Wall -Wextra -Werror -Inative/src \
             validation/youtube_video_url_test.c -o /tmp/youtube_video_url_test
           /tmp/youtube_video_url_test
-          cc -std=c99 -Wall -Wextra -Werror -Inative/src \\
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \
             native/src/innertube.c validation/innertube_player_test.c -o /tmp/innertube_player_test
           /tmp/innertube_player_test
           grep -Fq 'file_size_calls' native/src/player_view.h
