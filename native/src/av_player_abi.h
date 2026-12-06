@@ -42,6 +42,20 @@ typedef int32_t (*SceAvPlayerReadOffsetFile)(void *object, uint8_t *buffer,
                                              uint64_t offset, uint32_t length);
 typedef uint64_t (*SceAvPlayerGetFileSize)(void *object);
 
+/* Orbis x86-64 callback ABI: int32_t is a 32-bit int; offsets and
+   lengths retain their 64/32-bit widths. */
+#if defined(__cplusplus)
+static_assert(sizeof(SceAvPlayerOpenFile) == 8, "open callback pointer ABI");
+static_assert(sizeof(SceAvPlayerCloseFile) == 8, "close callback pointer ABI");
+static_assert(sizeof(SceAvPlayerReadOffsetFile) == 8, "read callback pointer ABI");
+static_assert(sizeof(SceAvPlayerGetFileSize) == 8, "size callback pointer ABI");
+#else
+_Static_assert(sizeof(SceAvPlayerOpenFile) == 8, "open callback pointer ABI");
+_Static_assert(sizeof(SceAvPlayerCloseFile) == 8, "close callback pointer ABI");
+_Static_assert(sizeof(SceAvPlayerReadOffsetFile) == 8, "read callback pointer ABI");
+_Static_assert(sizeof(SceAvPlayerGetFileSize) == 8, "size callback pointer ABI");
+#endif
+
 typedef struct SceAvPlayerFileReplacement {
     void *object;
     SceAvPlayerOpenFile open;

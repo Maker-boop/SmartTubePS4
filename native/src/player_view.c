@@ -43,56 +43,78 @@ static void avplayer_deallocate_texture(void *object,void *memory) {
    packaged /app0 files and remote HTTP sources. */
 static int32_t avplayer_open_file(void *object,const char *name) {
     player_view_t *v=(player_view_t *)object;
-    if(!v || !name) return -1;
+    int32_t rc=-1;
+    if(!v) return -1;
     v->file_open_calls++;
     v->file_open_error=0;
+    if(!name) goto done;
     if(strncmp(name,"http://",7)==0 || strncmp(name,"https://",8)==0) {
-        int32_t rc=smarttube_avplayer_http_open(&v->http_file,name);
+        rc=smarttube_avplayer_http_open(&v->http_file,name);
         if(rc==0) v->file_open_successes++;
         else v->file_open_error=rc;
-        return rc;
+        goto done;
     }
-    if(strncmp(name,"/app0/",6)!=0) { v->file_open_error=-1; return -1; }
+    if(strncmp(name,"/app0/",6)!=0) { v->file_open_error=-1; goto done; }
     v->local_file=(void *)fopen(name,"rb");
-    if(!v->local_file) { v->file_open_error=-1; return -1; }
+    if(!v->local_file) { v->file_open_error=-1; goto done; }
     v->file_open_successes++;
-    return 0;
+    rc=0;
+done:
+    v->file_open_last_return=rc;
+    return rc;
 }
 static int32_t avplayer_close_file(void *object) {
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
     if(!v) return -1;
+    v->file_close_calls++;
     if(v->local_file) { rc=fclose((FILE *)v->local_file); v->local_file=NULL; }
     { int32_t http_rc=smarttube_avplayer_http_close(&v->http_file); if(rc==0) rc=http_rc; }
+    v->file_close_last_return=rc;
     return rc;
 }
 static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t offset,uint32_t length) {
     player_view_t *v=(player_view_t *)object;
-    if(!v || !buffer) return -1;
+    int32_t rc=-1;
+    if(!v) return -1;
+    v->file_read_calls++;
+    v->file_read_last_offset=offset;
+    v->file_read_last_length=length;
+    if(!buffer) goto done;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file;
-        if(fseeko(fp,(off_t)offset,SEEK_SET)!=0) return -1;
-        return (int32_t)fread(buffer,1,(size_t)length,fp);
+        if(fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
+        rc=(int32_t)fread(buffer,1,(size_t)length,fp);
+    } else {
+        rc=smarttube_avplayer_http_read(&v->http_file,buffer,offset,length);
     }
-    return smarttube_avplayer_http_read(&v->http_file,buffer,offset,length);
+done:
+    v->file_read_last_return=rc;
+    return rc;
 }
 static uint64_t avplayer_size_file(void *object) {
     player_view_t *v=(player_view_t *)object;
+    uint64_t size=0;
     if(!v) return 0;
+    v->file_size_calls++;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file; off_t end;
-        if(fseeko(fp,0,SEEK_END)!=0) return 0;
+        if(fseeko(fp,0,SEEK_END)!=0) goto done;
         end=ftello(fp);
-        if(end<0 || fseeko(fp,0,SEEK_SET)!=0) return 0;
-        return (uint64_t)end;
+        if(end<0 || fseeko(fp,0,SEEK_SET)!=0) goto done;
+        size=(uint64_t)end;
+    } else {
+        size=smarttube_avplayer_http_size(&v->http_file);
     }
-    return smarttube_avplayer_http_size(&v->http_file);
+done:
+    v->file_size_last_return=size;
+    return size;
 }
 
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
-int player_view_start(player_view_t *v,const char *url) {
+static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
     if(!v||!url)return -1;
@@ -138,11 +160,14 @@ int player_view_start(player_view_t *v,const char *url) {
     data.memory_replacement.deallocate=avplayer_deallocate;
     data.memory_replacement.allocate_texture=avplayer_allocate_texture;
     data.memory_replacement.deallocate_texture=avplayer_deallocate_texture;
-    data.file_replacement.object=v;
-    data.file_replacement.open=avplayer_open_file;
-    data.file_replacement.close=avplayer_close_file;
-    data.file_replacement.read_offset=avplayer_read_offset_file;
-    data.file_replacement.size=avplayer_size_file;
+    v->direct_path_mode=with_file_callbacks?0:1;
+    if(with_file_callbacks) {
+        data.file_replacement.object=v;
+        data.file_replacement.open=avplayer_open_file;
+        data.file_replacement.close=avplayer_close_file;
+        data.file_replacement.read_offset=avplayer_read_offset_file;
+        data.file_replacement.size=avplayer_size_file;
+    }
     data.num_output_video_framebuffers=3;
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
@@ -155,12 +180,16 @@ int player_view_start(player_view_t *v,const char *url) {
         return -1;
     }
     rc=add_fn(v->handle,url);
+    v->add_source_error=rc;
     if(rc<0) {
         v->last_error=rc;
         snprintf(v->status,sizeof(v->status),"ADD SOURCE ERROR: %d (HANDLE RETAINED)",rc);
         return rc;
     }
+    v->source_added=1;
+    v->start_called=1;
     rc=start_fn(v->handle);
+    v->start_error=rc;
     if(rc<0) {
         v->last_error=rc;
         snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
@@ -169,6 +198,12 @@ int player_view_start(player_view_t *v,const char *url) {
     v->active=1; snprintf(v->status,sizeof(v->status),"SOURCE STARTED - OUTPUT NOT WIRED"); return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
+}
+int player_view_start(player_view_t *v,const char *url) {
+    return player_view_start_internal(v,url,1);
+}
+int player_view_start_direct(player_view_t *v,const char *path) {
+    return player_view_start_internal(v,path,0);
 }
 void player_view_poll_probe(player_view_t *v) {
     if(!v || !v->active || !v->handle) return;
