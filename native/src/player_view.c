@@ -2,6 +2,7 @@
 #include <orbis/libkernel.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* OpenOrbis v0.5.1 omits the AV Player ID from Sysmodule.h.
@@ -12,6 +13,29 @@ extern int sceSysmoduleLoadModule(uint16_t id);
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
+/* AvPlayer requires all four allocator callbacks. Keep the allocation
+   alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
+   allocator is available in the OpenOrbis userland. */
+static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
+    void *memory=NULL;
+    size_t a=(size_t)alignment;
+    (void)object;
+    if(size==0) return NULL;
+    if(a<sizeof(void *)) a=sizeof(void *);
+    if((a&(a-1u))!=0u) return NULL;
+    if(posix_memalign(&memory,a,(size_t)size)!=0) return NULL;
+    return memory;
+}
+static void avplayer_deallocate(void *object,void *memory) {
+    (void)object;
+    free(memory);
+}
+static void *avplayer_allocate_texture(void *object,uint32_t alignment,uint32_t size) {
+    return avplayer_allocate(object,alignment,size);
+}
+static void avplayer_deallocate_texture(void *object,void *memory) {
+    avplayer_deallocate(object,memory);
+}
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
@@ -51,9 +75,23 @@ int player_view_start(player_view_t *v,const char *url) {
     rc=resolve_symbol(v->module_id,"sceAvPlayerCurrentTime",(void **)&v->current_time_fn); if(rc<0||!v->current_time_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStop",(void **)&v->stop_fn); if(rc<0||!v->stop_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerClose",(void **)&v->close_fn); if(rc<0||!v->close_fn)goto fail_symbol;
-    memset(&data,0,sizeof(data)); data.num_output_video_framebuffers=3; data.auto_start=0;
+    memset(&data,0,sizeof(data));
+    data.memory_replacement.object=NULL;
+    data.memory_replacement.allocate=avplayer_allocate;
+    data.memory_replacement.deallocate=avplayer_deallocate;
+    data.memory_replacement.allocate_texture=avplayer_allocate_texture;
+    data.memory_replacement.deallocate_texture=avplayer_deallocate_texture;
+    data.num_output_video_framebuffers=3;
+    data.auto_start=0;
+    /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
+       It does not return an integer status code plus an output handle. */
     v->handle=init_fn(&data);
-    if((int64_t)v->handle<0||v->handle==0) { v->last_error=(int32_t)v->handle; snprintf(v->status,sizeof(v->status),"AVPLAYER INIT ERROR: %d",v->last_error); v->handle=0; return v->last_error?v->last_error:-1; }
+    if(v->handle==0) {
+        v->last_error=-1;
+        snprintf(v->status,sizeof(v->status),
+                 "AVPLAYER INIT RETURNED NULL (ALLOCATOR / INIT FAILURE)");
+        return -1;
+    }
     rc=add_fn(v->handle,url);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"ADD SOURCE ERROR: %d",rc); (void)v->close_fn(v->handle); v->handle=0; return rc; }
     rc=start_fn(v->handle);
