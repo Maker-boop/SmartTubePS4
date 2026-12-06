@@ -85,7 +85,7 @@ static int64_t g_flip_arg;
 static uint32_t g_nav_hold[4];
 
 #define THUMBNAIL_ENCODED_CAP (512u * 1024u)
-#define THUMBNAIL_VISIBLE_COUNT 8
+#define THUMBNAIL_VISIBLE_COUNT 6
 
 static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
                                   const uint8_t *rgba,int src_w,int src_h) {
@@ -773,7 +773,7 @@ int main(int argc,char **argv) {
             fetch_feed();
         }
         thumbnail_queue_visible();
-        g_scroll=(g_selected/8)*8;
+        g_scroll=(g_selected/6)*6;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
