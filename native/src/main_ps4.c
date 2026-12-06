@@ -6,13 +6,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
+#include <time.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
+#include "ps4_ime_dialog.h"
 
 #include "feed.h"
 #include "ps4_http_transport.h"
+#include "thumbnail_decode.h"
+#include "thumbnail_queue.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -28,7 +33,12 @@
 #define VIDEO_TILING_LINEAR 1
 #define VIDEO_ASPECT_RATIO_16_9 0
 
-typedef struct { char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP]; char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP]; char thumbnail_url[INNERTUBE_THUMBNAIL_CAP]; } VideoItem;
+typedef struct {
+ char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
+ char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP];
+ char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
+ uint8_t *thumb_pixels; int thumb_w, thumb_h;
+} VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
 static feed_diag_t g_diag;
@@ -36,10 +46,25 @@ static int g_video_count, g_selected, g_scroll, g_search_index;
 static int g_pad_handle = -1;
 static int g_sidebar_selected;
 static int g_focus_sidebar;
+static int g_search_focus;
+static char g_custom_search[128];
+static thumbnail_queue_t g_thumb_queue;
+static OrbisPthreadMutex g_thumb_mutex;
+static OrbisPthread g_thumb_thread;
+static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
+static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
-static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
+static const char *g_searches[] = {
+    "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
+    "live streams", "gaming videos", "latest news", "music videos",
+    "YouTube channels", "subscription videos"
+};
+static const char *g_nav_labels[] = {
+    "HOME", "SHORTS", "KIDS", "SPORTS", "LIVE",
+    "GAMING", "NEWS", "MUSIC", "CHANNELS", "SUBSCRIPTIONS"
+};
 static int32_t g_user_id = -1, g_video_handle = -1;
 static void *g_video_mem;
 static off_t g_video_mem_offset;
@@ -53,6 +78,148 @@ static int64_t g_flip_arg;
 #define NAV_REPEAT_DELAY_FRAMES 22
 #define NAV_REPEAT_INTERVAL_FRAMES 7
 static uint32_t g_nav_hold[4];
+
+#define THUMBNAIL_ENCODED_CAP (512u * 1024u)
+#define THUMBNAIL_VISIBLE_COUNT 8
+
+static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
+                                  const uint8_t *rgba,int src_w,int src_h) {
+    int dx,dy;
+    if(!rgba || src_w<=0 || src_h<=0) return;
+    for(dy=0;dy<h;dy++) {
+        int sy=(dy*src_h)/h;
+        for(dx=0;dx<w;dx++) {
+            int sx=(dx*src_w)/w;
+            const uint8_t *p=rgba+((size_t)sy*(size_t)src_w+(size_t)sx)*4u;
+            if(x+dx>=0 && y+dy>=0 && x+dx<SCREEN_W && y+dy<SCREEN_H)
+                fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=OPAQUE|((uint32_t)p[0]<<16)|
+                    ((uint32_t)p[1]<<8)|(uint32_t)p[2];
+        }
+    }
+}
+static void fetch_feed(void);
+
+static void *thumbnail_worker_main(void *unused) {
+    (void)unused;
+    for(;;) {
+        thumbnail_job_t job;
+        int have_job;
+        uint8_t *encoded=NULL, *decoded=NULL;
+        size_t encoded_size=0;
+        int width=0,height=0,i;
+        scePthreadMutexLock(&g_thumb_mutex);
+        if(!g_thumb_running) { scePthreadMutexUnlock(&g_thumb_mutex); break; }
+        have_job=thumbnail_queue_pop(&g_thumb_queue,&job);
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        if(!have_job) { (void)sceKernelUsleep(12000); continue; }
+        encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
+        if(encoded &&
+           smarttube_thumbnail_http_get(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
+           smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height)==0) {
+            scePthreadMutexLock(&g_thumb_mutex);
+            for(i=0;i<g_video_count;i++) {
+                if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
+                    g_videos[i].thumb_pixels=decoded;
+                    g_videos[i].thumb_w=width;
+                    g_videos[i].thumb_h=height;
+                    decoded=NULL;
+                    break;
+                }
+            }
+            scePthreadMutexUnlock(&g_thumb_mutex);
+        }
+        if(decoded) smarttube_thumbnail_free(decoded);
+        free(encoded);
+    }
+    return NULL;
+}
+static int thumbnail_worker_start(void) {
+    if(!g_thumb_mutex_ready) {
+        if(scePthreadMutexInit(&g_thumb_mutex,NULL,"stb_thumbq")!=0) return -1;
+        g_thumb_mutex_ready=1;
+        thumbnail_queue_init(&g_thumb_queue);
+    }
+    if(g_thumb_thread_started) return 0;
+    scePthreadMutexLock(&g_thumb_mutex); g_thumb_running=1; scePthreadMutexUnlock(&g_thumb_mutex);
+    if(scePthreadCreate(&g_thumb_thread,NULL,thumbnail_worker_main,NULL,"stb_thumb")!=0) {
+        scePthreadMutexLock(&g_thumb_mutex); g_thumb_running=0; scePthreadMutexUnlock(&g_thumb_mutex);
+        return -1;
+    }
+    g_thumb_thread_started=1;
+    return 0;
+}
+static void thumbnail_queue_visible(void) {
+    int i, first=(g_selected/THUMBNAIL_VISIBLE_COUNT)*THUMBNAIL_VISIBLE_COUNT;
+    int page=g_selected/THUMBNAIL_VISIBLE_COUNT;
+    if(thumbnail_worker_start()!=0 || page==g_thumb_page) return;
+    scePthreadMutexLock(&g_thumb_mutex);
+    thumbnail_queue_init(&g_thumb_queue);
+    g_thumb_page=page;
+    for(i=first;i<g_video_count && i<first+THUMBNAIL_VISIBLE_COUNT;i++) {
+        char url[INNERTUBE_THUMBNAIL_CAP];
+        if(g_videos[i].thumb_pixels) continue;
+        (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/mqdefault.jpg",g_videos[i].id);
+        (void)thumbnail_queue_push(&g_thumb_queue,g_videos[i].id,url);
+    }
+    scePthreadMutexUnlock(&g_thumb_mutex);
+}
+static void thumbnail_worker_stop(void) {
+    int i;
+    if(g_thumb_thread_started) {
+        scePthreadMutexLock(&g_thumb_mutex); g_thumb_running=0; scePthreadMutexUnlock(&g_thumb_mutex);
+        (void)scePthreadJoin(g_thumb_thread,NULL);
+        g_thumb_thread_started=0;
+    }
+    if(g_thumb_mutex_ready) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        for(i=0;i<g_video_count;i++) { smarttube_thumbnail_free(g_videos[i].thumb_pixels); g_videos[i].thumb_pixels=NULL; }
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        (void)scePthreadMutexDestroy(&g_thumb_mutex);
+        g_thumb_mutex_ready=0;
+    }
+}
+static int append_utf8(char *out,size_t cap,size_t *used,uint32_t cp) {
+    uint8_t b[4]; size_t n=0,i;
+    if(cp<=0x7f) { b[0]=(uint8_t)cp; n=1; }
+    else if(cp<=0x7ff) { b[0]=(uint8_t)(0xc0|(cp>>6)); b[1]=(uint8_t)(0x80|(cp&0x3f)); n=2; }
+    else if(cp<=0xffff && !(cp>=0xd800 && cp<=0xdfff)) {
+        b[0]=(uint8_t)(0xe0|(cp>>12)); b[1]=(uint8_t)(0x80|((cp>>6)&0x3f)); b[2]=(uint8_t)(0x80|(cp&0x3f)); n=3;
+    } else if(cp<=0x10ffff) {
+        b[0]=(uint8_t)(0xf0|(cp>>18)); b[1]=(uint8_t)(0x80|((cp>>12)&0x3f)); b[2]=(uint8_t)(0x80|((cp>>6)&0x3f)); b[3]=(uint8_t)(0x80|(cp&0x3f)); n=4;
+    } else return 0;
+    if(*used+n>=cap) return 0;
+    for(i=0;i<n;i++) out[(*used)++]=(char)b[i];
+    out[*used]='\0';
+    return 1;
+}
+static void open_search_dialog(void) {
+    wchar_t input[128]; SmartTubeImeDialogSetting setting; SmartTubeImeDialogResult result;
+    SmartTubeImeDialogStatus status; char query[128]; size_t used=0; int i;
+    memset(input,0,sizeof(input)); memset(&setting,0,sizeof(setting)); memset(&result,0,sizeof(result));
+    setting.userId=(uint32_t)g_user_id; setting.type=SMARTTUBE_IME_TYPE_DEFAULT;
+    setting.enterLabel=SMARTTUBE_IME_BUTTON_SEARCH; setting.inputMethod=SMARTTUBE_IME_INPUT_DEFAULT;
+    setting.maxTextLength=127; setting.inputTextBuffer=input;
+    setting.horizontalAlignment=SMARTTUBE_IME_ALIGN_HCENTER; setting.verticalAlignment=SMARTTUBE_IME_ALIGN_CENTER;
+    setting.placeholder=L"Search YouTube"; setting.title=L"Search YouTube";
+    if(sceImeDialogInit(&setting,NULL)<0) { snprintf(g_status,sizeof(g_status),"SEARCH KEYBOARD FAILED TO OPEN"); return; }
+    do { status=sceImeDialogGetStatus(); if(status==SMARTTUBE_IME_STATUS_RUNNING) (void)sceKernelUsleep(16000); }
+    while(status==SMARTTUBE_IME_STATUS_RUNNING);
+    if(sceImeDialogGetResult(&result)==0 && result.endstatus==SMARTTUBE_DIALOG_OK) {
+        for(i=0;input[i] && i<127;i++) {
+            uint32_t cp=(uint32_t)input[i];
+            if(cp<0x20) continue;
+            if(!append_utf8(query,sizeof(query),&used,cp)) break;
+        }
+        if(used>0) {
+            snprintf(g_custom_search,sizeof(g_custom_search),"%s",query);
+            g_search_index=0;
+            fetch_feed();
+            g_focus_sidebar=0;
+            g_search_focus=0;
+        }
+    }
+    (void)sceImeDialogTerm();
+}
 
 static uint32_t navigation_events(uint32_t buttons, uint32_t previous) {
     static const uint32_t directions[4] = {
@@ -135,6 +302,7 @@ static int add_video(const innertube_video_t *item) {
     }
 
     v=&g_videos[g_video_count++];
+    memset(v,0,sizeof(*v));
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
     snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
@@ -145,14 +313,29 @@ static int add_video(const innertube_video_t *item) {
 }
 static void fetch_feed(void) {
     int32_t i;
-    g_video_count=g_selected=g_scroll=0;
+    if(g_thumb_mutex_ready) {
+        int old;
+        scePthreadMutexLock(&g_thumb_mutex);
+        thumbnail_queue_init(&g_thumb_queue);
+        g_thumb_page=-1;
+        for(old=0;old<g_video_count;old++) {
+            smarttube_thumbnail_free(g_videos[old].thumb_pixels);
+            g_videos[old].thumb_pixels=NULL;
+        }
+        g_video_count=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    } else { g_video_count=0; g_thumb_page=-1; }
+    g_selected=g_scroll=0;
     g_status[0]='\0';
-    (void)feed_fetch_search(smarttube_http_transport(), g_searches[g_search_index], &g_results, &g_diag);
+    (void)feed_fetch_search(smarttube_http_transport(),
+        g_custom_search[0]?g_custom_search:g_searches[g_search_index],
+        &g_results, &g_diag);
+    if(g_thumb_mutex_ready) scePthreadMutexLock(&g_thumb_mutex);
     for (i=0;i<g_results.count&&g_video_count<MAX_VIDEOS;++i)
         (void)add_video(&g_results.items[i]);
-    /* One line naming the first failing stage (SSL_INIT / HTTP_INIT / NET_CONN /
-       HTTP_STATUS=<code> / BYTES=<n> / PARSED=0) plus the host attempted. */
+    if(g_thumb_mutex_ready) scePthreadMutexUnlock(&g_thumb_mutex);
     (void)feed_format_status(&g_diag, g_status, sizeof(g_status));
+    thumbnail_queue_visible();
 }
 
 /* Compact 5x7 font glyphs: digits, letters, and the punctuation the status
@@ -189,93 +372,141 @@ static void draw_play_mark(uint32_t *fb, int cx, int cy, uint32_t color) {
     }
 }
 
+static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
+    int x,y;
+    for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
+        if(x*x+y*y<=radius*radius) pixel(fb,cx+x,cy+y,color);
+}
+static void draw_nav_icon(uint32_t *fb,int x,int y,int index,uint32_t color) {
+    /* Small, high-contrast geometric glyphs; kept primitive for the PS4 framebuffer. */
+    switch(index) {
+        case 0: fill(fb,x+3,y+8,18,13,color); fill(fb,x,y+5,24,3,color); break;
+        case 1: draw_play_mark(fb,x+12,y+12,color); break;
+        case 2: draw_circle(fb,x+12,y+9,7,color); fill(fb,x+4,y+17,16,3,color); break;
+        case 3: fill(fb,x+2,y+3,20,17,color); fill(fb,x+10,y,4,23,rgb(211,47,47)); break;
+        case 4: draw_circle(fb,x+12,y+11,9,color); draw_circle(fb,x+12,y+11,4,rgb(211,47,47)); break;
+        case 5: fill(fb,x+2,y+3,20,17,color); fill(fb,x+8,y+7,8,9,rgb(211,47,47)); break;
+        case 6: fill(fb,x+2,y+2,20,20,color); fill(fb,x+6,y+6,12,2,rgb(211,47,47)); fill(fb,x+6,y+11,12,2,rgb(211,47,47)); break;
+        case 7: draw_circle(fb,x+12,y+11,9,color); fill(fb,x+10,y+2,4,18,rgb(211,47,47)); break;
+        case 8: draw_circle(fb,x+6,y+8,4,color); draw_circle(fb,x+18,y+8,4,color); fill(fb,x+2,y+15,20,5,color); break;
+        default: fill(fb,x+2,y+3,20,17,color); fill(fb,x+5,y+7,14,2,rgb(211,47,47)); fill(fb,x+5,y+12,14,2,rgb(211,47,47)); break;
+    }
+}
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
+    const int sidebar_w=280, card_w=360, card_h=302, thumb_w=336, thumb_h=189;
     if(!fb)return;
-    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(12,14,19));
-    fill(fb,0,0,236,SCREEN_H,rgb(18,20,26));
-    fill(fb,0,0,236,5,rgb(218,48,62));
-    text(fb,28,34,"SMARTTUBE",3,rgb(248,248,250));
-    text(fb,30,78,"PS4",1,rgb(218,78,88));
-    fill(fb,24,116,188,1,rgb(47,50,59));
-    {
-        static const char *nav[]={"HOME","SEARCH","MUSIC","LIBRARY","SETTINGS"};
-        int n;
-        for(n=0;n<5;n++) {
-            int y=150+n*62;
-            if(g_focus_sidebar && n==g_sidebar_selected) {
-                fill(fb,16,y,204,48,rgb(39,31,36));
-                fill(fb,16,y,4,48,rgb(226,57,72));
-            }
-            text(fb,40,y+15,nav[n],2,n==g_sidebar_selected?rgb(250,230,232):rgb(153,160,172));
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(24,24,24));
+    /* SmartTube red navigation rail. */
+    fill(fb,0,0,sidebar_w,SCREEN_H,rgb(211,47,47));
+    fill(fb,0,0,sidebar_w,7,rgb(198,40,40));
+    draw_circle(fb,42,54,25,(g_focus_sidebar && g_search_focus)?rgb(155,24,24):rgb(198,40,40));
+    /* Search glyph in the circular button. */
+    draw_circle(fb,39,51,9,rgb(255,255,255));
+    draw_circle(fb,39,51,5,rgb(198,40,40));
+    fill(fb,46,58,12,3,rgb(255,255,255));
+    draw_circle(fb,235,54,22,rgb(176,35,35));
+    text(fb,228,47,"U",2,rgb(255,255,255));
+    text(fb,82,47,"SEARCH",2,rgb(255,255,255));
+    fill(fb,18,96,244,1,rgb(230,95,95));
+    for(col=0;col<10;col++) {
+        int y=116+col*78;
+        uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(255,224,224);
+        if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected) {
+            fill(fb,12,y,256,58,rgb(178,35,35));
+            fill(fb,12,y,4,58,rgb(255,255,255));
+        } else if(col==g_sidebar_selected) {
+            fill(fb,12,y,256,58,rgb(198,40,40));
         }
+        draw_nav_icon(fb,30,y+17,col,fg);
+        text(fb,72,y+22,g_nav_labels[col],2,fg);
     }
-    fill(fb,24,950,188,1,rgb(47,50,59));
-    text(fb,28,974,"OPTIONS EXIT",1,rgb(121,129,143));
-
-    text(fb,278,34,"HOME",3,rgb(248,248,250));
-    text(fb,280,82,"PICK UP SOMETHING GOOD",2,rgb(218,78,88));
-    fill(fb,278,122,1588,1,rgb(43,47,56));
-    text(fb,280,151,"TRENDING FOR YOU",2,rgb(239,241,245));
-    text(fb,1690,158,"YOUTUBE",1,rgb(116,125,140));
-
-    first=(g_selected/6)*6;
-    for(row=0;row<2;row++) for(col=0;col<3;col++) {
-        int slot=row*3+col, idx=first+slot;
-        int x=280+col*528, y=198+row*352;
-        int selected=(idx==g_selected && !g_focus_sidebar);
-        char ordinal[8];
-        if(idx>=g_video_count) continue;
-        fill(fb,x,y,496,340,selected?rgb(31,32,42):rgb(25,28,36));
-        /* A complete outline makes focus readable from couch distance. */
-        {
-            uint32_t edge=selected?rgb(231,67,82):rgb(48,53,64);
-            int thickness=selected?4:2;
-            fill(fb,x,y,496,thickness,edge);
-            fill(fb,x,y+340-thickness,496,thickness,edge);
-            fill(fb,x,y,thickness,340,edge);
-            fill(fb,x+496-thickness,y,thickness,340,edge);
+    /* Header is deliberately aligned to the right; keep the upper-left clean. */
+    {
+        time_t now=time(NULL);
+        struct tm *tmv=localtime(&now);
+        char clock_text[32]="--:--";
+        char date_text[40]="";
+        if(tmv) {
+            (void)strftime(clock_text,sizeof(clock_text),"%I:%M %p",tmv);
+            (void)strftime(date_text,sizeof(date_text),"%a, %b %d",tmv);
         }
-
-        /* 16:9 preview frame. This remains an honest placeholder until the
-           native thumbnail download/texture path is implemented. */
-        fill(fb,x+28,y+18,440,248,rgb(31,35,44));
-        fill(fb,x+28,y+18,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+264,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+18,3,248,rgb(95,49,59));
-        fill(fb,x+465,y+18,3,248,rgb(95,49,59));
-        snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
-        fill(fb,x+40,y+30,46,30,selected?rgb(196,43,58):rgb(18,21,28));
-        text(fb,x+48,y+37,ordinal,1,selected?rgb(255,255,255):rgb(174,182,195));
-        draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
-        if(g_videos[idx].duration[0]) {
-            int duration_len=(int)strlen(g_videos[idx].duration);
-            int badge_w=duration_len*6+18;
-            fill(fb,x+458-badge_w,y+236,badge_w,22,rgb(12,14,19));
-            text(fb,x+467-badge_w,y+243,g_videos[idx].duration,1,rgb(245,246,248));
+        text(fb,1510,38,date_text,1,rgb(190,190,190));
+        text(fb,1510,58,clock_text,2,rgb(245,245,245));
+        draw_circle(fb,1818,55,27,rgb(211,47,47));
+        text(fb,1807,41,"S",4,rgb(255,255,255));
+    }
+    /* Shelf one: recommendations. Four cards fit across the 16:9 canvas. */
+    text(fb,316,128,"RECOMMENDED",3,rgb(245,245,245));
+    text(fb,316,165,"PICK UP WHERE YOU LEFT OFF",1,rgb(150,150,150));
+    first=(g_selected/8)*8;
+    for(row=0;row<2;row++) {
+        if(row==1) {
+            text(fb,316,540,"RECENTLY UPLOADED",2,rgb(245,245,245));
+            text(fb,316,568,"MORE FROM THIS CATEGORY",1,rgb(150,150,150));
         }
-
-        draw_wrapped(fb,x+28,y+276,g_videos[idx].title,32,2,2,selected?rgb(250,250,252):rgb(222,225,231));
-        if(g_videos[idx].channel[0])
-            draw_wrapped(fb,x+28,y+326,g_videos[idx].channel,48,1,1,rgb(137,146,160));
-
+        for(col=0;col<4;col++) {
+            int slot=row*4+col, idx=first+slot;
+            int x=316+col*390, y=(row==0)?202:610;
+            int selected=(idx==g_selected && !g_focus_sidebar);
+            uint32_t edge=selected?rgb(255,255,255):rgb(48,48,48);
+            int t;
+            if(idx>=g_video_count) continue;
+            fill(fb,x,y,card_w,card_h,rgb(31,31,31));
+            fill(fb,x,y,card_w,selected?4:1,edge);
+            fill(fb,x,y+card_h-(selected?4:1),card_w,selected?4:1,edge);
+            fill(fb,x,y,selected?4:1,card_h,edge);
+            fill(fb,x+card_w-(selected?4:1),y,selected?4:1,card_h,edge);
+            {
+                const uint8_t *thumb=NULL; int tw=0,th=0;
+                if(g_thumb_mutex_ready) scePthreadMutexLock(&g_thumb_mutex);
+                thumb=g_videos[idx].thumb_pixels;
+                tw=g_videos[idx].thumb_w; th=g_videos[idx].thumb_h;
+                if(g_thumb_mutex_ready) scePthreadMutexUnlock(&g_thumb_mutex);
+                if(thumb) draw_thumbnail_scaled(fb,x+12,y+12,thumb_w,thumb_h,thumb,tw,th);
+                else {
+                    fill(fb,x+12,y+12,thumb_w,thumb_h,rgb(42,42,42));
+                    fill(fb,x+12,y+12,thumb_w,2,rgb(65,65,65));
+                    fill(fb,x+12,y+12+thumb_h-2,thumb_w,2,rgb(65,65,65));
+                    fill(fb,x+12,y+12,2,thumb_h,rgb(65,65,65));
+                    fill(fb,x+12+thumb_w-2,y+12,2,thumb_h,rgb(65,65,65));
+                    draw_play_mark(fb,x+180,y+106,rgb(211,47,47));
+                }
+            }
+            if(g_videos[idx].duration[0]) {
+                int len=(int)strlen(g_videos[idx].duration);
+                int bw=len*6+18;
+                fill(fb,x+12+thumb_w-bw-5,y+12+thumb_h-27,bw,21,rgb(12,12,12));
+                text(fb,x+12+thumb_w-bw+3,y+12+thumb_h-21,g_videos[idx].duration,1,rgb(255,255,255));
+            }
+            draw_wrapped(fb,x+12,y+210,g_videos[idx].title,40,2,2,
+                         selected?rgb(255,255,255):rgb(235,235,235));
+            if(g_videos[idx].channel[0]) {
+                char meta[96];
+                if(g_videos[idx].views[0])
+                    snprintf(meta,sizeof(meta),"%s  ·  %s",g_videos[idx].channel,g_videos[idx].views);
+                else snprintf(meta,sizeof(meta),"%s",g_videos[idx].channel);
+                text(fb,x+12,y+270,meta,1,rgb(160,160,160));
+            }
+            /* A subtle selected underline reinforces focus without changing card geometry. */
+            if(selected) for(t=0;t<card_w;t++) pixel(fb,x+t,y+card_h-1,rgb(255,255,255));
+        }
     }
     if(g_video_count==0) {
-        text(fb,306,260,"NO VIDEOS FOUND",3,rgb(237,239,243));
-        text(fb,308,312,"TRY ANOTHER SEARCH",2,rgb(153,162,176));
-        if(g_status[0]) draw_wrapped(fb,308,366,g_status,70,1,1,rgb(125,135,151));
+        text(fb,340,270,"NO VIDEOS FOUND",3,rgb(245,245,245));
+        text(fb,342,322,"TRY ANOTHER CATEGORY",2,rgb(160,160,160));
+        if(g_status[0]) draw_wrapped(fb,342,374,g_status,70,1,1,rgb(145,145,145));
     }
-    fill(fb,268,930,1600,1,rgb(43,47,56));
-    text(fb,280,956,"DPAD / STICK  MOVE",1,rgb(144,153,168));
-    text(fb,510,956,"X  SELECT",1,rgb(144,153,168));
-    text(fb,670,956,"O  BACK",1,rgb(144,153,168));
-    text(fb,820,956,"TRIANGLE  SEARCH",1,rgb(144,153,168));
-    text(fb,1090,956,"L1 / R1  CATEGORIES",1,rgb(144,153,168));
+    fill(fb,304,1000,1580,1,rgb(55,55,55));
+    text(fb,316,1022,"DPAD  BROWSE",1,rgb(165,165,165));
+    text(fb,500,1022,"X  SELECT",1,rgb(165,165,165));
+    text(fb,650,1022,"O  BACK",1,rgb(165,165,165));
+    text(fb,800,1022,"TRIANGLE  SEARCH",1,rgb(165,165,165));
     {
         char page[24];
         snprintf(page,sizeof(page),"%d / %d",g_video_count?g_selected+1:0,g_video_count);
-        text(fb,1784,956,page,1,rgb(144,153,168));
+        text(fb,1780,1022,page,1,rgb(165,165,165));
     }
 }
 int main(int argc,char **argv) {
@@ -309,55 +540,60 @@ int main(int argc,char **argv) {
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
         if(g_focus_sidebar) {
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP)
-                g_sidebar_selected=(g_sidebar_selected+4)%5;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN)
-                g_sidebar_selected=(g_sidebar_selected+1)%5;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP) {
+                if(g_search_focus) g_search_focus=0;
+                else if(g_sidebar_selected==0) g_search_focus=1;
+                else g_sidebar_selected=(g_sidebar_selected+9)%10;
+            }
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) {
+                if(g_search_focus) { g_search_focus=0; g_sidebar_selected=0; }
+                else g_sidebar_selected=(g_sidebar_selected+1)%10;
+            }
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
-                switch(g_sidebar_selected) {
-                    case 0: g_focus_sidebar=0; break;
-                    case 1:
-                        g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
-                        fetch_feed(); g_focus_sidebar=0; break;
-                    case 2:
-                        g_search_index=0; fetch_feed(); g_focus_sidebar=0; break;
-                    case 3:
-                        snprintf(g_status,sizeof(g_status),"LIBRARY IS NOT IMPLEMENTED YET"); break;
-                    default:
-                        snprintf(g_status,sizeof(g_status),"SETTINGS ARE NOT IMPLEMENTED YET"); break;
+                if(g_search_focus) open_search_dialog();
+                else {
+                    g_search_index=g_sidebar_selected;
+                    g_custom_search[0]='\0';
+                    fetch_feed();
+                    g_focus_sidebar=0;
                 }
             }
         } else {
-            if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
+            if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%4==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
+                g_search_focus=0;
             } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%4<3 && g_selected+1<g_video_count) ++g_selected;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=4;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
             g_focus_sidebar=0;
+            g_search_focus=0;
             g_sidebar_selected=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-            g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
-            fetch_feed();
+            open_search_dialog();
             g_focus_sidebar=0;
+            g_search_focus=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_L1) {
-            g_search_index=(g_search_index+4)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
+            g_custom_search[0]='\0';
+            g_search_index=(g_search_index+9)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
         if(pressed&ORBIS_PAD_BUTTON_R1) {
+            g_custom_search[0]='\0';
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
-        g_scroll=(g_selected/6)*6;
+        thumbnail_queue_visible();
+        g_scroll=(g_selected/8)*8;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
@@ -365,6 +601,7 @@ int main(int argc,char **argv) {
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
     shutdown_controller();
+    thumbnail_worker_stop();
     smarttube_http_transport_shutdown();
     shutdown_video();
     return 0;
