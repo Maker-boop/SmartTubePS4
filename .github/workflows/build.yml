@@ -43,8 +43,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cc -std=c99 -Wall -Wextra -Werror -Inative/src \\
-            native/src/innertube.c validation/thumbnail_url_test.c \\
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \
+            native/src/innertube.c validation/thumbnail_url_test.c \
             -o /tmp/thumbnail_url_test
           /tmp/thumbnail_url_test
       - name: Build with OpenOrbis toolchain container
