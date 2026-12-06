@@ -1,8 +1,9 @@
 #include "player_view.h"
 #include <orbis/libkernel.h>
+#include <orbis/Sysmodule.h>
 #include <stdio.h>
 #include <string.h>
-#define AVPLAYER_SYSTEM_MODULE "/system/common/lib/libSceAvPlayer.sprx"
+#define AVPLAYER_SYSMODULE_ID ORBIS_SYSMODULE_AV_PLAYER
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
@@ -15,8 +16,25 @@ int player_view_start(player_view_t *v,const char *url) {
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); v->visible=1;
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
-    v->module_id=sceKernelLoadStartModule(AVPLAYER_SYSTEM_MODULE,0,NULL,0,NULL,NULL);
-    if((int32_t)v->module_id<0) { v->last_error=(int32_t)v->module_id; snprintf(v->status,sizeof(v->status),"MODULE LOAD ERROR: %d",v->last_error); return v->last_error; }
+    rc=sceSysmoduleLoadModule(AVPLAYER_SYSMODULE_ID);
+    if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYSMODULE LOAD ERROR: %d",rc); return rc; }
+    {
+        OrbisKernelModule modules[128];
+        size_t count=0,i;
+        int found=0;
+        rc=sceKernelGetModuleList(modules,sizeof(modules),&count);
+        if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"MODULE ENUM ERROR: %d",rc); return rc; }
+        if(count>sizeof(modules)/sizeof(modules[0])) count=sizeof(modules)/sizeof(modules[0]);
+        for(i=0;i<count;i++) {
+            OrbisKernelModuleInfo info;
+            memset(&info,0,sizeof(info)); info.size=sizeof(info);
+            if(sceKernelGetModuleInfo(modules[i],&info)==0 &&
+               (strcmp(info.name,"libSceAvPlayer.sprx")==0 || strcmp(info.name,"libSceAvPlayer")==0)) {
+                v->module_id=modules[i]; found=1; break;
+            }
+        }
+        if(!found) { v->last_error=-1; snprintf(v->status,sizeof(v->status),"AVPLAYER MODULE NOT IN MODULE LIST"); return -1; }
+    }
     rc=resolve_symbol(v->module_id,"sceAvPlayerInit",(void **)&init_fn); if(rc<0||!init_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerAddSource",(void **)&add_fn); if(rc<0||!add_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
