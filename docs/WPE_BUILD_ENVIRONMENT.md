@@ -36,7 +36,6 @@ It must also contain ICU data, fonts, fontconfig, CA certificates, WebKit resour
 | ps4-kit patch | vendor/orbisweb/patches/ps4-kit/ps4-kit-wisp.patch from pinned OrbisWeb |
 | WPE WebKit | WPE WebKit 2.54.2 plus every ordered patch in vendor/orbisweb/patches/webkit |
 | Mesa | ps4-kit source on ps4-kit branch; OrbisWeb worktree on wisp-egl with Zink commits and Mesa patch |
-| Dawn | OrbisWeb worktree on wisp branch, based on Dawn v20261120.121236 plus pinned DEPS and PS4 patches |
 
 Do not silently advance any pin. A pin change requires a reviewed update and clean build.
 
@@ -54,7 +53,7 @@ Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores.
 - ~/wisp-build — persistent WPE dependency, Mesa, WebKit, sysroot, logs, and package build tree
 - ~/pschrome-build/src/icu and ~/pschrome-build/build/icu-host — native ICU source and host tools expected by upstream dependency build
 
-The preflight also enforces the WebKit wisp, Mesa wisp-egl, Dawn wisp, and kit Mesa ps4-kit branches. The workflow manifest records the exact commit SHA of each source tree so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
+The preflight also enforces the WebKit wisp, Mesa wisp-egl, Dawn wisp, and kit Mesa ps4-kit branches. Dawn remains part of the prepared upstream source tree, but the first playback-focused workflow does not compile or link it. The workflow manifest records the exact commit SHA of each source tree it actually compiles so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
 
 tools/wpe-build-preflight.sh checks source pins, patch state, directories/tools, RAM, disk, cross-file, and overlay markers. It stops before multi-hour compilation if requirements are not met.
 
@@ -67,14 +66,25 @@ The manual workflow .github/workflows/wpe-ps4-build.yml is restricted to a self-
 3. Build static dependency sysroot.
 4. Build Mesa EGL/GLES/Zink.
 5. Build GStreamer/FFmpeg media stack.
-6. Build Dawn for the WebGPU-enabled GPU process.
-7. Build and pack standard WebKit.
-8. Build and pack the GPU WebKit variant.
-9. Fetch Noto fonts and apply the SmartTube overlay.
-10. Build/package all four PS4 executables and runtime assets.
-11. Verify staged PS4 executables/assets and upload the PKG, source manifests, build manifest, and logs.
+6. Build and pack standard WebKit with media support.
+7. Build and pack the GPU WebKit variant with JavaScript JIT and WebGL enabled, but WebGPU/Dawn disabled.
+8. Fetch Noto fonts and apply the SmartTube overlay.
+9. Build/package all four PS4 executables and runtime assets.
+10. Verify staged PS4 executables/assets and upload the PKG, source manifests, build manifest, and logs.
 
 The upstream app build/package scripts link and stage all four processes. A package is rejected if a process or required runtime asset is missing. The verifier checks non-empty staged binaries and records their file types; it does not assume a PS4 SELF wrapper has plain ELF magic.
+
+
+## First-build feature profile
+
+The first WPE package is optimized for the SmartTube YouTube playback path, not for every browser API exposed by upstream OrbisWeb:
+
+- Keep the GStreamer/FFmpeg media stack, HTML video, Media Source Extensions, and Web Audio enabled. These are retained for the official YouTube embedded player.
+- Keep the GPU WebKit variant, ANGLE/WebGL, and JavaScript JIT enabled.
+- Disable WebGPU in the GPU WebKit configuration (WISP_WEBKIT_WEBGPU=0) and skip the Dawn build. WebGPU is not required by the SmartTube page or the YouTube iframe playback path. The upstream app's CMake logic detects Dawn/WebGPU as optional and only links the WebGPU integration when its build artifacts and flags are present.
+- The workflow checks that WebGL remains enabled and that the WebGPU implementation flag is absent from the GPU WebKit CMake cache. The build manifest records this feature profile.
+
+This removes the Dawn/Tint build stage and avoids compiling WebGPU implementation code into the GPU WebKit variant. It does **not** remove the major WebKit or media compilation costs, and it does not make the measured 4-core/15-GiB/87-GiB GitHub-hosted runner satisfy the existing 24-GiB/160-GiB preflight minimum. No WPE build is claimed until the dedicated workflow actually runs and its output is inspected.
 
 ## Running it
 
