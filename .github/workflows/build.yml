@@ -43,6 +43,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          base64 -d assets/test.mp4.b64 | head -c 2494 > /tmp/smarttube-test.mp4
+          test "$(wc -c < /tmp/smarttube-test.mp4)" -eq 2494
+          grep -aFq 'ftyp' /tmp/smarttube-test.mp4
+          grep -aFq 'avc1' /tmp/smarttube-test.mp4
+          grep -aFq 'mp4a' /tmp/smarttube-test.mp4
           cc -std=c99 -Wall -Wextra -Werror -Inative/src \
             native/src/innertube.c validation/thumbnail_url_test.c \
             -o /tmp/thumbnail_url_test
