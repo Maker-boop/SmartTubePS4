@@ -376,6 +376,50 @@ static void copy_title(const char *title_val, const char *obj_end,
     }
 }
 
+/*
+ * Copies a renderer text field. InnerTube commonly represents these values
+ * as {simpleText:"..."}; some channel names use runs:[{text:"..."}].
+ * Missing or differently-shaped fields remain empty rather than fabricated.
+ */
+static void copy_text_field(const char *obj, const char *obj_end,
+                            const char *key, char *out, size_t cap)
+{
+    const char *value;
+    const char *field_end;
+    const char *text_value;
+
+    if (!out || cap == 0) return;
+    out[0] = '\\0';
+    value = find_member(obj, obj_end, key);
+    if (!value || value >= obj_end || *value != '{') return;
+    field_end = match_object(value, obj_end);
+    if (!field_end) return;
+
+    text_value = find_member(value, field_end, "simpleText");
+    if (text_value && text_value < field_end && *text_value == '"') {
+        decode_string(text_value, field_end, out, cap);
+        return;
+    }
+
+    text_value = find_member(value, field_end, "runs");
+    if (text_value && text_value < field_end && *text_value == '[') {
+        const char *run = skip_ws(text_value + 1, field_end);
+        const char *run_end;
+        if (run >= field_end || *run != '{') return;
+        run_end = match_object(run, field_end);
+        if (!run_end) return;
+        text_value = find_member(run, run_end, "text");
+        if (text_value && text_value < run_end && *text_value == '"')
+            decode_string(text_value, run_end, out, cap);
+    }
+
+    /* Keep metadata single-line, matching the title display policy. */
+    for (size_t i = 0; out[i] != '\\0'; ++i) {
+        unsigned char c = (unsigned char)out[i];
+        if (c < 0x20 || c == 0x7f) out[i] = ' ';
+    }
+}
+
 /* Returns 1 if a usable entry was filled in, 0 otherwise. */
 static int parse_renderer(const char *obj, const char *obj_end,
                           innertube_video_t *v)
@@ -397,6 +441,12 @@ static int parse_renderer(const char *obj, const char *obj_end,
     }
 
     copy_title(find_member(obj, obj_end, "title"), obj_end, v);
+    copy_text_field(obj, obj_end, "shortBylineText", v->channel, sizeof(v->channel));
+    if (v->channel[0] == '\\0')
+        copy_text_field(obj, obj_end, "longBylineText", v->channel, sizeof(v->channel));
+    copy_text_field(obj, obj_end, "viewCountText", v->view_count, sizeof(v->view_count));
+    copy_text_field(obj, obj_end, "publishedTimeText", v->published_time, sizeof(v->published_time));
+    copy_text_field(obj, obj_end, "lengthText", v->duration, sizeof(v->duration));
     return 1;
 }
 
