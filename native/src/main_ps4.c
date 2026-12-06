@@ -125,7 +125,15 @@ static int init_video(void) {
 
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
+    int i;
     if (!item || !item->video_id[0] || strlen(item->video_id)>=sizeof(g_videos[0].id) || g_video_count>=MAX_VIDEOS) return 0;
+
+    /* InnerTube can repeat the same renderer in continuation/overlapping
+       sections. Do not show the same YouTube video twice in one rail. */
+    for (i = 0; i < g_video_count; ++i) {
+        if (strcmp(g_videos[i].id, item->video_id) == 0) return 0;
+    }
+
     v=&g_videos[g_video_count++];
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
