@@ -638,28 +638,55 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   const deepLinkTitle = deepLink.get('title') || 'Now playing';
   if (/^[A-Za-z0-9_-]{11}$/.test(deepLinkVideo)) openVideo(deepLinkVideo, deepLinkTitle);
 
-  // DualShock 4 Gamepad API mapping while the WPE player is active:
-  // Cross=0, Circle=1, L1=4, R1=5, D-pad left/right=14/15.
-  function pollPlaybackGamepad() {
-    if (!player.hidden && navigator.getGamepads) {
+  // DualShock 4: D-pad navigates the app; Cross activates; Circle backs out.
+  // In the official /embed/VIDEO_ID player, Cross toggles playback, Circle exits,
+  // and L1/R1 or D-pad left/right seek by ten seconds.
+  function pollGamepad() {
+    if (navigator.getGamepads) {
       const pads = navigator.getGamepads();
       const pad = pads && Array.from(pads).find(Boolean);
       if (pad) {
         const buttons = pad.buttons.map(button => !!(button && button.pressed));
-        const pressed = index => buttons[index] && !lastGamepadButtons[index];
-        if (pressed(0)) togglePlayback();
-        if (pressed(1)) closePlayer();
-        if (pressed(4) || pressed(14)) seekBy(-10);
-        if (pressed(5) || pressed(15)) seekBy(10);
-        if (buttons.some((value,index) => value && !lastGamepadButtons[index])) showPlayerControls();
+        const pressed = index => !!buttons[index] && !lastGamepadButtons[index];
+
+        if (!player.hidden) {
+          if (pressed(0)) togglePlayback();
+          if (pressed(1)) closePlayer();
+          if (pressed(4) || pressed(14)) seekBy(-10);
+          if (pressed(5) || pressed(15)) seekBy(10);
+          if (buttons.some((value,index) => value && !lastGamepadButtons[index])) showPlayerControls();
+        } else if (!details.hidden) {
+          if (pressed(0) && document.activeElement && document.activeElement.click)
+            document.activeElement.click();
+          if (pressed(1)) closeDetails();
+          if (pressed(14)) document.getElementById('details-play').focus();
+          if (pressed(15)) document.getElementById('details-back').focus();
+        } else {
+          if (document.activeElement === document.body) {
+            const first = document.querySelector('.nav button');
+            if (first) first.focus();
+          }
+          const directions = [[12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight']];
+          for (const [index,key] of directions) {
+            if (pressed(index)) {
+              document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+              break;
+            }
+          }
+          if (pressed(0) && document.activeElement && document.activeElement.click)
+            document.activeElement.click();
+        }
         lastGamepadButtons = buttons;
+      } else {
+        lastGamepadButtons = [];
       }
-    } else {
-      lastGamepadButtons = [];
     }
-    requestAnimationFrame(pollPlaybackGamepad);
+    requestAnimationFrame(pollGamepad);
   }
-  requestAnimationFrame(pollPlaybackGamepad);
+  window.addEventListener('gamepadconnected', () => {
+    status.textContent = 'DualShock controller connected. Use the D-pad to browse.';
+  });
+  requestAnimationFrame(pollGamepad);
 })();
 </script>
 </body>
