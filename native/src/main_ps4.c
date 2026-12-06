@@ -28,7 +28,7 @@
 #define VIDEO_TILING_LINEAR 1
 #define VIDEO_ASPECT_RATIO_16_9 0
 
-typedef struct { char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP]; char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP]; } VideoItem;
+typedef struct { char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP]; char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP]; char thumbnail_url[INNERTUBE_THUMBNAIL_CAP]; } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
 static feed_diag_t g_diag;
@@ -99,7 +99,7 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
     snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
-    snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
+    snprintf(v->duration,sizeof(v->duration),"%s",item->duration);\n    snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
 }
 static void fetch_feed(void) {
