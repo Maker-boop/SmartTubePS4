@@ -15,6 +15,41 @@
 
 static const char k_renderer_key[] = "compactVideoRenderer";
 
+int innertube_thumbnail_url_is_allowed(const char *url)
+{
+    static const char *const hosts[] = {
+        "i.ytimg.com", "img.youtube.com", "yt3.ggpht.com"
+    };
+    const char *authority, *path;
+    size_t host_len, i, url_len;
+
+    if (!url) return 0;
+    url_len = strlen(url);
+    if (url_len < 12 || url_len >= INNERTUBE_THUMBNAIL_CAP ||
+        strncmp(url, "https://", 8) != 0)
+        return 0;
+
+    authority = url + 8;
+    path = strchr(authority, '/');
+    if (!path || path == authority) return 0;
+    host_len = (size_t)(path - authority);
+
+    for (i = 0; i < sizeof(hosts) / sizeof(hosts[0]); ++i) {
+        if (strlen(hosts[i]) == host_len &&
+            memcmp(authority, hosts[i], host_len) == 0)
+            break;
+    }
+    if (i == sizeof(hosts) / sizeof(hosts[0])) return 0;
+
+    /* Reject control bytes, whitespace, backslashes and fragments. */
+    for (i = 0; i < url_len; ++i) {
+        unsigned char ch = (unsigned char)url[i];
+        if (ch <= 0x20 || ch == 0x7f || ch == '\\\\' || ch == '#')
+            return 0;
+    }
+    return path[1] != '\\0';
+}
+
 /* ------------------------------------------------------------------ */
 /* scanning primitives                                                 */
 /* ------------------------------------------------------------------ */
@@ -441,7 +476,7 @@ static void copy_thumbnail_url(const char *obj, const char *obj_end,
         url = find_member(item, item_end, "url");
         if (url && url < item_end && *url == '"' &&
             decode_string(url, item_end, out, cap) && out[0]) {
-            if (strncmp(out, "https://", 8) == 0) return;
+            if (innertube_thumbnail_url_is_allowed(out)) return;
             out[0] = '\0';
         }
         item = skip_ws(item_end, thumbnail_end);
