@@ -293,6 +293,7 @@ static int add_video(const innertube_video_t *item) {
     }
 
     v=&g_videos[g_video_count++];
+    memset(v,0,sizeof(*v));
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
     snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
@@ -303,14 +304,28 @@ static int add_video(const innertube_video_t *item) {
 }
 static void fetch_feed(void) {
     int32_t i;
-    g_video_count=g_selected=g_scroll=0;
+    if(g_thumb_mutex_ready) {
+        int old;
+        scePthreadMutexLock(&g_thumb_mutex);
+        thumbnail_queue_init(&g_thumb_queue);
+        for(old=0;old<g_video_count;old++) {
+            smarttube_thumbnail_free(g_videos[old].thumb_pixels);
+            g_videos[old].thumb_pixels=NULL;
+        }
+        g_video_count=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    } else g_video_count=0;
+    g_selected=g_scroll=0;
     g_status[0]='\0';
-    (void)feed_fetch_search(smarttube_http_transport(), g_searches[g_search_index], &g_results, &g_diag);
+    (void)feed_fetch_search(smarttube_http_transport(),
+        g_custom_search[0]?g_custom_search:g_searches[g_search_index],
+        &g_results, &g_diag);
+    if(g_thumb_mutex_ready) scePthreadMutexLock(&g_thumb_mutex);
     for (i=0;i<g_results.count&&g_video_count<MAX_VIDEOS;++i)
         (void)add_video(&g_results.items[i]);
-    /* One line naming the first failing stage (SSL_INIT / HTTP_INIT / NET_CONN /
-       HTTP_STATUS=<code> / BYTES=<n> / PARSED=0) plus the host attempted. */
+    if(g_thumb_mutex_ready) scePthreadMutexUnlock(&g_thumb_mutex);
     (void)feed_format_status(&g_diag, g_status, sizeof(g_status));
+    thumbnail_queue_visible();
 }
 
 /* Compact 5x7 font glyphs: digits, letters, and the punctuation the status
@@ -433,13 +448,22 @@ static void render(void) {
             fill(fb,x,y+card_h-(selected?4:1),card_w,selected?4:1,edge);
             fill(fb,x,y,selected?4:1,card_h,edge);
             fill(fb,x+card_w-(selected?4:1),y,selected?4:1,card_h,edge);
-            /* Real thumbnail pixels are supplied by the native thumbnail cache when ready. */
-            fill(fb,x+12,y+12,thumb_w,thumb_h,rgb(42,42,42));
-            fill(fb,x+12,y+12,thumb_w,2,rgb(65,65,65));
-            fill(fb,x+12,y+12+thumb_h-2,thumb_w,2,rgb(65,65,65));
-            fill(fb,x+12,y+12,2,thumb_h,rgb(65,65,65));
-            fill(fb,x+12+thumb_w-2,y+12,2,thumb_h,rgb(65,65,65));
-            draw_play_mark(fb,x+180,y+106,rgb(211,47,47));
+            {
+                const uint8_t *thumb=NULL; int tw=0,th=0;
+                if(g_thumb_mutex_ready) scePthreadMutexLock(&g_thumb_mutex);
+                thumb=g_videos[idx].thumb_pixels;
+                tw=g_videos[idx].thumb_w; th=g_videos[idx].thumb_h;
+                if(g_thumb_mutex_ready) scePthreadMutexUnlock(&g_thumb_mutex);
+                if(thumb) draw_thumbnail_scaled(fb,x+12,y+12,thumb_w,thumb_h,thumb,tw,th);
+                else {
+                    fill(fb,x+12,y+12,thumb_w,thumb_h,rgb(42,42,42));
+                    fill(fb,x+12,y+12,thumb_w,2,rgb(65,65,65));
+                    fill(fb,x+12,y+12+thumb_h-2,thumb_w,2,rgb(65,65,65));
+                    fill(fb,x+12,y+12,2,thumb_h,rgb(65,65,65));
+                    fill(fb,x+12+thumb_w-2,y+12,2,thumb_h,rgb(65,65,65));
+                    draw_play_mark(fb,x+180,y+106,rgb(211,47,47));
+                }
+            }
             if(g_videos[idx].duration[0]) {
                 int len=(int)strlen(g_videos[idx].duration);
                 int bw=len*6+18;
@@ -552,6 +576,7 @@ int main(int argc,char **argv) {
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
     shutdown_controller();
+    thumbnail_worker_stop();
     smarttube_http_transport_shutdown();
     shutdown_video();
     return 0;
