@@ -6,53 +6,95 @@
 <meta name="color-scheme" content="dark">
 <title>SmartTube PS4</title>
 <style>
-:root{font-family:Arial,Helvetica,sans-serif;color:#f5f7fb;background:#10131b}
+:root{font-family:Arial,Helvetica,sans-serif;color:#f5f7fb;background:#0b0e14;--panel:#151b26;--panel2:#1c2533;--muted:#9ba9bd;--accent:#e62117;--focus:#ffaaa5}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#26314b 0,#10131b 58%)}
-main{width:min(100% - 64px,1200px);margin:0 auto;padding:5vh 0 48px}
-.brand{display:flex;align-items:center;gap:16px;margin-bottom:5vh}
-.mark{width:54px;height:54px;border-radius:16px;background:#e62117;display:grid;place-items:center;font-size:26px;font-weight:900}
-h1{font-size:clamp(30px,5vw,52px);margin:0;letter-spacing:-1.5px}
-.tag{color:#9da9bd;margin-top:5px;font-size:16px}
-h2{font-size:25px;margin:0 0 18px}
-.search{display:flex;gap:12px;max-width:950px}
-input{min-width:0;flex:1;background:#202838;color:white;border:1px solid #43516a;border-radius:12px;padding:18px 20px;font-size:20px;outline:none}
-input:focus,button:focus,.video:focus{outline:3px solid #ff8d86;outline-offset:3px}
-button{border:0;border-radius:12px;background:#e62117;color:white;font-size:19px;font-weight:700;padding:0 28px}
-#status{color:#aebbd0;min-height:25px;margin:18px 0}
-#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
-#player{margin:28px 0 12px;background:#080a0f;border:1px solid #303c51;border-radius:14px;padding:16px}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 60% -10%,#26344d 0,#111722 42%,#0b0e14 78%)}
+button,input{font:inherit}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:4px solid var(--focus);outline-offset:4px}
+.app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+.sidebar{position:sticky;top:0;height:100vh;padding:34px 22px;background:rgba(10,13,19,.82);border-right:1px solid #263143;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:13px;margin:0 0 48px}
+.mark{width:48px;height:48px;border-radius:14px;background:var(--accent);display:grid;place-items:center;font-size:24px;font-weight:900;box-shadow:0 8px 28px #e6211738}
+.brand-name{font-size:23px;font-weight:800;letter-spacing:-.8px}
+.brand-sub{font-size:12px;color:var(--muted);margin-top:4px}
+.side-label{font-size:11px;font-weight:700;letter-spacing:1.5px;color:#738198;text-transform:uppercase;margin:0 0 14px 12px}
+.side-current{display:flex;align-items:center;gap:13px;padding:14px 15px;border-radius:12px;background:#252e3d;color:#fff;font-size:16px;font-weight:700;border-left:3px solid var(--accent)}
+.side-current span{font-size:19px}
+.side-note{margin-top:auto;color:#728097;font-size:12px;line-height:1.6;padding:0 8px}
+main{min-width:0;padding:34px clamp(24px,4vw,68px) 52px;max-width:1800px;width:100%;margin:0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:34px}
+.eyebrow{color:#aebbd0;font-size:13px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase}
+.top-title{font-size:clamp(28px,3vw,40px);letter-spacing:-1.2px;margin:7px 0 0}
+.search{display:flex;gap:10px;width:min(540px,55%)}
+.search input{min-width:0;flex:1;background:#1b2432;color:#fff;border:1px solid #3b4960;border-radius:12px;padding:15px 18px;font-size:17px}
+.search button,.primary{border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:800;padding:0 23px;min-height:52px;cursor:pointer}
+.search button:hover,.primary:hover{background:#f03228}
+.hero{position:relative;overflow:hidden;display:flex;align-items:center;min-height:190px;padding:34px 38px;margin-bottom:34px;border:1px solid #344157;border-radius:20px;background:linear-gradient(105deg,#202d42 0%,#172131 55%,#251b25 100%)}
+.hero:after{content:"▶";position:absolute;right:7%;top:50%;transform:translateY(-50%);font-size:clamp(90px,14vw,170px);font-weight:900;color:#ffffff0b}
+.hero-copy{position:relative;z-index:1;max-width:650px}
+.hero h2{font-size:clamp(23px,2.6vw,34px);margin:0 0 10px;letter-spacing:-.8px}
+.hero p{color:#b2bfd1;font-size:15px;line-height:1.55;margin:0}
+.section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:0 0 18px}
+.section-head h2{font-size:22px;margin:0;letter-spacing:-.4px}
+#status{color:var(--muted);font-size:14px;min-height:20px;margin:0 0 18px}
+#results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.video{display:block;width:100%;min-width:0;padding:0;text-align:left;border:1px solid #2a3547;border-radius:15px;overflow:hidden;background:var(--panel);color:#f5f7fb;cursor:pointer;transition:transform .16s ease,border-color .16s ease,background .16s ease}
+.video:hover{transform:translateY(-3px);border-color:#65758e;background:var(--panel2)}
+.thumb-wrap{position:relative;aspect-ratio:16/9;background:#202a39;overflow:hidden}
+.thumb{display:block;width:100%;height:100%;object-fit:cover}
+.play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:54px;height:38px;border-radius:12px;background:#e62117ed;display:grid;place-items:center;font-size:19px;box-shadow:0 4px 20px #0008}
+.video-copy{padding:14px 15px 17px}
+.video-title{font-size:16px;font-weight:700;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:45px}
+.video-meta{font-size:12px;color:#94a3b8;margin-top:9px}
+#player{margin:0 0 28px;padding:18px;border:1px solid #344157;border-radius:18px;background:#080b11;box-shadow:0 16px 50px #0005}
 #player[hidden]{display:none}
-.player-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.player-head button{padding:10px 16px;font-size:14px}
-.player-frame{width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
-.player-fallback{color:#9da9bd;font-size:14px;margin:10px 0 0}
+.player-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px}
+.player-head strong{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player-head button{background:#283345;color:#fff;border:1px solid #43516a;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer}
+.player-frame{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
+.player-fallback{color:var(--muted);font-size:13px;margin:12px 2px 0}
 .player-fallback a{color:#ffaaa5}
-.video{display:block;text-align:left;width:100%;background:#1b2230;border:1px solid #303c51;border-radius:14px;padding:20px;color:#f5f7fb;font-size:18px;line-height:1.4}
-.video small{display:block;color:#98a7bf;font-size:13px;margin-top:8px}
-footer{color:#75839a;font-size:13px;margin-top:7vh}
-@media(max-width:700px){main{width:calc(100% - 32px)}.search{flex-direction:column}button{padding:16px}#results{grid-template-columns:1fr}}
+.empty{grid-column:1/-1;border:1px dashed #3b4960;border-radius:14px;padding:34px;color:var(--muted);text-align:center}
+footer{color:#68768b;font-size:12px;margin-top:42px}
+@media(max-width:1100px){#results{grid-template-columns:repeat(2,minmax(0,1fr))}.app{grid-template-columns:190px minmax(0,1fr)}.sidebar{padding:28px 16px}}
+@media(max-width:720px){.app{display:block}.sidebar{position:static;height:auto;padding:16px 20px;border-right:0;border-bottom:1px solid #263143}.brand{margin:0}.side-label,.side-current,.side-note{display:none}main{padding:24px 18px 36px}.topbar{align-items:stretch;flex-direction:column}.search{width:100%}.hero{min-height:150px;padding:25px}.hero:after{right:4%}#results{grid-template-columns:1fr 1fr;gap:12px}.video-copy{padding:11px}.video-title{font-size:14px;min-height:40px}}
+@media(max-width:460px){#results{grid-template-columns:1fr}.search{flex-direction:column}.search button{min-height:48px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 </style>
 </head>
 <body>
+<div class="app">
+<aside class="sidebar" aria-label="Main navigation">
+  <div class="brand"><div class="mark" aria-hidden="true">▶</div><div><div class="brand-name">SmartTube</div><div class="brand-sub">Made for your TV</div></div></div>
+  <div class="side-label">Browse</div>
+  <div class="side-current" aria-current="page"><span aria-hidden="true">⌂</span> Home</div>
+  <div class="side-note">A simple, comfortable YouTube experience designed for the big screen.</div>
+</aside>
 <main>
-<header class="brand"><div class="mark">▶</div><div><h1>SmartTube</h1><div class="tag">YouTube, built for your TV</div></div></header>
-<section aria-labelledby="search-title">
-<h2 id="search-title">Find something to watch</h2>
-<form class="search" id="search-form">
-<input id="query" name="q" type="search" maxlength="180" placeholder="Search videos and channels" autocomplete="off" autofocus>
-<button type="submit">Search</button>
-</form>
-<p id="status" role="status">Search YouTube videos from inside SmartTube.</p>
-<section id="player" hidden aria-label="YouTube player">
-<div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">Back to results</button></div>
-<iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-<p class="player-fallback">If embedding is unavailable for this video, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
-</section>
-<div id="results" aria-live="polite"></div>
-</section>
-<footer>Playback uses YouTube's official embedded player. Its normal controls and advertising remain enabled.</footer>
+  <header class="topbar">
+    <div><div class="eyebrow">Your entertainment</div><h1 class="top-title">What do you want to watch?</h1></div>
+    <form class="search" id="search-form">
+      <input id="query" name="q" type="search" maxlength="180" placeholder="Search videos and channels" autocomplete="off" autofocus aria-label="Search YouTube videos">
+      <button type="submit">Search</button>
+    </form>
+  </header>
+  <section class="hero" aria-label="Welcome">
+    <div class="hero-copy"><h2>Everything you love, on the big screen.</h2><p>Search YouTube, choose a video, and watch with the official player right here in SmartTube.</p></div>
+  </section>
+  <section id="player" hidden aria-label="YouTube player">
+    <div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">← Back to videos</button></div>
+    <iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <p class="player-fallback">If embedding is unavailable for this video, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
+  </section>
+  <section aria-labelledby="results-title">
+    <div class="section-head"><h2 id="results-title">Videos</h2></div>
+    <p id="status" role="status">Search YouTube to find videos to watch.</p>
+    <div id="results" aria-live="polite"></div>
+  </section>
+  <footer>Playback uses YouTube's official embedded player. Normal player controls and advertising remain enabled.</footer>
 </main>
+</div>
 <script>
 (() => {
   const form = document.getElementById('search-form');
@@ -67,9 +109,8 @@ footer{color:#75839a;font-size:13px;margin-top:7vh}
 
   function openVideo(id, title) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
-    const watch = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
     frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?autoplay=1';
-    watchLink.href = watch;
+    watchLink.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
     nowPlaying.textContent = title || 'Now playing';
     player.hidden = false;
     player.scrollIntoView({behavior:'smooth',block:'start'});
@@ -82,17 +123,46 @@ footer{color:#75839a;font-size:13px;margin-top:7vh}
 
   function render(items) {
     results.replaceChildren();
+    let rendered = 0;
     for (const item of items) {
       if (!item || typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(item.id)) continue;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'video';
-      button.textContent = item.title || 'Untitled video';
-      const meta = document.createElement('small');
-      meta.textContent = 'Play with official YouTube player';
-      button.appendChild(meta);
+      button.setAttribute('aria-label', 'Play ' + (item.title || 'video'));
+      const thumbWrap = document.createElement('span');
+      thumbWrap.className = 'thumb-wrap';
+      const image = document.createElement('img');
+      image.className = 'thumb';
+      image.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.id) + '/hqdefault.jpg';
+      image.alt = '';
+      image.loading = 'lazy';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => { image.style.visibility = 'hidden'; });
+      const play = document.createElement('span');
+      play.className = 'play';
+      play.setAttribute('aria-hidden', 'true');
+      play.textContent = '▶';
+      thumbWrap.append(image, play);
+      const copy = document.createElement('span');
+      copy.className = 'video-copy';
+      const title = document.createElement('span');
+      title.className = 'video-title';
+      title.textContent = item.title || 'Untitled video';
+      const meta = document.createElement('span');
+      meta.className = 'video-meta';
+      meta.textContent = 'YouTube video';
+      copy.append(title, meta);
+      button.append(thumbWrap, copy);
       button.addEventListener('click', () => openVideo(item.id, item.title));
       results.appendChild(button);
+      rendered++;
+    }
+    if (!rendered) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No videos to show. Try another search.';
+      results.appendChild(empty);
     }
   }
 
