@@ -176,7 +176,6 @@ static void render(void) {
     if(g_video_count==0)
         text(fb,316,414,"NO VIDEOS FOUND - TRY SEARCH",2,rgb(195,202,215));
     text(fb,294,988,"DPAD MOVE",2,rgb(155,168,190));
-    text(fb,540,988,"X PLAY",2,rgb(155,168,190));
     text(fb,760,988,"TRIANGLE SEARCH",2,rgb(155,168,190));
     text(fb,1450,988,"OPTIONS EXIT",2,rgb(155,168,190));
     {
