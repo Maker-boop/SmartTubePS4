@@ -127,7 +127,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     </div>
   </div>
 </section>
-<section id="player" hidden aria-label="YouTube player">
+<section id="player" hidden role="dialog" aria-modal="true" aria-labelledby="now-playing">
   <div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">Back to videos</button></div>
   <iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
   <p class="player-fallback">If embedding is unavailable for this video, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
@@ -186,17 +186,24 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   updateClock();
   setInterval(updateClock, 30000);
 
+  const closePlayerButton = document.getElementById('close-player');
+
+  function closePlayer() {
+    frame.src = 'about:blank';
+    player.hidden = true;
+    if (lastCard && lastCard.isConnected) lastCard.focus();
+  }
+
   function openVideo(id, title) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
     frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?autoplay=1';
     watchLink.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
     nowPlaying.textContent = title || 'Now playing';
     player.hidden = false;
+    closePlayerButton.focus();
   }
-  document.getElementById('close-player').addEventListener('click', () => {
-    frame.src = 'about:blank';
-    player.hidden = true;
-  });
+
+  closePlayerButton.addEventListener('click', closePlayer);
   document.getElementById('focus-search').addEventListener('click', () => input.focus());
 
   function renderRail(rail, items) {
@@ -341,7 +348,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     if (player.hidden === false) {
       if (event.key === 'Escape' || event.key === 'Backspace') {
         event.preventDefault();
-        document.getElementById('close-player').click();
+        closePlayer();
       }
       return;
     }
