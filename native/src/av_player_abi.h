@@ -187,7 +187,6 @@ static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offs
 static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
 static_assert(offsetof(SceAvPlayerInitData, reserved) == 109, "reserved offset");
 static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
 static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
@@ -209,7 +208,6 @@ _Static_assert(offsetof(SceAvPlayerInitData, event_replacement) == 80, "eventRep
 _Static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offset");
 _Static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 _Static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
-_Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
 _Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
 _Static_assert(offsetof(SceAvPlayerInitData, reserved) == 109, "reserved offset");
 _Static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
