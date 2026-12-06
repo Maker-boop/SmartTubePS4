@@ -12,21 +12,31 @@ on:
   workflow_dispatch:
     inputs:
       runtime_bundle_url:
-        description: "HTTPS URL of the SmartTube-compatible PS4 WPE runtime .tar.gz release asset"
-        required: true
+        description: "Optional HTTPS URL of a SmartTube-compatible PS4 WPE runtime .tar.gz"
+        required: false
         type: string
       runtime_bundle_sha256:
-        description: "64-character SHA-256 checksum of that exact .tar.gz asset"
-        required: true
+        description: "Required with runtime_bundle_url: SHA-256 of that exact .tar.gz"
+        required: false
+        type: string
+      source_run_id:
+        description: "Optional Actions run ID that uploaded SmartTubePS4-WPE-PS4-XX.YY"
+        required: false
+        type: string
+      source_version:
+        description: "Version used by the source-build run's artifact name (XX.YY)"
+        required: false
+        default: "03.00"
         type: string
       version:
-        description: "PS4 app version (XX.YY)"
+        description: "Final PS4 app version (XX.YY)"
         required: true
         default: "03.00"
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   validate:
@@ -59,7 +69,7 @@ jobs:
           grep -Fq "togglePlayback()" wpe/ui/index.html
           grep -Fq "player-progress-fill" wpe/ui/index.html
           test -s sce_sys/icon0.png
-          echo "Current PR #38 WPE player UI and gamepad bindings verified"
+          echo "Current WPE player UI and gamepad bindings verified"
 
       - name: Exercise runtime bundle contract with a synthetic fixture
         shell: bash
@@ -105,15 +115,73 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Download and verify the supplied SmartTube WPE runtime
+      - name: Validate runtime source selection
+        id: source
+        env:
+          RUNTIME_URL: ${{ inputs.runtime_bundle_url }}
+          EXPECTED_SHA256: ${{ inputs.runtime_bundle_sha256 }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_VERSION: ${{ inputs.source_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          has_url=false
+          has_hash=false
+          has_run=false
+          [[ -n "$RUNTIME_URL" ]] && has_url=true
+          [[ -n "$EXPECTED_SHA256" ]] && has_hash=true
+          [[ -n "$SOURCE_RUN_ID" ]] && has_run=true
+          if [[ "$has_url" != "$has_hash" ]]; then
+            echo "Provide both runtime_bundle_url and runtime_bundle_sha256, or neither." >&2
+            exit 1
+          fi
+          if [[ "$has_url" == true && "$has_run" == true ]] || [[ "$has_url" == false && "$has_run" == false ]]; then
+            echo "Choose exactly one source: HTTPS URL + SHA-256, or source_run_id." >&2
+            exit 1
+          fi
+          if [[ "$has_run" == true ]]; then
+            [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "source_run_id must be numeric." >&2; exit 1; }
+            [[ "$SOURCE_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "source_version must be XX.YY." >&2; exit 1; }
+            echo "mode=artifact" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$RUNTIME_URL" == https://* ]] || { echo "Runtime asset URL must use HTTPS." >&2; exit 1; }
+            [[ "$EXPECTED_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "runtime_bundle_sha256 must be 64 hexadecimal characters." >&2; exit 1; }
+            echo "mode=url" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download runtime artifact from earlier source-build run
+        if: steps.source.outputs.mode == 'artifact'
+        uses: actions/download-artifact@v4
+        with:
+          name: SmartTubePS4-WPE-PS4-${{ inputs.source_version }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: runtime-source
+
+      - name: Verify runtime artifact bundle checksum
+        if: steps.source.outputs.mode == 'artifact'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$(find runtime-source -type f -name 'SmartTubePS4-WPE-runtime-v*.tar.gz' -print -quit)"
+          test -n "$bundle" || { echo "The selected Actions artifact has no WPE runtime archive." >&2; exit 1; }
+          checksum_file="$bundle.sha256"
+          test -s "$checksum_file" || { echo "The runtime archive checksum file is missing." >&2; exit 1; }
+          expected="$(awk 'NR == 1 {print $1}' "$checksum_file")"
+          [[ "$expected" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "Malformed runtime archive checksum." >&2; exit 1; }
+          actual="$(sha256sum "$bundle" | awk '{print $1}')"
+          [[ "$actual" == "$expected" ]] || { echo "Runtime archive checksum mismatch." >&2; exit 1; }
+          cp "$bundle" runtime-bundle.tar.gz
+          echo "Verified runtime archive from source run artifact."
+
+      - name: Download and verify supplied HTTPS runtime
+        if: steps.source.outputs.mode == 'url'
         env:
           RUNTIME_URL: ${{ inputs.runtime_bundle_url }}
           EXPECTED_SHA256: ${{ inputs.runtime_bundle_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RUNTIME_URL" == https://* ]] || { echo "Runtime asset URL must use HTTPS." >&2; exit 1; }
-          [[ "$EXPECTED_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "runtime_bundle_sha256 must be 64 hexadecimal characters." >&2; exit 1; }
           curl --fail --location --retry 3 --retry-delay 2 "$RUNTIME_URL" -o runtime-bundle.tar.gz
           echo "$EXPECTED_SHA256  runtime-bundle.tar.gz" | sha256sum --check -
 
