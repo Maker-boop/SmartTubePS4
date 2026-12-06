@@ -196,7 +196,7 @@ static void render(void) {
         int n;
         for(n=0;n<5;n++) {
             int y=150+n*62;
-            if(n==g_sidebar_selected) {
+            if(g_focus_sidebar && n==g_sidebar_selected) {
                 fill(fb,16,y,204,48,rgb(39,31,36));
                 fill(fb,16,y,4,48,rgb(226,57,72));
             }
@@ -241,7 +241,7 @@ static void render(void) {
             text(fb,x+467-badge_w,y+243,g_videos[idx].duration,1,rgb(245,246,248));
         }
 
-        draw_wrapped(fb,x+28,y+276,g_videos[idx].title,36,2,2,selected?rgb(250,250,252):rgb(222,225,231));
+        draw_wrapped(fb,x+28,y+276,g_videos[idx].title,32,2,2,selected?rgb(250,250,252):rgb(222,225,231));
         if(g_videos[idx].channel[0])
             draw_wrapped(fb,x+28,y+326,g_videos[idx].channel,48,1,1,rgb(137,146,160));
         if(selected) {
