@@ -37,7 +37,7 @@ jobs:
           page = open("wpe/ui/index.html", encoding="utf-8").read()
           scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
           assert scripts, "No inline application script found"
-          open("/tmp/smarttube-ui.js", "w", encoding="utf-8").write("\\n".join(scripts))
+          open("/tmp/smarttube-ui.js", "w", encoding="utf-8").write("\n".join(scripts))
           assert "/api/search" not in page, "Legacy server endpoint still referenced"
           assert "www.googleapis.com/youtube/v3" in page, "Official YouTube Data API missing"
           assert "navigator.getGamepads" in page, "Gamepad API support missing"
