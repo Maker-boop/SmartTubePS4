@@ -62,7 +62,7 @@ jobs:
           docker run --rm --user 0:0 \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
-            openorbisofficial/toolchain:latest \
+            openorbisofficial/toolchain:v0.5.1 \
             bash -lc 'make clean && make'
       - name: Verify package output
         shell: bash
