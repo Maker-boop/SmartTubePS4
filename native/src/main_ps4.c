@@ -456,7 +456,7 @@ static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
             if(cut>0) n=cut;
         }
         memcpy(chunk,p,(size_t)n);
-        chunk[n]='\\0';
+        chunk[n]='\0';
         text_clipped(fb,x,y+line*24,chunk,scale,color,clip_right);
         p+=n;
         while(*p==' ') ++p;
