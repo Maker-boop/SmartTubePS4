@@ -3,6 +3,9 @@
 #include <limits.h>
 #include <stdlib.h>
 
+/* Enforce the dimension ceiling inside stb_image before it allocates the
+ * decoded image. The post-decode checks below remain as defense in depth. */
+#define STBI_MAX_DIMENSIONS 640
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #define STBI_NO_HDR
