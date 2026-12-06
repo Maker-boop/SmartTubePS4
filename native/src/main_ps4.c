@@ -102,6 +102,7 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
     }
 }
 static void fetch_feed(void);
+static void render(void);
 
 static void *thumbnail_worker_main(void *unused) {
     (void)unused;
@@ -346,6 +347,12 @@ static int launch_selected_video(void) {
         return -1;
     }
     snprintf(g_player_status, sizeof(g_player_status), "LAUNCHING PLAYER: %s", id);
+    /* Present the launch message before handing control to the system browser. */
+    render();
+    (void)sceVideoOutSubmitFlip(g_video_handle, g_frame_index,
+                                ORBIS_VIDEO_OUT_FLIP_VSYNC, g_flip_arg++);
+    g_frame_index = (g_frame_index + 1) % FRAME_BUFFER_COUNT;
+    (void)sceKernelUsleep(FRAME_INTERVAL_US);
     rc = sceSystemServiceLaunchWebBrowser(url, NULL);
     if (rc != 0) {
         snprintf(g_player_status, sizeof(g_player_status), "BROWSER LAUNCH RC: %d", (int)rc);
