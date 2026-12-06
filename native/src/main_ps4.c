@@ -18,11 +18,7 @@
 #include "ps4_http_transport.h"
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
-#include "youtube_video_url.h"
 #include "player_view.h"
-
-/* OpenOrbis v0.5.1 leaves this export untyped. */
-int32_t sceSystemServiceLaunchWebBrowser(const char *url, void *param);
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -62,8 +58,6 @@ static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
-static int g_browser_handoff_pending;
-static int g_browser_waiting_for_pad;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -321,58 +315,21 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
 }
+/* Cross opens the packaged, known-good local H.264/AAC test clip in
+   the native AvPlayer view. The selected card and scroll state stay in the
+   grid globals, so Circle returns to the exact browse position. */
 static int launch_selected_video(void) {
-    char url[128];
-    char saved_custom_search[sizeof(g_custom_search)];
-    int saved_selected=g_selected, saved_scroll=g_scroll;
-    int saved_search_index=g_search_index;
-    int saved_sidebar_selected=g_sidebar_selected;
-    int saved_focus_sidebar=g_focus_sidebar;
-    int saved_search_focus=g_search_focus;
-    const char *id;
-    int32_t rc;
-
+    int rc;
     if (g_selected < 0 || g_selected >= g_video_count) {
         snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
         return -1;
     }
-    id = g_videos[g_selected].id;
-    if (smarttube_youtube_embed_url(url, sizeof(url), id) != 0) {
-        snprintf(g_player_status, sizeof(g_player_status), "INVALID VIDEO ID");
-        return -1;
-    }
-
-    memcpy(saved_custom_search, g_custom_search, sizeof(saved_custom_search));
-    snprintf(g_player_status, sizeof(g_player_status), "LAUNCHING YOUTUBE PLAYER");
-    render();
-    (void)sceVideoOutSubmitFlip(g_video_handle, g_frame_index,
-                                ORBIS_VIDEO_OUT_FLIP_VSYNC, g_flip_arg++);
-    g_frame_index = (g_frame_index + 1) % FRAME_BUFFER_COUNT;
-    (void)sceKernelUsleep(FRAME_INTERVAL_US);
-
-    rc = sceSystemServiceLaunchWebBrowser(url, NULL);
-
-    /* Keep the user's exact browse context intact across the system-app handoff. */
-    g_selected=saved_selected;
-    g_scroll=saved_scroll;
-    g_search_index=saved_search_index;
-    g_sidebar_selected=saved_sidebar_selected;
-    g_focus_sidebar=saved_focus_sidebar;
-    g_search_focus=saved_search_focus;
-    memcpy(g_custom_search, saved_custom_search, sizeof(g_custom_search));
-
+    snprintf(g_player_status, sizeof(g_player_status), "OPENING LOCAL NATIVE TEST CLIP");
+    rc = player_view_start(&g_native_player, "/app0/assets/test.mp4");
     if (rc != 0) {
-        g_browser_handoff_pending=0;
-        g_browser_waiting_for_pad=0;
-        snprintf(g_player_status, sizeof(g_player_status),
-                 "BROWSER LAUNCH RC: %d", (int)rc);
-        return (int)rc;
+        snprintf(g_player_status, sizeof(g_player_status), "PLAYER INIT FAILED - HUD FALLBACK");
     }
-
-    g_browser_handoff_pending=1;
-    g_browser_waiting_for_pad=0;
-    snprintf(g_player_status, sizeof(g_player_status), "BROWSER LAUNCH REQUESTED");
-    return 0;
+    return rc;
 }
 
 static void fetch_feed(void) {
@@ -692,23 +649,12 @@ int main(int argc,char **argv) {
                 if(d.leftStick.y<64) buttons|=ORBIS_PAD_BUTTON_UP;
                 if(d.leftStick.y>192) buttons|=ORBIS_PAD_BUTTON_DOWN;
             } else if(g_pad_handle>=0) {
-                if(g_browser_handoff_pending) g_browser_waiting_for_pad=1;
                 (void)scePadClose(g_pad_handle);
                 g_pad_handle=-1;
             }
         }
-        if(!g_native_player.visible && g_pad_handle<0 && (++retry_pad%60)==0) {
+        if(!g_native_player.visible && g_pad_handle<0 && (++retry_pad%60)==0)
             init_controller();
-            if(g_pad_handle>=0 && g_browser_handoff_pending &&
-               g_browser_waiting_for_pad) {
-                /* Controller ownership has returned from the system browser. */
-                g_browser_handoff_pending=0;
-                g_browser_waiting_for_pad=0;
-                prev=0;
-                snprintf(g_player_status, sizeof(g_player_status),
-                         "RETURNED FROM BROWSER");
-            }
-        }
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
@@ -764,8 +710,11 @@ int main(int argc,char **argv) {
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 (void)launch_selected_video();
-            if(pressed&ORBIS_PAD_BUTTON_SQUARE)
-                (void)player_view_start(&g_native_player,"https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4");
+            if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
+                /* Square is a direct test shortcut; Cross uses the selected card
+                   but both exercise the same packaged MP4 source. */
+                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+            }
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
