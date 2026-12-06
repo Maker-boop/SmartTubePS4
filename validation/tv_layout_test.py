@@ -75,7 +75,7 @@ print("PS4 TV UI polish regression checks passed.")
 # Premium 1080p redesign checks: font assets, hierarchy, theme, hero, and unified footer.
 assert '#include "font_renderer.h"' in source
 assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
-assert "draw_ambient_glow(fb)" in source
+assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
 assert "font_renderer_measure(chunk,px)>available" in source
