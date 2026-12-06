@@ -13,6 +13,8 @@
 
 #include "feed.h"
 #include "ps4_http_transport.h"
+#include "thumbnail_decode.h"
+#include "thumbnail_worker.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -28,7 +30,7 @@
 #define VIDEO_TILING_LINEAR 1
 #define VIDEO_ASPECT_RATIO_16_9 0
 
-typedef struct { char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP]; char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP]; char thumbnail_url[INNERTUBE_THUMBNAIL_CAP]; } VideoItem;
+typedef struct { char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP]; char views[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP]; char thumbnail_url[INNERTUBE_THUMBNAIL_CAP]; uint8_t *thumbnail_pixels; int thumbnail_width, thumbnail_height; } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
 static feed_diag_t g_diag;
@@ -145,11 +147,18 @@ static int add_video(const innertube_video_t *item) {
 }
 static void fetch_feed(void) {
     int32_t i;
+    thumbnail_worker_begin_generation();
+    for (i = 0; i < g_video_count; ++i) {
+        if (g_videos[i].thumbnail_pixels) smarttube_thumbnail_free(g_videos[i].thumbnail_pixels);
+    }
+    memset(g_videos, 0, sizeof(g_videos));
     g_video_count=g_selected=g_scroll=0;
     g_status[0]='\0';
     (void)feed_fetch_search(smarttube_http_transport(), g_searches[g_search_index], &g_results, &g_diag);
     for (i=0;i<g_results.count&&g_video_count<MAX_VIDEOS;++i)
         (void)add_video(&g_results.items[i]);
+    for (i=0;i<g_video_count;++i)
+        (void)thumbnail_worker_submit(g_videos[i].id, g_videos[i].thumbnail_url);
     /* One line naming the first failing stage (SSL_INIT / HTTP_INIT / NET_CONN /
        HTTP_STATUS=<code> / BYTES=<n> / PARSED=0) plus the host attempted. */
     (void)feed_format_status(&g_diag, g_status, sizeof(g_status));
@@ -186,6 +195,21 @@ static void draw_play_mark(uint32_t *fb, int cx, int cy, uint32_t color) {
     for (row = 0; row < 28; ++row) {
         int width = row < 14 ? row * 2 + 2 : (27 - row) * 2 + 2;
         fill(fb, cx - 10 + (28 - width) / 2, cy - 14 + row, width, 1, color);
+    }
+}
+
+static void draw_thumbnail(uint32_t *fb, int x, int y, int w, int h,
+                            const uint8_t *rgba, int source_w, int source_h) {
+    int dx, dy;
+    if (!fb || !rgba || source_w <= 0 || source_h <= 0) return;
+    for (dy = 0; dy < h; ++dy) {
+        int sy = (dy * source_h) / h;
+        for (dx = 0; dx < w; ++dx) {
+            int sx = (dx * source_w) / w;
+            const uint8_t *p = rgba + ((size_t)sy * (size_t)source_w + (size_t)sx) * 4u;
+            pixel(fb, x + dx, y + dy, OPAQUE | ((uint32_t)p[0] << 16) |
+                  ((uint32_t)p[1] << 8) | (uint32_t)p[2]);
+        }
     }
 }
 
@@ -238,17 +262,24 @@ static void render(void) {
             fill(fb,x+496-thickness,y,thickness,340,edge);
         }
 
-        /* 16:9 preview frame. This remains an honest placeholder until the
-           native thumbnail download/texture path is implemented. */
-        fill(fb,x+28,y+18,440,248,rgb(31,35,44));
-        fill(fb,x+28,y+18,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+264,440,2,rgb(49,54,65));
-        fill(fb,x+28,y+18,3,248,rgb(95,49,59));
-        fill(fb,x+465,y+18,3,248,rgb(95,49,59));
+        /* Draw decoded YouTube artwork directly into the framebuffer. The
+           JPEG download/decode runs on the worker, never in this render loop. */
+        if (g_videos[idx].thumbnail_pixels) {
+            draw_thumbnail(fb, x+28, y+18, 440, 248,
+                           g_videos[idx].thumbnail_pixels,
+                           g_videos[idx].thumbnail_width,
+                           g_videos[idx].thumbnail_height);
+        } else {
+            fill(fb,x+28,y+18,440,248,rgb(31,35,44));
+            fill(fb,x+28,y+18,440,2,rgb(49,54,65));
+            fill(fb,x+28,y+264,440,2,rgb(49,54,65));
+            fill(fb,x+28,y+18,3,248,rgb(95,49,59));
+            fill(fb,x+465,y+18,3,248,rgb(95,49,59));
+            draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
+        }
         snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
         fill(fb,x+40,y+30,46,30,selected?rgb(196,43,58):rgb(18,21,28));
         text(fb,x+48,y+37,ordinal,1,selected?rgb(255,255,255):rgb(174,182,195));
-        draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
         if(g_videos[idx].duration[0]) {
             int duration_len=(int)strlen(g_videos[idx].duration);
             int badge_w=duration_len*6+18;
@@ -286,6 +317,9 @@ int main(int argc,char **argv) {
     init_user();
     init_controller();
     if(init_video()!=0) { shutdown_controller(); shutdown_video(); return 1; }
+    if (thumbnail_worker_init() != 0) {
+        snprintf(g_status, sizeof(g_status), "THUMBNAIL WORKER UNAVAILABLE");
+    }
     fetch_feed();
     while(running) {
         OrbisPadData d;
@@ -357,6 +391,23 @@ int main(int argc,char **argv) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
+        {
+            thumbnail_image_t image;
+            if (thumbnail_worker_poll(&image)) {
+                int i, stored = 0;
+                for (i = 0; i < g_video_count; ++i) {
+                    if (strcmp(g_videos[i].id, image.video_id) == 0 &&
+                        !g_videos[i].thumbnail_pixels) {
+                        g_videos[i].thumbnail_pixels = image.pixels;
+                        g_videos[i].thumbnail_width = image.width;
+                        g_videos[i].thumbnail_height = image.height;
+                        stored = 1;
+                        break;
+                    }
+                }
+                if (!stored && image.pixels) smarttube_thumbnail_free(image.pixels);
+            }
+        }
         g_scroll=(g_selected/6)*6;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
@@ -365,6 +416,12 @@ int main(int argc,char **argv) {
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
     shutdown_controller();
+    thumbnail_worker_shutdown();
+    {
+        int i;
+        for (i = 0; i < g_video_count; ++i)
+            if (g_videos[i].thumbnail_pixels) smarttube_thumbnail_free(g_videos[i].thumbnail_pixels);
+    }
     smarttube_http_transport_shutdown();
     shutdown_video();
     return 0;
