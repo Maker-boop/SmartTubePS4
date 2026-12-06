@@ -17,14 +17,25 @@ inside the app's own WebKit view; it does not launch the PS4 system browser.
   as JSON. It explicitly loads and links OrbisWeb's static OpenSSL GIO backend
   in the UI process; OrbisWeb otherwise loads that backend only in `wisp_net`.
 - Renders selectable search-result cards and loads the official YouTube
-  embedded player in the same WebKit view. The fallback link opens the
-  corresponding official YouTube watch page in that same view.
+  IFrame API player fullscreen in the same WebKit view. Playback uses the
+  canonical `https://www.youtube.com/embed/VIDEO_ID` route with autoplay,
+  fullscreen enabled, related-video restrictions, and the normal YouTube
+  player controls/advertising.
+- Supports WPE URL deep links of the form
+  `smarttube://home?video=VIDEO_ID&title=Optional%20title`.
+- Maps DualShock 4 Gamepad API buttons when exposed by WPE: Cross toggles
+  play/pause, Circle exits, D-pad Left/Right and L1/R1 seek by ten seconds.
+  Keyboard fallback maps Enter/Space, Escape/Backspace, and Arrow Left/Right.
+- Shows an auto-hiding title/control overlay and playback progress indicator.
+  The fallback link opens the corresponding official YouTube watch page in
+  the same view.
 - Leaves the official YouTube player's normal controls and advertising enabled.
   The overlay exempts SmartTube/YouTube pages from OrbisWeb's built-in ad
   blocking and disables OrbisWeb's built-in YouTube ad-skipping script.
 
-The WPE bridge does not use the native PS4 SceHttp transport. It also does not
-extract direct media streams or bypass YouTube advertising.
+The WPE bridge does not use the native PS4 SceHttp transport. It does not
+extract direct media streams, inject SponsorBlock auto-skipping, or bypass
+YouTube advertising.
 
 ## Apply
 
@@ -41,7 +52,9 @@ changed. It writes only inside `vendor/orbisweb`.
 ## Not yet implemented or verified
 
 - Favorites, queue and persistent library state.
-- Full SmartTube navigation and polished DualShock remote mapping.
+- Native framebuffer-to-WPE process handoff/IPC. The native grid currently
+  does not launch or signal the WPE process, so Cross on a native card does
+  not yet invoke this WPE deep link.
 - PS4 WPE cross-compilation and complete package assembly.
 - Console validation of YouTube codecs, Media Source Extensions, audio,
   cookies/login, TLS, ads, memory use and process lifecycle.

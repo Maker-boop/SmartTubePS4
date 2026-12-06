@@ -61,14 +61,19 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 .details-note{color:#aaa;font-size:13px}
 .details-actions button:focus-visible{outline:4px solid white;outline-offset:3px}
 @media(max-width:700px){#details{inset:3vh 3vw;grid-template-columns:1fr;padding:16px;gap:16px}.details-thumb{max-height:36vh;object-fit:contain}}
-#player{position:fixed;inset:4vh 4vw;background:#080808;border:1px solid #444;border-radius:16px;padding:18px;z-index:20;box-shadow:0 18px 80px #000;display:flex;flex-direction:column}
+#player{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column}
 #player[hidden]{display:none}
-.player-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.player-head strong{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player-head{position:absolute;inset:0 0 auto 0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:22px 28px;background:linear-gradient(#000b,transparent);opacity:1;transition:opacity .25s}
+.player-head strong{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75vw}
 .player-head button{border:0;border-radius:20px;background:#333;color:white;padding:10px 18px;cursor:pointer}
-.player-frame{width:100%;height:100%;min-height:0;border:0;background:#000;flex:1}
-.player-fallback{font-size:12px;color:#aaa;margin:9px 0 0}
-.player-fallback a{color:#ffaaa5}
+#player-host{position:absolute;inset:0;background:#000}
+#player-host iframe{width:100%;height:100%;border:0;background:#000}
+.player-controls{position:absolute;z-index:3;inset:auto 0 0;padding:44px 4vw 28px;background:linear-gradient(transparent,#000d);opacity:1;transition:opacity .25s}
+.player-controls.is-hidden,.player-head.is-hidden{opacity:0;pointer-events:none}
+.player-progress{height:5px;background:#777;border-radius:5px;overflow:hidden}
+.player-progress-fill{height:100%;width:0;background:#e62117}
+.player-hint{margin:10px 0 0;color:#eee;font-size:13px;text-shadow:0 1px 3px #000}
+.player-fallback{display:none}
 @media(max-width:900px){.sidebar{width:190px}.main{margin-left:190px;padding:24px 22px}.video-card{flex-basis:220px;width:220px}}
 @media(max-width:620px){.sidebar{width:76px;padding:18px 8px}.side-top{padding:0 5px 20px;flex-direction:column}.round-action{width:46px;height:46px}.avatar{margin:0}.nav button{justify-content:center;padding:12px 4px}.nav-label{display:none}.nav-icon{font-size:23px}.main{margin-left:76px;padding:18px 14px}.topbar{height:auto;min-height:60px}.search-wrap{width:100%}.clock{display:none}.video-card{flex-basis:205px;width:205px}}
 </style>
@@ -129,8 +134,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 </section>
 <section id="player" hidden role="dialog" aria-modal="true" aria-labelledby="now-playing">
   <div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">Back to videos</button></div>
-  <iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-  <p class="player-fallback">If embedding is unavailable for this video, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
+  <div id="player-host" aria-label="YouTube video player"></div>
+  <div class="player-controls" id="player-controls">
+    <div class="player-progress" aria-label="Playback progress"><div class="player-progress-fill" id="player-progress-fill"></div></div>
+    <p class="player-hint">✕ Play/Pause · ○ Back · ◀/▶ or L1/R1 Seek 10 seconds</p>
+  </div>
+  <p class="player-fallback">If embedding is unavailable, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
 </section>
 </div>
 <script>
@@ -139,7 +148,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   const input = document.getElementById('query');
   const status = document.getElementById('status');
   const player = document.getElementById('player');
-  const frame = document.getElementById('player-frame');
+  const playerHost = document.getElementById('player-host');
+  const playerControls = document.getElementById('player-controls');
+  const playerHead = document.querySelector('.player-head');
+  const progressFill = document.getElementById('player-progress-fill');
+  let youtubePlayer = null;
+  let controlsHideTimer = null;
+  let progressTimer = null;
+  let lastGamepadButtons = [];
   const nowPlaying = document.getElementById('now-playing');
   const watchLink = document.getElementById('watch-link');
   let busy = false;
@@ -187,23 +203,112 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   setInterval(updateClock, 30000);
 
   const closePlayerButton = document.getElementById('close-player');
+  let pendingVideo = null;
+
+  function showPlayerControls() {
+    playerControls.classList.remove('is-hidden');
+    playerHead.classList.remove('is-hidden');
+    if (controlsHideTimer) clearTimeout(controlsHideTimer);
+    controlsHideTimer = setTimeout(() => {
+      if (!player.hidden) {
+        playerControls.classList.add('is-hidden');
+        playerHead.classList.add('is-hidden');
+      }
+    }, 3200);
+  }
+
+  function seekBy(seconds) {
+    if (!youtubePlayer || typeof youtubePlayer.getCurrentTime !== 'function') return;
+    const current = youtubePlayer.getCurrentTime();
+    const duration = youtubePlayer.getDuration();
+    if (!Number.isFinite(current) || !Number.isFinite(duration) || duration <= 0) return;
+    youtubePlayer.seekTo(Math.max(0, Math.min(duration, current + seconds)), true);
+    showPlayerControls();
+  }
+
+  function togglePlayback() {
+    if (!youtubePlayer || typeof youtubePlayer.getPlayerState !== 'function') return;
+    const state = youtubePlayer.getPlayerState();
+    if (state === 1) youtubePlayer.pauseVideo();
+    else youtubePlayer.playVideo();
+    showPlayerControls();
+  }
+
+  function destroyYoutubePlayer() {
+    if (progressTimer) clearInterval(progressTimer);
+    progressTimer = null;
+    if (youtubePlayer && typeof youtubePlayer.destroy === 'function') youtubePlayer.destroy();
+    youtubePlayer = null;
+    playerHost.replaceChildren();
+    progressFill.style.width = '0%';
+  }
 
   function closePlayer() {
-    frame.src = 'about:blank';
+    if (controlsHideTimer) clearTimeout(controlsHideTimer);
+    destroyYoutubePlayer();
     player.hidden = true;
     if (lastCard && lastCard.isConnected) lastCard.focus();
   }
 
+  function createYoutubePlayer(id) {
+    // The IFrame API creates the official https://www.youtube.com/embed/VIDEO_ID
+    // player (equivalent embed URL: ?autoplay=1&fs=1&rel=0) inside this WPE view.
+    const iframe = document.createElement('iframe');
+    iframe.title = 'Official YouTube embedded player';
+    iframe.allow = 'autoplay; encrypted-media; picture-in-picture; web-share';
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    playerHost.replaceChildren(iframe);
+    if (!window.YT || typeof window.YT.Player !== 'function') {
+      status.textContent = 'YouTube player API is unavailable in this WPE session.';
+      return;
+    }
+    youtubePlayer = new window.YT.Player(iframe, {
+      videoId: id,
+      playerVars: {autoplay:1, controls:1, fs:1, rel:0, playsinline:0, iv_load_policy:1},
+      events: {
+        onReady: event => { event.target.playVideo(); showPlayerControls(); },
+        onStateChange: () => showPlayerControls(),
+        onError: () => { status.textContent = 'YouTube could not play this embedded video.'; }
+      }
+    });
+    if (progressTimer) clearInterval(progressTimer);
+    progressTimer = setInterval(() => {
+      if (!youtubePlayer || typeof youtubePlayer.getCurrentTime !== 'function') return;
+      const duration = youtubePlayer.getDuration();
+      const current = youtubePlayer.getCurrentTime();
+      if (Number.isFinite(duration) && duration > 0 && Number.isFinite(current))
+        progressFill.style.width = Math.max(0, Math.min(100, current / duration * 100)) + '%';
+    }, 500);
+  }
+
   function openVideo(id, title) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
-    frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?autoplay=1';
+    destroyYoutubePlayer();
     watchLink.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
     nowPlaying.textContent = title || 'Now playing';
     player.hidden = false;
+    showPlayerControls();
     closePlayerButton.focus();
+    if (window.YT && typeof window.YT.Player === 'function') createYoutubePlayer(id);
+    else pendingVideo = {id, title};
   }
 
+  window.onYouTubeIframeAPIReady = () => {
+    if (pendingVideo && !player.hidden) {
+      const next = pendingVideo;
+      pendingVideo = null;
+      createYoutubePlayer(next.id);
+    }
+  };
+  const youtubeApi = document.createElement('script');
+  youtubeApi.src = 'https://www.youtube.com/iframe_api';
+  youtubeApi.async = true;
+  document.head.appendChild(youtubeApi);
+
   closePlayerButton.addEventListener('click', closePlayer);
+  player.addEventListener('pointermove', showPlayerControls);
+  player.addEventListener('pointerdown', showPlayerControls);
   document.getElementById('focus-search').addEventListener('click', () => input.focus());
 
   function renderRail(rail, items) {
@@ -346,9 +451,16 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       return;
     }
     if (player.hidden === false) {
-      if (event.key === 'Escape' || event.key === 'Backspace') {
+      showPlayerControls();
+      if (event.key === 'Escape' || event.key === 'Backspace' || event.key === 'BrowserBack') {
         event.preventDefault();
         closePlayer();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault(); seekBy(-10);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault(); seekBy(10);
+      } else if (event.key === 'Enter' || event.key === ' ' || event.key === 'MediaPlayPause') {
+        event.preventDefault(); togglePlayback();
       }
       return;
     }
@@ -417,6 +529,36 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   });
 
   loadHome();
+
+  // WPE deep link: smarttube://home?video=VIDEO_ID&title=Optional%20title
+  // The native app still needs a process handoff/IPC implementation to invoke this route.
+  const deepLink = new URLSearchParams(window.location.search);
+  const deepLinkVideo = deepLink.get('video') || '';
+  const deepLinkTitle = deepLink.get('title') || 'Now playing';
+  if (/^[A-Za-z0-9_-]{11}$/.test(deepLinkVideo)) openVideo(deepLinkVideo, deepLinkTitle);
+
+  // DualShock 4 Gamepad API mapping while the WPE player is active:
+  // Cross=0, Circle=1, L1=4, R1=5, D-pad left/right=14/15.
+  function pollPlaybackGamepad() {
+    if (!player.hidden && navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      const pad = pads && Array.from(pads).find(Boolean);
+      if (pad) {
+        const buttons = pad.buttons.map(button => !!(button && button.pressed));
+        const pressed = index => buttons[index] && !lastGamepadButtons[index];
+        if (pressed(0)) togglePlayback();
+        if (pressed(1)) closePlayer();
+        if (pressed(4) || pressed(14)) seekBy(-10);
+        if (pressed(5) || pressed(15)) seekBy(10);
+        if (buttons.some((value,index) => value && !lastGamepadButtons[index])) showPlayerControls();
+        lastGamepadButtons = buttons;
+      }
+    } else {
+      lastGamepadButtons = [];
+    }
+    requestAnimationFrame(pollPlaybackGamepad);
+  }
+  requestAnimationFrame(pollPlaybackGamepad);
 })();
 </script>
 </body>
