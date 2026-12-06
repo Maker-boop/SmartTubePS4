@@ -19,6 +19,7 @@
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
 #include "youtube_video_url.h"
+#include "player_view.h"
 
 /* OpenOrbis v0.5.1 leaves this export untyped. */
 int32_t sceSystemServiceLaunchWebBrowser(const char *url, void *param);
@@ -60,6 +61,7 @@ static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
+static player_view_t g_native_player;
 static int g_browser_handoff_pending;
 static int g_browser_waiting_for_pad;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
@@ -629,6 +631,29 @@ static void render(void) {
         text(fb,1780,1022,page,1,rgb(165,165,165));
     }
 }
+
+static void render_native_player(void) {
+    uint32_t *fb=g_frames[g_frame_index]; char line[96];
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
+    fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
+    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(245,248,255));
+    fill(fb,90,150,1740,2,rgb(55,75,100));
+    text(fb,100,210,"LIBSCEAVPLAYER MODULE STATUS",2,rgb(110,190,255));
+    text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
+    snprintf(line,sizeof(line),"MODULE ID: %u",g_native_player.module_id);
+    text(fb,100,370,line,2,rgb(190,200,215));
+    snprintf(line,sizeof(line),"PLAYER HANDLE: %08X",(unsigned int)g_native_player.handle);
+    text(fb,100,425,line,2,rgb(190,200,215));
+    snprintf(line,sizeof(line),"POSITION: %llu MS",(unsigned long long)player_view_current_time(&g_native_player));
+    text(fb,100,480,line,2,rgb(190,200,215));
+    text(fb,100,600,"AUDIO VIDEO OUTPUT NOT ENABLED IN THIS DIAGNOSTIC BUILD",2,rgb(255,170,100));
+    text(fb,100,665,"THIS SCREEN REPORTS MODULE INIT SOURCE AND START ERRORS",2,rgb(185,195,210));
+    fill(fb,90,900,1740,2,rgb(55,75,100));
+    text(fb,100,955,"X PLAY PAUSE",2,rgb(220,230,245));
+    text(fb,570,955,"L1 R1 SEEK 10 SEC",2,rgb(220,230,245));
+    text(fb,1280,955,"O STOP BACK",2,rgb(220,230,245));
+}
+
 int main(int argc,char **argv) {
     int running=1, retry_pad=0;
     uint32_t prev=0;
@@ -669,6 +694,21 @@ int main(int argc,char **argv) {
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
+        if(g_native_player.visible) {
+            if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
+            else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
+            else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
+            else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
+            if(g_native_player.visible) {
+                render_native_player();
+                (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+                g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
+                prev=buttons;
+                sceKernelUsleep(FRAME_INTERVAL_US);
+                continue;
+            }
+        }
+
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
         if(g_focus_sidebar) {
@@ -702,6 +742,8 @@ int main(int argc,char **argv) {
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 (void)launch_selected_video();
+            if(pressed&ORBIS_PAD_BUTTON_SQUARE)
+                (void)player_view_start(&g_native_player,"https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4");
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
@@ -732,6 +774,7 @@ int main(int argc,char **argv) {
         prev=buttons;
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
+    player_view_stop(&g_native_player);
     shutdown_controller();
     thumbnail_worker_stop();
     smarttube_http_transport_shutdown();
