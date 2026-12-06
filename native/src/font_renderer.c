@@ -1,4 +1,5 @@
 #include "font_renderer.h"
+#define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,8 +68,11 @@ int font_renderer_init(const char *path) {
         fclose(fp);font_renderer_shutdown();return -1;
     }
     fclose(fp);
-    if(!stbtt_InitFont(&g_font,g_font_data,stbtt_GetFontOffsetForIndex(g_font_data,0))) {
-        font_renderer_shutdown();return -1;
+    {
+        int font_offset=stbtt_GetFontOffsetForIndex(g_font_data,0);
+        if(font_offset<0 || !stbtt_InitFont(&g_font,g_font_data,font_offset)) {
+            font_renderer_shutdown();return -1;
+        }
     }
     stbtt_GetFontVMetrics(&g_font,&ascent,&descent,&line_gap);
     (void)descent;(void)line_gap;

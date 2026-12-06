@@ -766,7 +766,7 @@ static void render(void) {
         for(k=0;k<4;k++) {
             int yy=238+k*112;
             if(k==g_setting_selected)draw_round_rect(fb,main_x,yy,1412,78,16,rgb(31,39,55));
-            else draw_round_rect(fb,TV_CARD_X0,yy,1412,78,16,rgb(17,21,30));
+            else draw_round_rect(fb,main_x,yy,1412,78,16,rgb(17,21,30));
             draw_round_rect(fb,main_x,yy,1,78,1,rgb(35,43,59));
             text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
             text(fb,main_x+22,yy+43,descriptions[k],1,rgb(147,160,180));
