@@ -53,7 +53,7 @@ Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores.
 - ~/wisp-build — persistent WPE dependency, Mesa, WebKit, sysroot, logs, and package build tree
 - ~/pschrome-build/src/icu and ~/pschrome-build/build/icu-host — native ICU source and host tools expected by upstream dependency build
 
-The preflight also enforces the WebKit wisp, Mesa wisp-egl, Dawn wisp, and kit Mesa ps4-kit branches. Dawn remains part of the prepared upstream source tree, but the first playback-focused workflow does not compile or link it. The workflow manifest records the exact commit SHA of each source tree it actually compiles so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
+The preflight enforces the WebKit wisp, Mesa wisp-egl, and kit Mesa ps4-kit branches. A Dawn checkout is not required for the first playback-focused workflow because it does not compile or link WebGPU. The workflow manifest records the exact commit SHA of each source tree it actually compiles so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
 
 tools/wpe-build-preflight.sh checks source pins, patch state, directories/tools, RAM, disk, cross-file, and overlay markers. It stops before multi-hour compilation if requirements are not met.
 
