@@ -116,6 +116,17 @@ jobs:
             $(pkg-config --cflags libsoup-3.0 gio-2.0)
           echo 'Portable parser and libsoup feed bridge pass host syntax checks (not a PS4 WPE build)'
 
+      - name: Parse workflow YAML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -e 'require "yaml"; ARGV.each { |path| YAML.load_file(path, aliases: true); puts "YAML OK: #{path}" }' \
+            .github/workflows/orbisweb-source-validation.yml \
+            .github/workflows/wpe-ps4-build.yml
+          test "$(grep -c 'name: Build Mesa EGL GLES and Zink' .github/workflows/wpe-ps4-build.yml)" -eq 1
+          test "$(grep -c 'name: Build GStreamer and FFmpeg media stack' .github/workflows/wpe-ps4-build.yml)" -eq 1
+          test "$(grep -c 'name: Upload WPE build outputs and logs' .github/workflows/wpe-ps4-build.yml)" -eq 1
+
       - name: Validate WPE runner preflight and gated build workflow
         shell: bash
         run: |
