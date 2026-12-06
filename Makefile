@@ -62,4 +62,4 @@ $(CONTENT_ID).pkg: eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc
 	$(BIN_DIR)/PkgTool.Core pkg_build pkg.gp4 .
 clean:
 	rm -rf $(BUILD_DIR) eboot.bin $(CONTENT_ID).pkg pkg.gp4.tmp
-	rm -f sce_sys/param.sfo sce_module/libc.prx sce_module/libSceFios2.prx
+	rm -f sce_sys/param.sfo sce_module/libc.prx sce_module/libSceFios2.prx assets/test.mp4 assets/test.mp4.full
