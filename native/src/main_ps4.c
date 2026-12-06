@@ -124,85 +124,128 @@ static void draw_play_icon(uint32_t *fb,int cx,int cy) {
         fill(fb,x,cy+row,width,1,rgb(245,247,252));
     }
 }
+static uint32_t card_color(int idx, int part) {
+    static const uint8_t palettes[8][3] = {
+        {92,34,48},{36,72,91},{76,48,92},{91,61,34},
+        {35,83,68},{88,42,67},{42,61,104},{91,76,36}
+    };
+    int r=palettes[idx%8][0], g=palettes[idx%8][1], b=palettes[idx%8][2];
+    if(part==1){r=r*3/4;g=g*3/4;b=b*3/4;}
+    else if(part==2){r=r/2;g=g/2;b=b/2;}
+    else if(part==3){r=(r+130)/2;g=(g+130)/2;b=(b+130)/2;}
+    return rgb(r,g,b);
+}
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
     if(!fb)return;
-    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(14,16,22));
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(10,12,17));
 
-    /* TV-style navigation rail */
-    fill(fb,0,0,250,SCREEN_H,rgb(19,21,29));
-    fill(fb,0,0,250,8,rgb(238,35,55));
-    text(fb,32,38,"SMARTTUBE",3,rgb(250,250,252));
-    text(fb,32,82,"PS4",2,rgb(238,55,70));
+    /* Quiet navigation rail and restrained red brand accent. */
+    fill(fb,0,0,246,SCREEN_H,rgb(17,19,25));
+    fill(fb,0,0,246,6,rgb(220,38,55));
+    text(fb,30,34,"SMARTTUBE",3,rgb(247,248,250));
+    text(fb,32,76,"PS4",1,rgb(220,65,78));
+    fill(fb,24,112,198,1,rgb(42,46,55));
     {
         static const char *nav[] = {"HOME","SEARCH","MUSIC","LIBRARY","SETTINGS"};
         int n;
         for(n=0;n<5;n++) {
-            int y=145+n*62;
+            int y=146+n*61;
             if(n==g_sidebar_selected) {
-                fill(fb,24,y,202,50,g_focus_sidebar?rgb(92,35,48):rgb(58,27,36));
-                fill(fb,24,y,6,50,rgb(245,45,65));
+                fill(fb,18,y,210,46,g_focus_sidebar?rgb(58,28,34):rgb(31,26,31));
+                fill(fb,18,y,4,46,rgb(226,43,60));
             }
-            text(fb,48,y+15,nav[n],2,
-                 (n==g_sidebar_selected&&g_focus_sidebar)?rgb(255,255,255):rgb(180,188,202));
+            text(fb,42,y+14,nav[n],2,
+                 (n==g_sidebar_selected&&g_focus_sidebar)?rgb(255,255,255):
+                 (n==g_sidebar_selected?rgb(239,218,220):rgb(151,158,171)));
         }
     }
-    fill(fb,24,1000,202,2,rgb(52,57,69));
-    text(fb,32,1022,"OPTIONS EXIT",1,rgb(145,155,174));
+    fill(fb,24,958,198,1,rgb(42,46,55));
+    text(fb,30,982,"OPTIONS EXIT",1,rgb(118,127,143));
 
-    /* Main dashboard header */
-    text(fb,294,42,"HOME",3,rgb(248,249,252));
-    text(fb,294,96,g_searches[g_search_index],2,rgb(240,75,91));
-    fill(fb,294,137,1570,48,rgb(27,31,41));
-    fill(fb,294,137,6,48,rgb(238,45,62));
-    text(fb,316,153,g_status,2,rgb(200,208,222));
+    /* Main content header: no oversized diagnostic banner. */
+    text(fb,282,34,"HOME",3,rgb(247,248,250));
+    text(fb,284,78,g_searches[g_search_index],1,rgb(226,75,88));
+    if(g_status[0] && strstr(g_status,"NATIVE VIDEO PLAYER")!=g_status) {
+        char status_line[76];
+        size_t n=strlen(g_status);
+        if(n>72)n=72;
+        memcpy(status_line,g_status,n);
+        status_line[n]='\\0';
+        text(fb,1250,48,status_line,1,rgb(113,124,142));
+    }
 
-    /* A wide featured panel gives the screen a proper TV-home hierarchy. */
-    fill(fb,294,210,1570,92,rgb(31,37,54));
-    fill(fb,294,210,1570,4,rgb(67,87,135));
-    text(fb,326,232,"TRENDING NOW",2,rgb(255,255,255));
-    text(fb,326,266,"DISCOVER MUSIC AND VIDEOS",2,rgb(177,190,214));
+    /* Featured shelf with subtle red identity instead of bright blue panels. */
+    fill(fb,280,118,1590,150,rgb(22,25,33));
+    fill(fb,280,118,5,150,rgb(220,38,55));
+    fill(fb,300,137,1548,2,rgb(48,52,63));
+    text(fb,316,158,"YOUR NEXT FAVORITE",2,rgb(245,246,248));
+    text(fb,316,197,"MUSIC, VIDEOS AND TRENDING CHANNELS",1,rgb(151,160,176));
+    fill(fb,1510,145,320,96,rgb(28,31,41));
+    fill(fb,1510,145,4,96,rgb(102,53,65));
+    text(fb,1532,166,"SMARTTUBE",1,rgb(226,75,88));
+    text(fb,1532,194,"DISCOVER",2,rgb(238,240,244));
 
-    text(fb,294,333,"RECOMMENDED",2,rgb(244,246,250));
+    text(fb,282,310,"RECOMMENDED",2,rgb(238,240,244));
+    text(fb,1640,314,"VIDEOS",1,rgb(112,121,137));
     first=(g_selected/8)*8;
     for(row=0;row<2;row++) {
         for(col=0;col<4;col++) {
             int slot=row*4+col;
             int idx=first+slot;
-            int x=294+col*390;
-            int y=374+row*280;
-            char title_line[41];
+            int x=282+col*397;
+            int y=350+row*276;
+            char title_line[37];
             size_t n;
+            int k;
             if(idx>=g_video_count) continue;
-            fill(fb,x,y,360,180,rgb(31,42,62));
-            fill(fb,x+8,y+8,344,164,rgb(43,57,82));
-            /* Neutral artwork placeholder with a correctly shaped play triangle. */
-            draw_play_icon(fb,x+180,y+69);
+
+            /* Distinct restrained abstract artwork until real thumbnails are available. */
+            fill(fb,x,y,370,178,rgb(22,25,33));
+            fill(fb,x+5,y+5,360,168,card_color(idx,2));
+            fill(fb,x+5,y+5,360,12,card_color(idx,1));
+            fill(fb,x+20,y+26,78,132,card_color(idx,0));
+            fill(fb,x+108,y+26,247,42,card_color(idx,1));
+            fill(fb,x+108,y+76,174,10,card_color(idx,3));
+            fill(fb,x+108,y+96,214,7,card_color(idx,0));
+            fill(fb,x+108,y+113,132,7,card_color(idx,1));
+            for(k=0;k<5;k++)
+                fill(fb,x+20+k*16,y+142,8,8,card_color(idx,(k%3)+1));
+
             if(idx==g_selected && !g_focus_sidebar) {
-                fill(fb,x-4,y-4,368,5,rgb(245,45,65));
-                fill(fb,x-4,y-4,5,188,rgb(245,45,65));
-                fill(fb,x+360,y-4,5,188,rgb(245,45,65));
-                fill(fb,x-4,y+180,368,5,rgb(245,45,65));
+                fill(fb,x-3,y-3,376,4,rgb(232,55,70));
+                fill(fb,x-3,y-3,4,184,rgb(232,55,70));
+                fill(fb,x+370,y-3,4,184,rgb(232,55,70));
+                fill(fb,x-3,y+178,376,4,rgb(232,55,70));
+            } else {
+                fill(fb,x,y+176,370,2,rgb(39,43,53));
             }
+
             n=strlen(g_videos[idx].title);
             if(n>29)n=29;
             memcpy(title_line,g_videos[idx].title,n);
-            title_line[n]='\0';
-            text(fb,x+2,y+194,title_line,2,idx==g_selected?rgb(255,255,255):rgb(197,204,216));
+            title_line[n]='\\0';
+            text(fb,x+2,y+190,title_line,1,
+                 idx==g_selected?rgb(247,248,250):rgb(190,196,207));
             if(n<strlen(g_videos[idx].title))
-                text(fb,x+2,y+218,"...",1,rgb(160,170,188));
+                text(fb,x+2,y+207,"...",1,rgb(112,122,139));
         }
     }
     if(g_video_count==0)
-        text(fb,316,414,"NO VIDEOS FOUND - TRY SEARCH",2,rgb(195,202,215));
-    text(fb,294,988,"DPAD / STICK MOVE   X SELECT   O BACK",2,rgb(155,168,190));
-    text(fb,960,988,"TRIANGLE SEARCH  L1/R1 CATEGORIES",2,rgb(155,168,190));
-    text(fb,1450,988,"OPTIONS EXIT",2,rgb(155,168,190));
+        text(fb,304,390,"NO VIDEOS FOUND - TRY SEARCH",2,rgb(190,196,207));
+
+    /* Compact controller help footer. */
+    fill(fb,270,916,1600,1,rgb(39,43,53));
+    text(fb,282,940,"DPAD / STICK  MOVE",1,rgb(137,147,163));
+    text(fb,520,940,"X  SELECT",1,rgb(137,147,163));
+    text(fb,680,940,"O  BACK",1,rgb(137,147,163));
+    text(fb,850,940,"TRIANGLE  SEARCH",1,rgb(137,147,163));
+    text(fb,1110,940,"L1 / R1  CATEGORIES",1,rgb(137,147,163));
     {
         char page[32];
-        snprintf(page,sizeof(page),"VIDEO %d OF %d",g_video_count?g_selected+1:0,g_video_count);
-        text(fb,294,1024,page,1,rgb(130,142,163));
+        snprintf(page,sizeof(page),"%d / %d",g_video_count?g_selected+1:0,g_video_count);
+        text(fb,1790,940,page,1,rgb(137,147,163));
     }
 }
 int main(int argc,char **argv) {
