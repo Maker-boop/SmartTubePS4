@@ -107,4 +107,4 @@ assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
-print("Cinema UI spacing, ASCII-safe text, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
+print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
