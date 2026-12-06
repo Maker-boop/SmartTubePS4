@@ -48,6 +48,38 @@ static uint32_t *g_frames[FRAME_BUFFER_COUNT];
 static int g_frame_index;
 static int64_t g_flip_arg;
 
+/* A held direction moves once immediately, then repeats at a couch-friendly
+   cadence. Counts are frame-based because the UI loop is fixed-rate. */
+#define NAV_REPEAT_DELAY_FRAMES 22
+#define NAV_REPEAT_INTERVAL_FRAMES 7
+static uint8_t g_nav_hold[4];
+
+static uint32_t navigation_events(uint32_t buttons, uint32_t previous) {
+    static const uint32_t directions[4] = {
+        ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT,
+        ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN
+    };
+    uint32_t events = 0;
+    int i;
+    for (i = 0; i < 4; ++i) {
+        uint32_t bit = directions[i];
+        if (!(buttons & bit)) {
+            g_nav_hold[i] = 0;
+            continue;
+        }
+        if (!(previous & bit)) {
+            g_nav_hold[i] = 1;
+            events |= bit;
+            continue;
+        }
+        if (g_nav_hold[i] < 255) ++g_nav_hold[i];
+        if (g_nav_hold[i] >= NAV_REPEAT_DELAY_FRAMES &&
+            ((g_nav_hold[i] - NAV_REPEAT_DELAY_FRAMES) % NAV_REPEAT_INTERVAL_FRAMES) == 0)
+            events |= bit;
+    }
+    return events;
+}
+
 static void init_user(void) {
     OrbisUserServiceInitializeParams p;
     memset(&p, 0, sizeof(p)); p.priority = 0x2BC;
@@ -141,6 +173,14 @@ static void draw_wrapped(uint32_t *fb,int x,int y,const char *s,int max_chars,in
         line++;
     }
 }
+static void draw_play_mark(uint32_t *fb, int cx, int cy, uint32_t color) {
+    int row;
+    for (row = 0; row < 28; ++row) {
+        int width = row < 14 ? row * 2 + 2 : (27 - row) * 2 + 2;
+        fill(fb, cx - 10 + (28 - width) / 2, cy - 14 + row, width, 1, color);
+    }
+}
+
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
@@ -179,19 +219,33 @@ static void render(void) {
         int selected=(idx==g_selected && !g_focus_sidebar);
         char ordinal[8];
         if(idx>=g_video_count) continue;
-        fill(fb,x,y,496,294,rgb(25,28,36));
-        fill(fb,x,y,496,3,selected?rgb(231,67,82):rgb(53,58,69));
-        fill(fb,x,y,5,294,selected?rgb(231,67,82):rgb(53,58,69));
-        fill(fb,x+18,y+18,460,164,rgb(31,35,44));
-        fill(fb,x+18,y+18,4,164,rgb(95,49,59));
+        fill(fb,x,y,496,340,rgb(25,28,36));
+        fill(fb,x,y,496,4,selected?rgb(231,67,82):rgb(53,58,69));
+        fill(fb,x,y,5,340,selected?rgb(231,67,82):rgb(53,58,69));
+
+        /* 16:9 preview frame. This remains an honest placeholder until the
+           native thumbnail download/texture path is implemented. */
+        fill(fb,x+28,y+18,440,248,rgb(31,35,44));
+        fill(fb,x+28,y+18,440,2,rgb(49,54,65));
+        fill(fb,x+28,y+264,440,2,rgb(49,54,65));
+        fill(fb,x+28,y+18,3,248,rgb(95,49,59));
+        fill(fb,x+465,y+18,3,248,rgb(95,49,59));
         snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
-        text(fb,x+36,y+38,ordinal,3,rgb(92,101,117));
-        text(fb,x+92,y+38,"VIDEO",1,rgb(218,78,88));
-        draw_wrapped(fb,x+36,y+204,g_videos[idx].title,34,2,2,selected?rgb(250,250,252):rgb(222,225,231));
+        fill(fb,x+40,y+30,46,30,rgb(18,21,28));
+        text(fb,x+48,y+37,ordinal,1,rgb(174,182,195));
+        draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
+        if(g_videos[idx].duration[0]) {
+            int duration_len=(int)strlen(g_videos[idx].duration);
+            int badge_w=duration_len*6+18;
+            fill(fb,x+458-badge_w,y+236,badge_w,22,rgb(12,14,19));
+            text(fb,x+467-badge_w,y+243,g_videos[idx].duration,1,rgb(245,246,248));
+        }
+
+        draw_wrapped(fb,x+28,y+276,g_videos[idx].title,36,2,2,selected?rgb(250,250,252):rgb(222,225,231));
         if(g_videos[idx].channel[0])
-            draw_wrapped(fb,x+36,y+258,g_videos[idx].channel,48,1,1,rgb(137,146,160));
+            draw_wrapped(fb,x+28,y+326,g_videos[idx].channel,48,1,1,rgb(137,146,160));
         if(selected) {
-            fill(fb,x,y+289,496,5,rgb(231,67,82));
+            fill(fb,x,y+335,496,5,rgb(231,67,82));
             fill(fb,x+462,y+18,34,4,rgb(231,67,82));
         }
     }
@@ -223,7 +277,7 @@ int main(int argc,char **argv) {
     fetch_feed();
     while(running) {
         OrbisPadData d;
-        uint32_t buttons=0, pressed;
+        uint32_t buttons=0, pressed, nav_pressed;
         memset(&d,0,sizeof(d));
         if(g_pad_handle>=0 && scePadReadState(g_pad_handle,&d)==0 && d.connected) {
             buttons=d.buttons;
@@ -237,16 +291,16 @@ int main(int argc,char **argv) {
             g_pad_handle=-1;
         }
         if(g_pad_handle<0 && (++retry_pad%60)==0) init_controller();
-        pressed=buttons&~prev;
+        pressed=buttons&~prev;\n        nav_pressed=navigation_events(buttons,prev);
 
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
         if(g_focus_sidebar) {
-            if(pressed&ORBIS_PAD_BUTTON_UP)
+            if(nav_nav_pressed&ORBIS_PAD_BUTTON_UP)
                 g_sidebar_selected=(g_sidebar_selected+4)%5;
-            if(pressed&ORBIS_PAD_BUTTON_DOWN)
+            if(nav_nav_pressed&ORBIS_PAD_BUTTON_DOWN)
                 g_sidebar_selected=(g_sidebar_selected+1)%5;
-            if(pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
+            if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
                 switch(g_sidebar_selected) {
                     case 0: g_focus_sidebar=0; break;
@@ -262,7 +316,7 @@ int main(int argc,char **argv) {
                 }
             }
         } else {
-            if((pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
+            if((nav_nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
             } else if(pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
