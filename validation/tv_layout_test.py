@@ -71,3 +71,19 @@ assert "compact_stats" in source and "draw_ellipsis" in source
 assert "y+line*29" in source
 assert "g_show_debug_hud" in source and "g_default_quality" in source
 print("PS4 TV UI polish regression checks passed.")
+
+# Premium 1080p redesign checks: font assets, hierarchy, theme, hero, and unified footer.
+assert '#include "font_renderer.h"' in source
+assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
+assert "draw_ambient_glow(fb)" in source
+assert "draw_hero_banner(fb,TV_CARD_X0,132" in source
+assert "rgb(9,11,16)" in source and "rgb(17,21,30)" in source
+assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
+assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "stb_truetype.h" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert 'assets/Roboto.ttf' in Path("pkg.gp4").read_text(encoding="utf-8")
+assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
+assert "draw_round_rect(fb,TV_CARD_X0,982" in source
+assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
+assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
+print("Premium 1080p UI redesign checks passed.")
