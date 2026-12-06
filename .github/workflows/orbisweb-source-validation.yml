@@ -1,0 +1,149 @@
+name: Validate OrbisWeb WPE source pin
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".gitmodules"
+      - "vendor/orbisweb"
+      - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "docs/WPE_BUILD_ENVIRONMENT.md"
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/wpe-build-preflight.sh"
+      - "wpe/**"
+      - "tools/apply_wpe_overlay.py"
+      - "validation/**"
+      - ".github/workflows/orbisweb-source-validation.yml"
+  push:
+    branches: [feature/orbisweb-wpe-base]
+    paths:
+      - ".gitmodules"
+      - "vendor/orbisweb"
+      - "docs/ORBisWEB_WPE_INTEGRATION.md"
+      - "docs/WPE_BUILD_ENVIRONMENT.md"
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/wpe-build-preflight.sh"
+      - "wpe/**"
+      - "tools/apply_wpe_overlay.py"
+      - ".github/workflows/orbisweb-source-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-orbisweb-source:
+    name: Validate pinned OrbisWeb source (not a WPE build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SmartTubePS4 with recursive submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify exact upstream revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="5fd69213bb8f3a7174dc4cef7ed125ca0eff6de9"
+          actual="$(git -C vendor/orbisweb rev-parse HEAD)"
+          printf 'Expected OrbisWeb: %s\nActual OrbisWeb:   %s\n' "$expected" "$actual"
+          test "$actual" = "$expected"
+          git submodule status --recursive
+
+      - name: Verify documented upstream build entry points
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_files=(
+            vendor/orbisweb/README.md
+            vendor/orbisweb/LICENSE
+            vendor/orbisweb/docs/BUILDING.md
+            vendor/orbisweb/app/build.sh
+            vendor/orbisweb/scripts/setup-tree.sh
+            vendor/orbisweb/scripts/build-deps.sh
+            vendor/orbisweb/scripts/build-mesa.sh
+            vendor/orbisweb/scripts/build-webkit.sh
+            vendor/orbisweb/scripts/build-dawn.sh
+            vendor/orbisweb/scripts/pack-webkit.sh
+          )
+          for file in "${required_files[@]}"; do
+            test -s "$file" || { echo "Missing required upstream file: $file"; exit 1; }
+            echo "OK: $file"
+          done
+
+      - name: Apply and verify SmartTube WPE UI overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/apply_wpe_overlay.py
+          python3 tools/apply_wpe_overlay.py
+          python3 tools/apply_wpe_overlay.py
+          grep -q 'serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'smarttube://home' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'smarttube_feed_serve' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'smarttube_or_youtube' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'false && ext::adblock()' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'youtube.com/embed/' wpe/ui/index.html
+          grep -q 'SMARTTUBE_WPE_FEED_BRIDGE_V1' vendor/orbisweb/app/CMakeLists.txt
+          grep -q 'SMARTTUBE_WPE_TLS_BACKEND_V1' vendor/orbisweb/app/CMakeLists.txt
+          grep -q 'libgioopenssl.a' vendor/orbisweb/app/CMakeLists.txt
+          grep -q 'SMARTTUBE_WPE_BUILD_PATH_V1' vendor/orbisweb/scripts/setup-tree.sh
+          grep -q 'WISP_PROJECT_DIR' vendor/orbisweb/scripts/setup-tree.sh
+          grep -q 'innertube.c' vendor/orbisweb/app/CMakeLists.txt
+          grep -q 'soup_session_send_and_read_async' wpe/src/feed_bridge.cpp
+          grep -q 'g_io_openssl_load(nullptr)' wpe/src/feed_bridge.cpp
+          grep -q 'innertube_parse_search' wpe/src/feed_bridge.cpp
+          grep -q 'fetch(.*api/search' wpe/ui/index.html
+          grep -q '"smarttube", serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'wisp/smarttube/index.html' vendor/orbisweb/app/package.sh
+          test -s wpe/ui/index.html
+          test -s vendor/orbisweb/app/../../../wpe/ui/index.html
+          echo 'SmartTube internal home route and package asset overlay verified (not a WPE compile)'
+      - name: Host syntax-check the portable feed bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libsoup-3.0-dev
+          cc -std=c99 -Wall -Wextra -Werror -fsyntax-only native/src/innertube.c -Inative/src
+          g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only wpe/src/feed_bridge.cpp \
+            -Ivalidation/stubs -Iwpe/include -Inative/src \
+            $(pkg-config --cflags libsoup-3.0 gio-2.0)
+          echo 'Portable parser and libsoup feed bridge pass host syntax checks (not a PS4 WPE build)'
+
+      - name: Validate WPE runner preflight and gated build workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/wpe-build-preflight.sh
+          grep -q 'self-hosted, linux, x64, wpe-ps4' .github/workflows/wpe-ps4-build.yml
+          grep -q 'WISP_WEBKIT_WEBGPU=0' .github/workflows/wpe-ps4-build.yml
+          grep -q 'WebGPU/Dawn: intentionally disabled' .github/workflows/wpe-ps4-build.yml
+          ! grep -q 'bash "$HOME/wisp/scripts/build-dawn.sh"' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp-web-gpu.bin' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp-net.bin' .github/workflows/wpe-ps4-build.yml
+          grep -q 'wisp/smarttube/index.html' .github/workflows/wpe-ps4-build.yml
+          grep -q '24 GiB' docs/WPE_BUILD_ENVIRONMENT.md
+          echo 'WPE build gate syntax and required process/package checks verified'
+
+      - name: Publish source validation manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p validation-output
+          {
+            echo "SmartTubePS4 OrbisWeb source validation"
+            echo "OrbisWeb repository: https://github.com/iHaiDeeZ/OrbisWeb"
+            echo "Pinned revision: $(git -C vendor/orbisweb rev-parse HEAD)"
+            echo "Validation result: source pin, build entry points, and SmartTube UI overlay verified"
+            echo "Build result: NOT RUN (host syntax check only; no PS4 WPE compile)"
+            echo "Reason: upstream requires the custom ps4-kit/WSL cross-build and a multi-stage dependency, Mesa, WebKit, and app build."
+          } > validation-output/orbisweb-source-validation.txt
+
+      - name: Upload validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrbisWeb-source-validation
+          if-no-files-found: error
+          path: validation-output/orbisweb-source-validation.txt

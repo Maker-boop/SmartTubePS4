@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>SmartTube PS4</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#f5f7fb;background:#10131b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#26314b 0,#10131b 58%)}
+main{width:min(100% - 64px,1200px);margin:0 auto;padding:5vh 0 48px}
+.brand{display:flex;align-items:center;gap:16px;margin-bottom:5vh}
+.mark{width:54px;height:54px;border-radius:16px;background:#e62117;display:grid;place-items:center;font-size:26px;font-weight:900}
+h1{font-size:clamp(30px,5vw,52px);margin:0;letter-spacing:-1.5px}
+.tag{color:#9da9bd;margin-top:5px;font-size:16px}
+h2{font-size:25px;margin:0 0 18px}
+.search{display:flex;gap:12px;max-width:950px}
+input{min-width:0;flex:1;background:#202838;color:white;border:1px solid #43516a;border-radius:12px;padding:18px 20px;font-size:20px;outline:none}
+input:focus,button:focus,.video:focus{outline:3px solid #ff8d86;outline-offset:3px}
+button{border:0;border-radius:12px;background:#e62117;color:white;font-size:19px;font-weight:700;padding:0 28px}
+#status{color:#aebbd0;min-height:25px;margin:18px 0}
+#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+#player{margin:28px 0 12px;background:#080a0f;border:1px solid #303c51;border-radius:14px;padding:16px}
+#player[hidden]{display:none}
+.player-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.player-head button{padding:10px 16px;font-size:14px}
+.player-frame{width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
+.player-fallback{color:#9da9bd;font-size:14px;margin:10px 0 0}
+.player-fallback a{color:#ffaaa5}
+.video{display:block;text-align:left;width:100%;background:#1b2230;border:1px solid #303c51;border-radius:14px;padding:20px;color:#f5f7fb;font-size:18px;line-height:1.4}
+.video small{display:block;color:#98a7bf;font-size:13px;margin-top:8px}
+footer{color:#75839a;font-size:13px;margin-top:7vh}
+@media(max-width:700px){main{width:calc(100% - 32px)}.search{flex-direction:column}button{padding:16px}#results{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header class="brand"><div class="mark">▶</div><div><h1>SmartTube</h1><div class="tag">YouTube, built for your TV</div></div></header>
+<section aria-labelledby="search-title">
+<h2 id="search-title">Find something to watch</h2>
+<form class="search" id="search-form">
+<input id="query" name="q" type="search" maxlength="180" placeholder="Search videos and channels" autocomplete="off" autofocus>
+<button type="submit">Search</button>
+</form>
+<p id="status" role="status">Search YouTube videos from inside SmartTube.</p>
+<section id="player" hidden aria-label="YouTube player">
+<div class="player-head"><strong id="now-playing">Now playing</strong><button id="close-player" type="button">Back to results</button></div>
+<iframe id="player-frame" class="player-frame" title="Official YouTube player" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<p class="player-fallback">If embedding is unavailable for this video, <a id="watch-link" href="#" target="_self">open it on YouTube</a>.</p>
+</section>
+<div id="results" aria-live="polite"></div>
+</section>
+<footer>Playback uses YouTube's official embedded player. Its normal controls and advertising remain enabled.</footer>
+</main>
+<script>
+(() => {
+  const form = document.getElementById('search-form');
+  const input = document.getElementById('query');
+  const status = document.getElementById('status');
+  const results = document.getElementById('results');
+  const player = document.getElementById('player');
+  const frame = document.getElementById('player-frame');
+  const nowPlaying = document.getElementById('now-playing');
+  const watchLink = document.getElementById('watch-link');
+  let busy = false;
+
+  function openVideo(id, title) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+    const watch = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+    frame.src = 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?autoplay=1';
+    watchLink.href = watch;
+    nowPlaying.textContent = title || 'Now playing';
+    player.hidden = false;
+    player.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+
+  document.getElementById('close-player').addEventListener('click', () => {
+    frame.src = 'about:blank';
+    player.hidden = true;
+  });
+
+  function render(items) {
+    results.replaceChildren();
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(item.id)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'video';
+      button.textContent = item.title || 'Untitled video';
+      const meta = document.createElement('small');
+      meta.textContent = 'Play with official YouTube player';
+      button.appendChild(meta);
+      button.addEventListener('click', () => openVideo(item.id, item.title));
+      results.appendChild(button);
+    }
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const q = input.value.trim();
+    if (!q || busy) return;
+    busy = true;
+    status.textContent = 'Searching YouTube…';
+    results.replaceChildren();
+    try {
+      const response = await fetch('/api/search?q=' + encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      const data = await response.json();
+      if (!response.ok || data.error) throw new Error(data.error || ('Search failed: ' + response.status));
+      render(Array.isArray(data.items) ? data.items : []);
+      status.textContent = data.count ? ('Found ' + data.count + ' videos. Select one to play.') : 'No videos found.';
+    } catch (error) {
+      status.textContent = 'Search error: ' + (error && error.message ? error.message : 'unknown error');
+    } finally {
+      busy = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
