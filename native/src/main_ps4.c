@@ -189,7 +189,7 @@ static int append_utf8(char *out,size_t cap,size_t *used,uint32_t cp) {
     } else return 0;
     if(*used+n>=cap) return 0;
     for(i=0;i<n;i++) out[(*used)++]=(char)b[i];
-    out[*used]='\\0';
+    out[*used]='\0';
     return 1;
 }
 static void open_search_dialog(void) {
@@ -554,7 +554,7 @@ int main(int argc,char **argv) {
                 if(g_search_focus) open_search_dialog();
                 else {
                     g_search_index=g_sidebar_selected;
-                    g_custom_search[0]='\\0';
+                    g_custom_search[0]='\0';
                     fetch_feed();
                     g_focus_sidebar=0;
                 }
@@ -583,12 +583,12 @@ int main(int argc,char **argv) {
             g_search_focus=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_L1) {
-            g_custom_search[0]='\\0';
+            g_custom_search[0]='\0';
             g_search_index=(g_search_index+9)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
         if(pressed&ORBIS_PAD_BUTTON_R1) {
-            g_custom_search[0]='\\0';
+            g_custom_search[0]='\0';
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
