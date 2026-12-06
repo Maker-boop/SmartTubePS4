@@ -191,7 +191,9 @@ void player_view_poll_probe(player_view_t *v) {
             v->probe_video_bytes_count=0;
             /* Only sample the first 16 bytes. Plane offsets are candidates,
                never dereferenced until allocation size/layout are verified. */
-            if(frame.pData) for(i=0;i<16;i++) {
+            if(frame.pData && video->width>0 && video->width<=4096 &&
+               video->height>0 && video->height<=4096 &&
+               video->pitch>=video->width && video->pitch<=16384) for(i=0;i<16;i++) {
                 v->probe_video_bytes[i]=frame.pData[i];
                 v->probe_video_bytes_count++;
             }
@@ -212,7 +214,8 @@ void player_view_poll_probe(player_view_t *v) {
             v->probe_chroma_bit_depth=0;
             v->probe_video_plane_offset=(uint64_t)frame.details.video.width*(uint64_t)frame.details.video.height;
             v->probe_video_bytes_count=0;
-            if(frame.pData) for(i=0;i<16;i++) {
+            if(frame.pData && frame.details.video.width>0 && frame.details.video.width<=4096 &&
+               frame.details.video.height>0 && frame.details.video.height<=4096) for(i=0;i<16;i++) {
                 v->probe_video_bytes[i]=frame.pData[i];
                 v->probe_video_bytes_count++;
             }
