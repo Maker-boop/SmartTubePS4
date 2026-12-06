@@ -15,6 +15,7 @@
  * - https://github.com/red-prig/fpPS4/blob/trunk/src/ps4_libsceavplayer.pas
  */
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -164,11 +165,27 @@ typedef struct SceAvPlayerStreamInfo {
 
 /* ABI layout checks for the x86-64 Orbis target. */
 #if defined(__cplusplus)
+static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
+static_assert(offsetof(SceAvPlayerInitData, file_replacement) == 40, "fileReplacement offset");
+static_assert(offsetof(SceAvPlayerInitData, event_replacement) == 80, "eventReplacement offset");
+static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offset");
+static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
+static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
+static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
+static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
 static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
 static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");
 static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #else
+_Static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
+_Static_assert(offsetof(SceAvPlayerInitData, file_replacement) == 40, "fileReplacement offset");
+_Static_assert(offsetof(SceAvPlayerInitData, event_replacement) == 80, "eventReplacement offset");
+_Static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offset");
+_Static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
+_Static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
+_Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
+_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
 _Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfoEx) == 104, "SceAvPlayerFrameInfoEx ABI");

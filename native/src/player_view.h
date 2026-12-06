@@ -9,6 +9,9 @@ extern "C" {
 typedef struct player_view {
     uint32_t module_id; SceAvPlayerHandle handle;
     smarttube_avplayer_http_file_t http_file;
+    void *local_file;
+    uint32_t file_open_calls;
+    uint32_t file_open_successes;
     int active, visible, paused, last_error;
     char status[128];
     int32_t (*pause_fn)(SceAvPlayerHandle);

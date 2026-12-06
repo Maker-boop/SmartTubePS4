@@ -16,9 +16,11 @@
     <file targ_path="sce_sys/icon0.png" orig_path="sce_sys/icon0.png" />
     <file targ_path="sce_module/libc.prx" orig_path="sce_module/libc.prx" />
     <file targ_path="sce_module/libSceFios2.prx" orig_path="sce_module/libSceFios2.prx" />
+    <file targ_path="assets/test.mp4" orig_path="assets/test.mp4" />
   </files>
   <rootdir>
     <dir targ_name="sce_sys" />
     <dir targ_name="sce_module" />
+    <dir targ_name="assets" />
   </rootdir>
 </psproject>
