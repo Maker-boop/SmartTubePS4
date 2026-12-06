@@ -21,6 +21,19 @@ typedef struct player_view {
     uint64_t (*current_time_fn)(SceAvPlayerHandle);
     int32_t (*stop_fn)(SceAvPlayerHandle);
     int32_t (*close_fn)(SceAvPlayerHandle);
+    bool (*get_video_data_fn)(SceAvPlayerHandle,SceAvPlayerFrameInfo *);
+    bool (*get_video_data_ex_fn)(SceAvPlayerHandle,SceAvPlayerFrameInfoEx *);
+    bool (*get_audio_data_fn)(SceAvPlayerHandle,SceAvPlayerFrameInfo *);
+    uint32_t video_probe_calls, video_probe_frames;
+    uint32_t video_ex_probe_calls, video_ex_probe_frames;
+    uint32_t audio_probe_calls, audio_probe_frames;
+    uint32_t probe_width, probe_height, probe_pitch;
+    uint64_t probe_video_timestamp, probe_video_plane_offset;
+    uint8_t probe_luma_bit_depth, probe_chroma_bit_depth;
+    uint32_t probe_audio_channels, probe_audio_sample_rate, probe_audio_size;
+    uint8_t probe_video_bytes[16];
+    uint32_t probe_video_bytes_count;
+    int probe_video_is_ex;
 } player_view_t;
 int player_view_start(player_view_t *,const char *);
 int player_view_toggle_pause(player_view_t *);
@@ -28,6 +41,7 @@ int player_view_seek(player_view_t *,int64_t);
 uint64_t player_view_current_time(const player_view_t *);
 const char *player_view_status(const player_view_t *);
 void player_view_stop(player_view_t *);
+void player_view_poll_probe(player_view_t *);
 #ifdef __cplusplus
 }
 #endif
