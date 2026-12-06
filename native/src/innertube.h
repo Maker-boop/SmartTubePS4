@@ -59,6 +59,9 @@ int32_t innertube_build_search_body(const char *query, char *out, size_t out_cap
 int32_t innertube_parse_search(const char *json, size_t len,
                                innertube_result_t *out);
 
+/* Accept only HTTPS thumbnail URLs hosted by known YouTube image domains. */
+int innertube_thumbnail_url_is_allowed(const char *url);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
