@@ -186,7 +186,7 @@ static void render(void) {
         snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
         text(fb,x+36,y+38,ordinal,3,rgb(92,101,117));
         text(fb,x+92,y+38,"VIDEO",1,rgb(218,78,88));
-        draw_wrapped(fb,x+36,y+204,g_videos[idx].title,37,2,2,selected?rgb(250,250,252):rgb(222,225,231));
+        draw_wrapped(fb,x+36,y+204,g_videos[idx].title,34,2,2,selected?rgb(250,250,252):rgb(222,225,231));
         if(g_videos[idx].channel[0])
             draw_wrapped(fb,x+36,y+258,g_videos[idx].channel,48,1,1,rgb(137,146,160));
         if(selected) {
