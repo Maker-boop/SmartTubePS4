@@ -428,6 +428,10 @@ static int parse_renderer(const char *obj, const char *obj_end,
 
     v->video_id[0] = '\0';
     v->title[0] = '\0';
+    v->channel[0] = '\0';
+    v->view_count[0] = '\0';
+    v->published_time[0] = '\0';
+    v->duration[0] = '\0';
 
     idv = find_member(obj, obj_end, "videoId");
     if (!idv || idv >= obj_end || *idv != '"') {
