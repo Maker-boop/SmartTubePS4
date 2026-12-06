@@ -83,6 +83,9 @@ jobs:
           grep -q 'smarttube://home' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube_feed_serve' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'smarttube_or_youtube' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'SMARTTUBE_YOUTUBE_REFERER_V1' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'resource-load-started.*smarttube_set_youtube_referer' vendor/orbisweb/app/src/ui/browser.cpp
+          grep -q 'soup_message_headers_replace(headers, "Referer", "https://stbp00001/"' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'false && ext::adblock()' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'youtube.com/embed/' wpe/ui/index.html
           grep -q 'SMARTTUBE_WPE_FEED_BRIDGE_V1' vendor/orbisweb/app/CMakeLists.txt
