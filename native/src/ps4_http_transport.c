@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <orbis/Net.h>
 
 #include "feed.h"
@@ -277,39 +278,6 @@ cleanup:
 /* AvPlayer uses random-access file callbacks. Each request owns its HTTP
    handles, follows redirects, and sends an explicit byte range for reads.
    Use SceHttp from the OpenOrbis SDK: libcurl is not part of this PS4 build. */
-static int header_value_u64(const char *headers,const char *name,uint64_t *value)
-{
-    const char *p=headers;
-    size_t n=strlen(name);
-    if(!headers || !name || !value) return -1;
-    while(*p) {
-        const char *line=p,*colon;
-        while(*p && *p!='\\r' && *p!='\\n') p++;
-        colon=memchr(line,':',(size_t)(p-line));
-        if(colon && (size_t)(colon-line)==n) {
-            size_t i; int match=1;
-            for(i=0;i<n;i++) {
-                char a=line[i],b=name[i];
-                if(a>='A'&&a<='Z') a=(char)(a-'A'+'a');
-                if(b>='A'&&b<='Z') b=(char)(b-'A'+'a');
-                if(a!=b) { match=0; break; }
-            }
-            if(match) {
-                const char *v=colon+1;
-                uint64_t x=0; int digits=0;
-                while(v<p && (*v==' '||*v=='\\t')) v++;
-                while(v<p && *v>='0'&&*v<='9') {
-                    uint32_t d=(uint32_t)(*v-'0');
-                    if(x>(UINT64_MAX-d)/10u) return -1;
-                    x=x*10u+d; digits=1; v++;
-                }
-                if(digits) { *value=x; return 0; }
-            }
-        }
-        while(*p=='\\r'||*p=='\\n') p++;
-    }
-    return -1;
-}
 
 static int header_content_range_total(const char *headers,uint64_t *total)
 {
