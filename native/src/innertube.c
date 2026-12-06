@@ -389,7 +389,7 @@ static void copy_text_field(const char *obj, const char *obj_end,
     const char *text_value;
 
     if (!out || cap == 0) return;
-    out[0] = '\\0';
+    out[0] = '\0';
     value = find_member(obj, obj_end, key);
     if (!value || value >= obj_end || *value != '{') return;
     field_end = match_object(value, obj_end);
@@ -414,7 +414,7 @@ static void copy_text_field(const char *obj, const char *obj_end,
     }
 
     /* Keep metadata single-line, matching the title display policy. */
-    for (size_t i = 0; out[i] != '\\0'; ++i) {
+    for (size_t i = 0; out[i] != '\0'; ++i) {
         unsigned char c = (unsigned char)out[i];
         if (c < 0x20 || c == 0x7f) out[i] = ' ';
     }
@@ -442,7 +442,7 @@ static int parse_renderer(const char *obj, const char *obj_end,
 
     copy_title(find_member(obj, obj_end, "title"), obj_end, v);
     copy_text_field(obj, obj_end, "shortBylineText", v->channel, sizeof(v->channel));
-    if (v->channel[0] == '\\0')
+    if (v->channel[0] == '\0')
         copy_text_field(obj, obj_end, "longBylineText", v->channel, sizeof(v->channel));
     copy_text_field(obj, obj_end, "viewCountText", v->view_count, sizeof(v->view_count));
     copy_text_field(obj, obj_end, "publishedTimeText", v->published_time, sizeof(v->published_time));
