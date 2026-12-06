@@ -27,7 +27,7 @@ int main(void)
     assert(strcmp(result.items[0].channel, "Example Channel") == 0);
     assert(strcmp(result.items[0].view_count, "1.2M views") == 0);
     assert(strcmp(result.items[0].published_time, "2 days ago") == 0);
-    assert(strcmp(result.items[0].duration, "12:34") == 0);
+    assert(strcmp(result.items[0].duration, "12:34") == 0);\n    assert(strcmp(result.items[0].thumbnail_url, "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg") == 0);
 
     assert(strcmp(result.items[1].video_id, "zyxwvutsrqp") == 0);
     assert(result.items[1].channel[0] == '\0');
