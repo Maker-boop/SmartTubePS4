@@ -41,6 +41,13 @@ typedef struct {
 } innertube_video_t;
 
 typedef struct {
+    char url[INNERTUBE_STREAM_URL_CAP];
+    char mime_type[INNERTUBE_STREAM_MIME_CAP];
+    uint32_t height;
+    uint32_t bitrate;
+} innertube_stream_t;
+
+typedef struct {
     innertube_video_t items[INNERTUBE_MAX_VIDEOS];
     int32_t count;     /* entries stored in items[] */
     int32_t found;     /* renderers seen, may exceed count if truncated */
