@@ -207,7 +207,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          STAGE="$HOME/wisp-build/build/app/stage"
+          source "$HOME/wisp/scripts/env.sh"
+          STAGE="$WB/build/app/stage"
           BUNDLE="$GITHUB_WORKSPACE/wpe-runtime-export"
           test -s "$STAGE/eboot.bin"
           test -s "$STAGE/wisp-web.bin"
