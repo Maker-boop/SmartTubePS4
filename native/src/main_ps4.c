@@ -456,7 +456,7 @@ static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
             if(cut>0) n=cut;
         }
         memcpy(chunk,p,(size_t)n);
-        chunk[n]='\\0';
+        chunk[n]='\0';
         text_clipped(fb,x,y+line*24,chunk,scale,color,clip_right);
         p+=n;
         while(*p==' ') ++p;
@@ -667,19 +667,32 @@ int main(int argc,char **argv) {
         OrbisPadData d;
         uint32_t buttons=0, pressed, nav_pressed;
         memset(&d,0,sizeof(d));
-        if(g_pad_handle>=0 && scePadReadState(g_pad_handle,&d)==0 && d.connected) {
-            buttons=d.buttons;
-            /* Left-stick navigation uses a conservative dead zone. */
-            if(d.leftStick.x<64) buttons|=ORBIS_PAD_BUTTON_LEFT;
-            if(d.leftStick.x>192) buttons|=ORBIS_PAD_BUTTON_RIGHT;
-            if(d.leftStick.y<64) buttons|=ORBIS_PAD_BUTTON_UP;
-            if(d.leftStick.y>192) buttons|=ORBIS_PAD_BUTTON_DOWN;
-        } else if(g_pad_handle>=0) {
-            if(g_browser_handoff_pending) g_browser_waiting_for_pad=1;
-            (void)scePadClose(g_pad_handle);
-            g_pad_handle=-1;
+        if(g_native_player.visible) {
+            /* The diagnostic view owns a fresh controller poll every frame.
+               Re-open immediately after a dropped handle so Back never strands
+               the user on the player screen waiting for the grid's slow retry. */
+            if(g_pad_handle<0) init_controller();
+            if(g_pad_handle>=0 && scePadReadState(g_pad_handle,&d)==0 && d.connected) {
+                buttons=d.buttons;
+            } else {
+                if(g_pad_handle>=0) { (void)scePadClose(g_pad_handle); g_pad_handle=-1; }
+                prev=0;
+            }
+        } else {
+            if(g_pad_handle>=0 && scePadReadState(g_pad_handle,&d)==0 && d.connected) {
+                buttons=d.buttons;
+                /* Left-stick navigation uses a conservative dead zone. */
+                if(d.leftStick.x<64) buttons|=ORBIS_PAD_BUTTON_LEFT;
+                if(d.leftStick.x>192) buttons|=ORBIS_PAD_BUTTON_RIGHT;
+                if(d.leftStick.y<64) buttons|=ORBIS_PAD_BUTTON_UP;
+                if(d.leftStick.y>192) buttons|=ORBIS_PAD_BUTTON_DOWN;
+            } else if(g_pad_handle>=0) {
+                if(g_browser_handoff_pending) g_browser_waiting_for_pad=1;
+                (void)scePadClose(g_pad_handle);
+                g_pad_handle=-1;
+            }
         }
-        if(g_pad_handle<0 && (++retry_pad%60)==0) {
+        if(!g_native_player.visible && g_pad_handle<0 && (++retry_pad%60)==0) {
             init_controller();
             if(g_pad_handle>=0 && g_browser_handoff_pending &&
                g_browser_waiting_for_pad) {
