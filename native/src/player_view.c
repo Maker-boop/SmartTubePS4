@@ -111,6 +111,28 @@ done:
     return size;
 }
 
+/* Called by AvPlayer's controller/event thread. Never block, allocate,
+   print, or dereference event_data here: its payload ABI is event-specific.
+   Publish each event into a fixed-size ring for the main-thread HUD. */
+static void avplayer_event_callback(void *object,int32_t event_id,
+                                    int32_t source_id,void *event_data) {
+    player_view_t *v=(player_view_t *)object;
+    uint32_t sequence;
+    player_event_record_t *record;
+    if(!v) return;
+    sequence=__atomic_add_fetch(&v->event_log_sequence,1u,__ATOMIC_RELAXED);
+    record=&v->event_log[(sequence-1u)%PLAYER_EVENT_LOG_CAPACITY];
+    __atomic_store_n(&record->event_id,event_id,__ATOMIC_RELAXED);
+    __atomic_store_n(&record->source_id,source_id,__ATOMIC_RELAXED);
+    __atomic_store_n(&record->payload_address,(uintptr_t)event_data,__ATOMIC_RELAXED);
+    __atomic_store_n(&record->sequence,sequence,__ATOMIC_RELEASE);
+    __atomic_store_n(&v->last_event_id,event_id,__ATOMIC_RELAXED);
+    __atomic_store_n(&v->last_event_source_id,source_id,__ATOMIC_RELAXED);
+    __atomic_store_n(&v->last_event_payload_address,(uintptr_t)event_data,__ATOMIC_RELAXED);
+    __atomic_add_fetch(&v->event_count,1u,__ATOMIC_RELAXED);
+    if(event_id==0x02) __atomic_add_fetch(&v->ready_event_count,1u,__ATOMIC_RELEASE);
+}
+
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
@@ -168,6 +190,10 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         data.file_replacement.read_offset=avplayer_read_offset_file;
         data.file_replacement.size=avplayer_size_file;
     }
+    data.event_replacement.object=v;
+    data.event_replacement.callback=avplayer_event_callback;
+    /* Debug level 3 is the All level in both ABI reference definitions. */
+    data.debug_level=3;
     data.num_output_video_framebuffers=3;
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
@@ -187,23 +213,47 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         return rc;
     }
     v->source_added=1;
-    v->start_called=1;
-    rc=start_fn(v->handle);
-    v->start_error=rc;
-    if(rc<0) {
-        v->last_error=rc;
-        snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
-        return rc;
+    v->start_fn=start_fn;
+    /* AddSource queues source discovery on AvPlayer's controller thread.
+       Wait up to 3 seconds for STATE_READY (0x02) before Start. If firmware
+       never emits READY, leave the handle and event log intact so Triangle
+       can retry after a late event rather than issuing a premature Start. */
+    for(v->ready_wait_ms=0;v->ready_wait_ms<3000u;v->ready_wait_ms+=10u) {
+        if(__atomic_load_n(&v->ready_event_count,__ATOMIC_ACQUIRE)>0u) break;
+        sceKernelUsleep(10000);
     }
-    v->active=1; snprintf(v->status,sizeof(v->status),"SOURCE STARTED - OUTPUT NOT WIRED"); return 0;
+    if(__atomic_load_n(&v->ready_event_count,__ATOMIC_ACQUIRE)==0u) {
+        v->ready_wait_timed_out=1;
+        snprintf(v->status,sizeof(v->status),"READY EVENT TIMEOUT - START SKIPPED");
+        return -2;
+    }
+    return player_view_start_if_ready(v);
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
 int player_view_start(player_view_t *v,const char *url) {
     return player_view_start_internal(v,url,1);
 }
-int player_view_start_direct(player_view_t *v,const char *path) {
-    return player_view_start_internal(v,path,0);
+int player_view_start_if_ready(player_view_t *v) {
+    int32_t rc;
+    if(!v || !v->handle || !v->source_added || !v->start_fn) return -1;
+    if(__atomic_load_n(&v->ready_event_count,__ATOMIC_ACQUIRE)==0u) {
+        v->ready_wait_timed_out=1;
+        snprintf(v->status,sizeof(v->status),"WAITING FOR READY EVENT (0x02)");
+        return -2;
+    }
+    v->ready_wait_timed_out=0;
+    v->start_called=1;
+    rc=v->start_fn(v->handle);
+    v->start_error=rc;
+    if(rc<0) {
+        v->last_error=rc;
+        snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (READY SEEN)",rc);
+        return rc;
+    }
+    v->active=1;
+    snprintf(v->status,sizeof(v->status),"READY RECEIVED - SOURCE STARTED");
+    return 0;
 }
 void player_view_poll_probe(player_view_t *v) {
     if(!v || !v->active || !v->handle) return;
