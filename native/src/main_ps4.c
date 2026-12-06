@@ -430,6 +430,7 @@ static void text_clipped(uint32_t *fb,int x,int y,const char *s,int scale,
         }
     }
 }
+static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color);
 static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,int clip_right) {
     const char *parts[3];
     uint32_t color=rgb(150,150,150);
@@ -516,7 +517,12 @@ static void draw_nav_icon(uint32_t *fb,int x,int y,int index,uint32_t color) {
         case 6: fill(fb,x+2,y+2,20,20,color); fill(fb,x+6,y+6,12,2,rgb(211,47,47)); fill(fb,x+6,y+11,12,2,rgb(211,47,47)); break;
         case 7: draw_circle(fb,x+12,y+11,9,color); fill(fb,x+10,y+2,4,18,rgb(211,47,47)); break;
         case 8: draw_circle(fb,x+6,y+8,4,color); draw_circle(fb,x+18,y+8,4,color); fill(fb,x+2,y+15,20,5,color); break;
-        default: fill(fb,x+2,y+3,20,17,color); fill(fb,x+5,y+7,14,2,rgb(211,47,47)); fill(fb,x+5,y+12,14,2,rgb(211,47,47)); break;
+        case 9: fill(fb,x+2,y+3,20,17,color); fill(fb,x+5,y+7,14,2,rgb(38,38,38)); fill(fb,x+5,y+12,14,2,rgb(38,38,38)); break;
+        case 10: draw_circle(fb,x+12,y+11,10,color); fill(fb,x+11,y+4,2,8,rgb(38,38,38)); fill(fb,x+12,y+11,7,2,rgb(38,38,38)); break;
+        case 11: fill(fb,x+2,y+3,20,3,color); fill(fb,x+2,y+10,20,3,color); fill(fb,x+2,y+17,20,3,color); break;
+        case 12: fill(fb,x+1,y+5,22,14,color); draw_circle(fb,x+12,y+12,4,rgb(38,38,38)); break;
+        case 13: draw_circle(fb,x+12,y+11,10,color); draw_circle(fb,x+12,y+11,4,rgb(38,38,38)); break;
+        default: fill(fb,x+2,y+3,20,17,color); break;
     }
 }
 static void draw_round_rect(uint32_t *fb,int x,int y,int w,int h,int r,uint32_t c) {
@@ -567,7 +573,7 @@ static void render(void) {
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(190,190,190);
         if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected)
             draw_round_rect(fb,TV_SAFE_HORIZONTAL,y,TV_SIDEBAR_WIDTH-2*TV_SAFE_HORIZONTAL,TV_SIDEBAR_ROW_HEIGHT,12,rgb(76,76,76));
-        draw_nav_icon(fb,68,y+13,col%10,fg);
+        draw_nav_icon(fb,68,y+13,col,fg);
         text(fb,112,y+18,g_nav_labels[col],2,fg);
     }
     {
