@@ -43,7 +43,7 @@ Do not silently advance any pin. A pin change requires a reviewed update and cle
 
 Use a dedicated Linux x86_64 Ubuntu 22.04/24.04 or WSL2 Ubuntu runner. A stock GitHub-hosted runner is not the target: the build needs persistent multi-stage source/build caches and the custom OpenOrbis PS4 toolchain.
 
-Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores. The preflight hard minimum is 24 GiB RAM and 160 GiB free. Start with WISP_JOBS=4 on a 32 GiB host. Upstream reports WebCore compile processes can use 1-3 GiB each. Keep build trees on the Linux filesystem, not a mounted Windows drive.
+Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores. The preflight hard minimum is 24 GiB RAM and 160 GiB free. Start with WISP_JOBS=1 and WISP_MEDIA_JOBS=1; increase only after measuring peak memory on the actual host. The upstream scripts note that individual WebCore compile processes can use 1-3 GiB, and its media build has a separate concurrency setting that defaults to six—both settings must be controlled to make a low-memory build genuinely serial. Keep build trees on the Linux filesystem, not a mounted Windows drive.
 
 ## Required runner layout
 
