@@ -12,6 +12,7 @@
 #include "innertube.h"
 
 #include <string.h>
+#include <stdio.h>
 
 static const char k_renderer_key[] = "compactVideoRenderer";
 
@@ -582,6 +583,7 @@ int32_t innertube_parse_search(const char *json, size_t len,
 }
 
 
+
 /* ------------------------------------------------------------------ */
 /* Player response: accept only directly-addressable muxed H.264/AAC. */
 /* ------------------------------------------------------------------ */
@@ -591,7 +593,7 @@ static int parse_u32_value(const char *p,const char *end,uint32_t *out)
     uint32_t value=0;
     int digits=0;
     if(!p || !out || p>=end) return 0;
-    while(p<end && (*p==' ' || *p=='\\t' || *p=='\\r' || *p=='\\n')) p++;
+    while(p<end && (*p==' ' || *p=='\t' || *p=='\r' || *p=='\n')) p++;
     while(p<end && *p>='0' && *p<='9') {
         uint32_t digit=(uint32_t)(*p-'0');
         if(value>(UINT32_MAX-digit)/10u) return 0;
@@ -607,15 +609,14 @@ static int parse_u32_value(const char *p,const char *end,uint32_t *out)
 int innertube_video_url_is_allowed(const char *url)
 {
     const char *authority,*path,*suffix;
-    size_t host_len,url_len,suffix_len;
-    size_t i;
+    size_t host_len,url_len,suffix_len,i;
     static const char host_suffix[]=".googlevideo.com";
     if(!url || strncmp(url,"https://",8)!=0) return 0;
     url_len=strlen(url);
     if(url_len<32 || url_len>=INNERTUBE_STREAM_URL_CAP) return 0;
     authority=url+8;
     path=strchr(authority,'/');
-    if(!path || path==authority || path[1]=='\\0') return 0;
+    if(!path || path==authority || path[1]=='\0') return 0;
     host_len=(size_t)(path-authority);
     if(memchr(authority,'@',host_len) || memchr(authority,':',host_len)) return 0;
     suffix_len=sizeof(host_suffix)-1;
@@ -624,7 +625,7 @@ int innertube_video_url_is_allowed(const char *url)
     if(memcmp(suffix,host_suffix,suffix_len)!=0) return 0;
     for(i=0;i<url_len;i++) {
         unsigned char ch=(unsigned char)url[i];
-        if(ch<=0x20 || ch>=0x7f || ch=='\\\\' || ch=='#') return 0;
+        if(ch<=0x20 || ch>=0x7f || ch=='\\' || ch=='#') return 0;
     }
     return 1;
 }
@@ -632,10 +633,10 @@ int innertube_video_url_is_allowed(const char *url)
 int32_t innertube_build_player_body(const char *video_id,char *out,size_t out_cap)
 {
     static const char prefix[]=
-        "{\\"context\\":{\\"client\\":{\\"clientName\\":\\"ANDROID_VR\\","
-        "\\"clientVersion\\":\\"1.60.19\\",\\"hl\\":\\"en\\",\\"gl\\":\\"US\\"}},"
-        "\\"videoId\\":\\"";
-    static const char suffix[]="\\",\\"contentCheckOk\\":true,\\"racyCheckOk\\":true}";
+        "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
+        "\"clientVersion\":\"1.60.19\",\"hl\":\"en\",\"gl\":\"US\"}},"
+        "\"videoId\":\"";
+    static const char suffix[]="\",\"contentCheckOk\":true,\"racyCheckOk\":true}";
     size_t id_len,o=0,i;
     if(!video_id || !out) return -1;
     id_len=strlen(video_id);
@@ -648,7 +649,7 @@ int32_t innertube_build_player_body(const char *video_id,char *out,size_t out_ca
     memcpy(out+o,prefix,sizeof(prefix)-1); o+=sizeof(prefix)-1;
     memcpy(out+o,video_id,id_len); o+=id_len;
     memcpy(out+o,suffix,sizeof(suffix)-1); o+=sizeof(suffix)-1;
-    out[o]='\\0';
+    out[o]='\0';
     return (int32_t)o;
 }
 
@@ -657,17 +658,18 @@ static int parse_format_object(const char *obj,const char *obj_end,
 {
     const char *mime_value,*url_value,*height_value,*bitrate_value;
     char mime[INNERTUBE_STREAM_MIME_CAP];
+    size_t mime_len;
     if(!obj || !obj_end || !candidate) return 0;
     mime_value=find_member(obj,obj_end,"mimeType");
     url_value=find_member(obj,obj_end,"url");
     if(!mime_value || !url_value || *mime_value!='"' || *url_value!='"') return 0;
     if(!decode_string(mime_value,obj_end,mime,sizeof(mime))) return 0;
-    /* Only muxed MP4. Separate video/audio adaptive tracks are not enough for
-       the current AvPlayer single-source path. Never decode signatureCipher. */
     if(!strstr(mime,"video/mp4") || !strstr(mime,"avc1") || !strstr(mime,"mp4a")) return 0;
     if(!decode_string(url_value,obj_end,candidate->url,sizeof(candidate->url)) ||
        !innertube_video_url_is_allowed(candidate->url)) return 0;
-    snprintf(candidate->mime_type,sizeof(candidate->mime_type),"%s",mime);
+    mime_len=strlen(mime);
+    if(mime_len>=sizeof(candidate->mime_type)) return 0;
+    memcpy(candidate->mime_type,mime,mime_len+1);
     candidate->height=0;
     candidate->bitrate=0;
     height_value=find_member(obj,obj_end,"height");
@@ -681,7 +683,7 @@ static int parse_format_object(const char *obj,const char *obj_end,
 int32_t innertube_parse_player_response(const char *json,size_t len,
                                         innertube_stream_t *out)
 {
-    const char *end,*root_end,*playability,*playability_end,*status_value;
+    const char *end,*root,*root_end,*playability,*playability_end,*status_value;
     const char *streaming,*streaming_end,*formats,*p;
     innertube_stream_t best;
     int found=0;
@@ -689,11 +691,11 @@ int32_t innertube_parse_player_response(const char *json,size_t len,
     memset(out,0,sizeof(*out));
     memset(&best,0,sizeof(best));
     end=json+len;
-    p=skip_ws(json,end);
-    if(p>=end || *p!='{') return -1;
-    root_end=match_object(p,end);
+    root=skip_ws(json,end);
+    if(root>=end || *root!='{') return -1;
+    root_end=match_object(root,end);
     if(!root_end) return -1;
-    playability=find_member(p,root_end,"playabilityStatus");
+    playability=find_member(root,root_end,"playabilityStatus");
     if(!playability || *playability!='{') return -2;
     playability_end=match_object(playability,root_end);
     if(!playability_end) return -1;
@@ -704,9 +706,8 @@ int32_t innertube_parse_player_response(const char *json,size_t len,
         if(!decode_string(status_value,playability_end,status,sizeof(status)) ||
            strcmp(status,"OK")!=0) return -2;
     }
-    /* A DRM response is not a supported source for this native pipeline. */
-    if(find_member(p,root_end,"drmFamilies")) return -3;
-    streaming=find_member(p,root_end,"streamingData");
+    if(find_member(root,root_end,"drmFamilies")) return -3;
+    streaming=find_member(root,root_end,"streamingData");
     if(!streaming || *streaming!='{') return -3;
     streaming_end=match_object(streaming,root_end);
     if(!streaming_end) return -1;
