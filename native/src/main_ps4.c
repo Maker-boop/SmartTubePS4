@@ -218,20 +218,6 @@ static void thumbnail_worker_stop(void) {
         g_thumb_mutex_ready=0;
     }
 }
-static int append_utf8(char *out,size_t cap,size_t *used,uint32_t cp) {
-    uint8_t b[4]; size_t n=0,i;
-    if(cp<=0x7f) { b[0]=(uint8_t)cp; n=1; }
-    else if(cp<=0x7ff) { b[0]=(uint8_t)(0xc0|(cp>>6)); b[1]=(uint8_t)(0x80|(cp&0x3f)); n=2; }
-    else if(cp<=0xffff && !(cp>=0xd800 && cp<=0xdfff)) {
-        b[0]=(uint8_t)(0xe0|(cp>>12)); b[1]=(uint8_t)(0x80|((cp>>6)&0x3f)); b[2]=(uint8_t)(0x80|(cp&0x3f)); n=3;
-    } else if(cp<=0x10ffff) {
-        b[0]=(uint8_t)(0xf0|(cp>>18)); b[1]=(uint8_t)(0x80|((cp>>12)&0x3f)); b[2]=(uint8_t)(0x80|((cp>>6)&0x3f)); b[3]=(uint8_t)(0x80|(cp&0x3f)); n=4;
-    } else return 0;
-    if(*used+n>=cap) return 0;
-    for(i=0;i<n;i++) out[(*used)++]=(char)b[i];
-    out[*used]='\0';
-    return 1;
-}
 static const char *g_keyboard_rows[]={"1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM<"};
 static const int g_keyboard_row_lengths[]={10,10,9,8,3};
 static void open_search_dialog(void) {
