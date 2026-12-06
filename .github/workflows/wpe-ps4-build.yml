@@ -89,7 +89,8 @@ jobs:
           "$WB/host/bin/ps4-pkg-config" --cflags-only-I libsoup-3.0
           nm_tool="llvm-nm-$CLANG_VER"
           command -v "$nm_tool"
-          "$nm_tool" --defined-only "$WISP_SYSROOT/lib/libgioopenssl.a" | grep -Eq '[[:space:]]g_io_openssl_load
+          "$nm_tool" --defined-only "$WISP_SYSROOT/lib/libgioopenssl.a" | grep -Eq '[[:space:]]g_io_openssl_load$'
+          echo "PS4 libsoup 3 and the expected static OpenSSL GIO load symbol are present"
 
       - name: Build Mesa EGL GLES and Zink
         shell: bash
