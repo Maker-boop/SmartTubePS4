@@ -237,6 +237,8 @@ int player_view_start(player_view_t *v,const char *url) {
 int player_view_start_if_ready(player_view_t *v) {
     int32_t rc;
     if(!v || !v->handle || !v->source_added || !v->start_fn) return -1;
+    /* Triangle is also polled after successful startup; never call Start twice. */
+    if(v->active) return 0;
     if(__atomic_load_n(&v->ready_event_count,__ATOMIC_ACQUIRE)==0u) {
         v->ready_wait_timed_out=1;
         snprintf(v->status,sizeof(v->status),"WAITING FOR READY EVENT (0x02)");
