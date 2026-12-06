@@ -94,3 +94,15 @@ assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
 assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 print("Premium 1080p UI redesign checks passed.")
+
+# Cinema UI polish regressions
+main_source = source
+assert "int sy=hero?(row==0?420:850):shelf_y[row];" in main_source or "int sy=hero?(row==0?420:850):shelf_y[row];" in main_source
+assert "clean_video_text(v->title" in main_source and "clean_video_text(v->channel" in main_source
+assert "thumb_texture" in main_source and "draw_card_texture" in main_source
+assert "rgb(15,17,21)" in main_source and "rgb(26,29,36)" in main_source
+assert "kw=88,gap=9" in main_source
+assert "selected?rgb(245,248,255)" in main_source
+font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
+print("Cinema UI spacing, ASCII-safe text, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
