@@ -79,7 +79,7 @@ assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
 assert "font_renderer_measure(chunk,px)>available" in source
-assert "rgb(9,11,16)" in source and "rgb(17,21,30)" in source
+assert "rgb(15,17,21)" in source and "rgb(26,29,36)" in source
 assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "#define STB_TRUETYPE_IMPLEMENTATION" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
