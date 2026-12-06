@@ -452,11 +452,11 @@ static int draw_ellipsis(uint32_t *fb,int x,int y,const char *value,int scale,ui
     text_clipped(fb,x,y,out,scale,color,right);return (int)(keep+3)*6*scale;
 }
 static void compact_stats(const char *src,char *out,size_t cap,int published) {
-    char num[32];size_t n=0;const char *p=src;char *end;double v;
+    char num[32];size_t n=0;const char *p=src;double v;
     while(*p&&n+1<sizeof(num)&&((*p>='0'&&*p<='9')||*p=='.'||(!published&&*p==','))){if(*p!=',')num[n++]=*p;p++;}
     num[n]='\0';
     if(!n){snprintf(out,cap,"%s",src);return;}
-    v=strtod(num,&end);
+    v=strtod(num,NULL);
     if(published) {
         if(strstr(p,"year"))snprintf(out,cap,"%.0f yr ago",v);
         else if(strstr(p,"month"))snprintf(out,cap,"%.0f mo ago",v);
@@ -838,7 +838,7 @@ int main(int argc,char **argv) {
                     g_search_index=g_sidebar_selected;
                     g_custom_search[0]='\0';
                     g_focus_sidebar=0;
-                    if(g_search_index==13){g_video_count=0;g_selected=g_scroll=0;}
+                    if(g_search_index==13){g_selected=g_scroll=0;}
                     else fetch_feed();
                 }
             }
