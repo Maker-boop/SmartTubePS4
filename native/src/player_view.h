@@ -12,6 +12,7 @@ typedef struct player_view {
     void *local_file;
     uint32_t file_open_calls;
     uint32_t file_open_successes;
+    int32_t file_open_error;
     int active, visible, paused, last_error;
     char status[128];
     int32_t (*pause_fn)(SceAvPlayerHandle);
