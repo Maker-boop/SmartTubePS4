@@ -53,12 +53,12 @@ assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay
 assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
-# Long titles must wrap within a 430px card at the 3x font scale.
+# Long titles must wrap within a 430px card at the 21px Roboto size.
 assert "g_videos[idx].title,36,2,2" in source
-assert "g_search_index>=8 && g_search_index<=12" in source
+assert "g_search_index>=8&&g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
-assert "draw_nav_icon(fb,68,y+13,col,fg)" in source
+assert "draw_nav_icon(fb,68,yy+13,col,fg)" in source
 print("PS4 1080p safe-area, three-column geometry, metadata, empty state, navigation, and player-hook checks passed.")
 
 # UI polish regressions
