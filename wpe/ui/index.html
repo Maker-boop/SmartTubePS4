@@ -159,6 +159,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       thumb.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.id) + '/hqdefault.jpg';
       thumb.onerror = () => { thumb.onerror = null; thumb.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(item.id) + '/mqdefault.jpg'; };
       wrap.appendChild(thumb);
+      if (item.duration) {
+        const duration = document.createElement('span');
+        duration.className = 'duration';
+        duration.textContent = item.duration;
+        wrap.appendChild(duration);
+      }
       card.appendChild(wrap);
       const info = document.createElement('span');
       info.className = 'video-info';
@@ -167,7 +173,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       title.textContent = item.title || 'Untitled video';
       const meta = document.createElement('span');
       meta.className = 'video-meta';
-      meta.textContent = 'YouTube · Select to play';
+      const details = [item.channel, item.views, item.published].filter(value => typeof value === 'string' && value.trim());
+      meta.textContent = details.length ? details.join(' · ') : 'YouTube · Select to play';
       info.append(title, meta);
       card.appendChild(info);
       card.addEventListener('click', () => openVideo(item.id, item.title));

@@ -82,6 +82,14 @@ void complete_pending(PendingSearch *pending)
         append_json_string(json, parsed.items[i].video_id);
         json += ",\"title\":";
         append_json_string(json, parsed.items[i].title);
+        json += ",\"channel\":";
+        append_json_string(json, parsed.items[i].channel);
+        json += ",\"views\":";
+        append_json_string(json, parsed.items[i].view_count);
+        json += ",\"published\":";
+        append_json_string(json, parsed.items[i].published_time);
+        json += ",\"duration\":";
+        append_json_string(json, parsed.items[i].duration);
         json.push_back('}');
     }
     json += "]}";
