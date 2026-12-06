@@ -12,7 +12,7 @@
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
-#include <orbis/ImeDialog.h>
+#include "ps4_ime_dialog.h"
 
 #include "feed.h"
 #include "ps4_http_transport.h"
@@ -193,18 +193,18 @@ static int append_utf8(char *out,size_t cap,size_t *used,uint32_t cp) {
     return 1;
 }
 static void open_search_dialog(void) {
-    wchar_t input[128]; OrbisImeDialogSetting setting; OrbisDialogResult result;
-    OrbisDialogStatus status; char query[128]; size_t used=0; int i;
+    wchar_t input[128]; SmartTubeImeDialogSetting setting; SmartTubeImeDialogResult result;
+    SmartTubeImeDialogStatus status; char query[128]; size_t used=0; int i;
     memset(input,0,sizeof(input)); memset(&setting,0,sizeof(setting)); memset(&result,0,sizeof(result));
-    setting.userId=(uint32_t)g_user_id; setting.type=ORBIS_TYPE_DEFAULT;
-    setting.enterLabel=ORBIS_BUTTON_LABEL_SEARCH; setting.inputMethod=ORBIS__DEFAULT;
+    setting.userId=(uint32_t)g_user_id; setting.type=SMARTTUBE_IME_TYPE_DEFAULT;
+    setting.enterLabel=SMARTTUBE_IME_BUTTON_SEARCH; setting.inputMethod=SMARTTUBE_IME_INPUT_DEFAULT;
     setting.maxTextLength=127; setting.inputTextBuffer=input;
-    setting.horizontalAlignment=ORBIS_H_CENTER; setting.verticalAlignment=ORBIS_V_CENTER;
+    setting.horizontalAlignment=SMARTTUBE_IME_ALIGN_HCENTER; setting.verticalAlignment=SMARTTUBE_IME_ALIGN_CENTER;
     setting.placeholder=L"Search YouTube"; setting.title=L"Search YouTube";
     if(sceImeDialogInit(&setting,NULL)<0) { snprintf(g_status,sizeof(g_status),"SEARCH KEYBOARD FAILED TO OPEN"); return; }
-    do { status=sceImeDialogGetStatus(); if(status==ORBIS_DIALOG_STATUS_RUNNING) (void)sceKernelUsleep(16000); }
-    while(status==ORBIS_DIALOG_STATUS_RUNNING);
-    if(sceImeDialogGetResult(&result)==0 && result.endstatus==ORBIS_DIALOG_OK) {
+    do { status=sceImeDialogGetStatus(); if(status==SMARTTUBE_IME_STATUS_RUNNING) (void)sceKernelUsleep(16000); }
+    while(status==SMARTTUBE_IME_STATUS_RUNNING);
+    if(sceImeDialogGetResult(&result)==0 && result.endstatus==SMARTTUBE_DIALOG_OK) {
         for(i=0;input[i] && i<127;i++) {
             uint32_t cp=(uint32_t)input[i];
             if(cp<0x20) continue;
