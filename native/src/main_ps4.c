@@ -227,9 +227,16 @@ static void render(void) {
         int selected=(idx==g_selected && !g_focus_sidebar);
         char ordinal[8];
         if(idx>=g_video_count) continue;
-        fill(fb,x,y,496,340,rgb(25,28,36));
-        fill(fb,x,y,496,4,selected?rgb(231,67,82):rgb(53,58,69));
-        fill(fb,x,y,5,340,selected?rgb(231,67,82):rgb(53,58,69));
+        fill(fb,x,y,496,340,selected?rgb(31,32,42):rgb(25,28,36));
+        /* A complete outline makes focus readable from couch distance. */
+        {
+            uint32_t edge=selected?rgb(231,67,82):rgb(48,53,64);
+            int thickness=selected?4:2;
+            fill(fb,x,y,496,thickness,edge);
+            fill(fb,x,y+340-thickness,496,thickness,edge);
+            fill(fb,x,y,thickness,340,edge);
+            fill(fb,x+496-thickness,y,thickness,340,edge);
+        }
 
         /* 16:9 preview frame. This remains an honest placeholder until the
            native thumbnail download/texture path is implemented. */
@@ -239,8 +246,8 @@ static void render(void) {
         fill(fb,x+28,y+18,3,248,rgb(95,49,59));
         fill(fb,x+465,y+18,3,248,rgb(95,49,59));
         snprintf(ordinal,sizeof(ordinal),"%02d",idx+1);
-        fill(fb,x+40,y+30,46,30,rgb(18,21,28));
-        text(fb,x+48,y+37,ordinal,1,rgb(174,182,195));
+        fill(fb,x+40,y+30,46,30,selected?rgb(196,43,58):rgb(18,21,28));
+        text(fb,x+48,y+37,ordinal,1,selected?rgb(255,255,255):rgb(174,182,195));
         draw_play_mark(fb,x+248,y+142,rgb(218,78,88));
         if(g_videos[idx].duration[0]) {
             int duration_len=(int)strlen(g_videos[idx].duration);
@@ -252,10 +259,7 @@ static void render(void) {
         draw_wrapped(fb,x+28,y+276,g_videos[idx].title,32,2,2,selected?rgb(250,250,252):rgb(222,225,231));
         if(g_videos[idx].channel[0])
             draw_wrapped(fb,x+28,y+326,g_videos[idx].channel,48,1,1,rgb(137,146,160));
-        if(selected) {
-            fill(fb,x,y+335,496,5,rgb(231,67,82));
-            fill(fb,x+462,y+18,34,4,rgb(231,67,82));
-        }
+
     }
     if(g_video_count==0) {
         text(fb,306,260,"NO VIDEOS FOUND",3,rgb(237,239,243));
