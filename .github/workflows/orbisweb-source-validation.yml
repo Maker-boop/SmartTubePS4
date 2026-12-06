@@ -93,6 +93,15 @@ jobs:
           grep -q 'soup_message_headers_replace(headers, "Referer", "https://stbp00001/"' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'false && ext::adblock()' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'youtube.com/embed/' wpe/ui/index.html
+          grep -q 'https://www.youtube.com/iframe_api' wpe/ui/index.html
+          grep -q 'new window.YT.Player' wpe/ui/index.html
+          grep -q 'autoplay:1, controls:1, fs:1, rel:0' wpe/ui/index.html
+          grep -q 'smarttube://home?video=VIDEO_ID' wpe/ui/index.html
+          grep -q 'navigator.getGamepads' wpe/ui/index.html
+          grep -q 'seekBy(-10)' wpe/ui/index.html
+          grep -q 'seekBy(10)' wpe/ui/index.html
+          grep -q 'togglePlayback()' wpe/ui/index.html
+          grep -q 'player-progress-fill' wpe/ui/index.html
           grep -q 'role="dialog" aria-modal="true" aria-labelledby="now-playing"' wpe/ui/index.html
           grep -q 'closePlayerButton.focus()' wpe/ui/index.html
           grep -q 'if (lastCard && lastCard.isConnected) lastCard.focus()' wpe/ui/index.html
