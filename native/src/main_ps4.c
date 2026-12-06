@@ -268,9 +268,13 @@ static void render(void) {
     text(fb,316,165,"PICK UP WHERE YOU LEFT OFF",1,rgb(150,150,150));
     first=(g_selected/8)*8;
     for(row=0;row<2;row++) {
+        if(row==1) {
+            text(fb,316,540,"RECENTLY UPLOADED",2,rgb(245,245,245));
+            text(fb,316,568,"MORE FROM THIS CATEGORY",1,rgb(150,150,150));
+        }
         for(col=0;col<4;col++) {
             int slot=row*4+col, idx=first+slot;
-            int x=316+col*390, y=(row==0)?202:592;
+            int x=316+col*390, y=(row==0)?202:610;
             int selected=(idx==g_selected && !g_focus_sidebar);
             uint32_t edge=selected?rgb(255,255,255):rgb(48,48,48);
             int t;
