@@ -34,8 +34,8 @@ It must also contain ICU data, fonts, fontconfig, CA certificates, WebKit resour
 | OrbisWeb | 5fd69213bb8f3a7174dc4cef7ed125ca0eff6de9 |
 | ps4-kit | a4f7bfb54a08f6a217cc7129800b60078052e3ad |
 | ps4-kit patch | vendor/orbisweb/patches/ps4-kit/ps4-kit-wisp.patch from pinned OrbisWeb |
-| WPE WebKit | WPE WebKit 2.54.2 plus every ordered patch in vendor/orbisweb/patches/webkit |
-| Mesa | ps4-kit source on ps4-kit branch; OrbisWeb worktree on wisp-egl with Zink commits and Mesa patch |
+| WPE WebKit | Exact reviewed commit SHA required as the `webkit_sha` workflow input; ordered local patches are separately hashed |
+| Mesa | Exact reviewed commit SHA required as the `mesa_sha` workflow input; Zink/local changes are separately hashed |
 
 Do not silently advance any pin. A pin change requires a reviewed update and clean build.
 
@@ -53,7 +53,7 @@ Recommended capacity: 32-64 GiB RAM, 200 GiB or more free SSD, and 8+ CPU cores.
 - ~/wisp-build — persistent WPE dependency, Mesa, WebKit, sysroot, logs, and package build tree
 - ~/pschrome-build/src/icu and ~/pschrome-build/build/icu-host — native ICU source and host tools expected by upstream dependency build
 
-The preflight enforces the WebKit wisp, Mesa wisp-egl, and kit Mesa ps4-kit branches. A Dawn checkout is not required for the first playback-focused workflow because it does not compile or link WebGPU. The workflow manifest records the exact commit SHA of each source tree it actually compiles so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
+The preflight enforces the WebKit wisp, Mesa wisp-egl, and kit Mesa ps4-kit branches. The manual WPE workflow also requires full 40-character WebKit and Mesa commit SHAs and refuses to build unless the persistent source worktrees match those exact values. Record the reviewed SHAs from the provisioned runner before starting a build; do not guess them. Local patches and untracked source files are independently captured in the source-file manifests. A Dawn checkout is not required for the first playback-focused workflow because it does not compile or link WebGPU. The workflow manifest records the exact commit SHA of each source tree it actually compiles so a build can be reproduced from the same inputs. The runner must have the host tools required by upstream (CMake, Ninja, Meson, Python 3, pkg-config, Git, Clang/LLVM 21, and documented dependencies). The kit toolchain bootstrap must be completed before workflow execution.
 
 tools/wpe-build-preflight.sh checks source pins, patch state, directories/tools, RAM, disk, cross-file, and overlay markers. It stops before multi-hour compilation if requirements are not met.
 
@@ -63,7 +63,7 @@ The manual workflow .github/workflows/wpe-ps4-build.yml is restricted to a self-
 
 1. Validate pinned source and provisioned ps4-kit.
 2. Run portable upstream setup-tree.sh.
-3. Build static dependency sysroot.
+3. Build static dependency sysroot and verify that the static OpenSSL GIO archive exports the exact `g_io_openssl_load` entry point used by the pinned OrbisWeb build.
 4. Build Mesa EGL/GLES/Zink.
 5. Build GStreamer/FFmpeg media stack.
 6. Build and pack standard WebKit with media support.
@@ -88,9 +88,17 @@ This removes the Dawn/Tint build stage and avoids compiling WebGPU implementatio
 
 ## Running it
 
-After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90. Keep the runner home and wisp-build between runs or builds restart from scratch.
+After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90, set jobs to 1 initially, and enter the reviewed 40-character WebKit and Mesa commit SHAs that match the runner's existing source worktrees. The workflow refuses missing or mismatched SHAs. Keep the runner home and wisp-build between runs or builds restart from scratch.
+
+Important: this workflow currently lives on the WPE integration branch, not the repository's default `main` branch. GitHub only exposes the manual `workflow_dispatch` action after that workflow file exists on the default branch. Therefore the Run workflow control is not available yet. Bringing the WPE workflow to `main` requires a separate reviewed PR and explicit approval; this repair PR does not merge or retarget the integration into `main`.
 
 This workflow is manual and self-hosted. It does not use GitHub's small hosted runners or install/patch a toolchain from an unverified source.
+
+## Feed bridge safety and TLS registration
+
+The feed bridge now reads the HTTPS response as 16 KiB asynchronous stream chunks into a pre-reserved 1 MiB buffer. It rejects a response before appending any chunk that would exceed the limit; it no longer calls the convenience API that buffers the entire response before checking its size.
+
+The TLS load call was audited against the pinned OrbisWeb dependency script. That script builds glib-networking 2.80.1's static OpenSSL backend and explicitly documents the application's `g_io_openssl_load(NULL)` registration call. Therefore the earlier suspicion that passing NULL was inherently invalid was not supported by the actual upstream build design. The WPE build now checks the resulting static archive for the expected symbol before linking the app. This is a symbol-presence check, not a substitute for a successful PS4 link and runtime TLS test.
 
 ## Acceptance and limits
 

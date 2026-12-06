@@ -13,6 +13,14 @@ on:
         required: true
         default: "1"
         type: string
+      webkit_sha:
+        description: "Reviewed 40-character commit SHA checked out in ~/wisp-build/src/WebKit"
+        required: true
+        type: string
+      mesa_sha:
+        description: "Reviewed 40-character commit SHA checked out in ~/wisp-build/src/mesa"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +39,8 @@ jobs:
       # build-media.sh otherwise defaults to six concurrent jobs, which defeats a low-memory setting.
       WISP_MEDIA_JOBS: ${{ inputs.jobs }}
       WISP_VERSION: ${{ inputs.version }}
+      WISP_WEBKIT_SHA: ${{ inputs.webkit_sha }}
+      WISP_MESA_SHA: ${{ inputs.mesa_sha }}
     steps:
       - name: Checkout SmartTubePS4 and pinned OrbisWeb
         uses: actions/checkout@v4
@@ -44,7 +54,14 @@ jobs:
           set -euo pipefail
           [[ "$WISP_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Version must be XX.YY"; exit 1; }
           [[ "$WISP_JOBS" =~ ^[1-8]$ ]] || { echo "Jobs must be 1-8"; exit 1; }
+          [[ "$WISP_WEBKIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "webkit_sha must be a full 40-character commit SHA"; exit 1; }
+          [[ "$WISP_MESA_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "mesa_sha must be a full 40-character commit SHA"; exit 1; }
           bash tools/wpe-build-preflight.sh | tee wpe-preflight.txt
+          actual_webkit="$(git -C "$HOME/wisp-build/src/WebKit" rev-parse HEAD)"
+          actual_mesa="$(git -C "$HOME/wisp-build/src/mesa" rev-parse HEAD)"
+          test "$actual_webkit" = "$WISP_WEBKIT_SHA" || { echo "WebKit SHA mismatch: expected $WISP_WEBKIT_SHA, found $actual_webkit"; exit 1; }
+          test "$actual_mesa" = "$WISP_MESA_SHA" || { echo "Mesa SHA mismatch: expected $WISP_MESA_SHA, found $actual_mesa"; exit 1; }
+          echo "Immutable WebKit and Mesa source pins verified."
 
       - name: Prepare upstream build tree
         shell: bash
@@ -70,7 +87,143 @@ jobs:
           test -s "$WISP_SYSROOT/lib/libsoup-3.0.a"
           "$WB/host/bin/ps4-pkg-config" --exists gio-2.0 gio-unix-2.0 gmodule-2.0 libsoup-3.0
           "$WB/host/bin/ps4-pkg-config" --cflags-only-I libsoup-3.0
-          echo "PS4 libsoup 3 and static OpenSSL GIO backend are present"
+          nm_tool="llvm-nm-$CLANG_VER"
+          command -v "$nm_tool"
+          "$nm_tool" --defined-only "$WISP_SYSROOT/lib/libgioopenssl.a" | grep -Eq '[[:space:]]g_io_openssl_load$'
+          echo "PS4 libsoup 3 and the expected static OpenSSL GIO load symbol are present"
+
+      - name: Build Mesa EGL GLES and Zink
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-mesa.sh" 2>&1 | tee "$WISP_LOGS/smarttube-mesa.log"
+
+      - name: Build GStreamer and FFmpeg media stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-media.sh" 2>&1 | tee "$WISP_LOGS/smarttube-media.log"
+
+      # WebGPU is deliberately omitted from the first YouTube-focused package.
+      # The app's CMake logic treats Dawn/WebGPU as optional; WebGL, media and JIT stay enabled.
+
+      - name: Build and pack standard WPE WebKit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit.log"
+          bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-pack.log"
+
+      - name: Build and pack GPU WebKit variant
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          WISP_WEBKIT_JIT=1 WISP_WEBKIT_WEBGPU=0 bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit.log"
+          grep -qx "ENABLE_WEBGL:BOOL=ON" "$WB/build/webkit-jit/CMakeCache.txt"
+          ! grep -q -- "-DHAVE_WEBGPU_IMPLEMENTATION=1" "$WB/build/webkit-jit/CMakeCache.txt"
+          WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit-pack.log"
+
+      - name: Fetch runtime fonts
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          bash "$HOME/wisp/scripts/get-noto-fonts.sh"
+
+      - name: Build four PS4 processes and package runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          python3 "$GITHUB_WORKSPACE/tools/apply_wpe_overlay.py"
+          WISP_VERSION="$WISP_VERSION" bash "$HOME/wisp/app/build.sh" 2>&1 | tee "$WISP_LOGS/smarttube-app-package.log"
+
+      - name: Verify all executables and runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/wisp/scripts/env.sh"
+          STAGE="$WB/build/app/stage"
+          PKG="$HOME/wisp/out/OrbisWeb-v$WISP_VERSION.pkg"
+          for f in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do
+            test -s "$STAGE/$f"
+            file "$STAGE/$f" || true
+          done
+          test -s "$STAGE/wisp/smarttube/index.html"
+          find "$STAGE/wisp" -maxdepth 1 -type f -name 'icudt*l.dat' -print -quit | grep -q .
+          test -s "$STAGE/wisp/cacert.pem"
+          test -s "$STAGE/wisp/fonts.conf"
+          test -s "$STAGE/wisp/fonts/noto/NotoSansCJK-Regular.ttc"
+          test -s "$PKG"
+          mkdir -p "$GITHUB_WORKSPACE/wpe-output/logs"
+          cp "$PKG" "$GITHUB_WORKSPACE/wpe-output/"
+          cp "$WISP_LOGS"/smarttube-*.log "$GITHUB_WORKSPACE/wpe-output/logs/"
+          {
+            echo "SmartTubePS4 WPE cross-build"
+            echo "OrbisWeb: $(git -C vendor/orbisweb rev-parse HEAD)"
+            echo "ps4-kit: $(git -C "$HOME/ps4-kit" rev-parse HEAD)"
+            echo "WebKit: $(git -C "$WB/src/WebKit" rev-parse HEAD)"
+            echo "Required WebKit SHA input: $WISP_WEBKIT_SHA"
+            echo "Mesa Zink: $(git -C "$WB/src/mesa" rev-parse HEAD)"
+            echo "Required Mesa SHA input: $WISP_MESA_SHA"
+            # Record dirty/untracked state too: Mesa carries a deliberate local patch,
+            # so HEAD SHAs alone do not fully identify the source actually compiled.
+            for source_tree in "$HOME/ps4-kit" "$WB/src/WebKit" "$WB/src/mesa"; do
+              label="$(basename "$source_tree")"
+              status_file="$GITHUB_WORKSPACE/wpe-output/${label}-git-status.txt"
+              git -C "$source_tree" status --porcelain=v1 --untracked-files=all > "$status_file"
+              diff_hash="$(git -C "$source_tree" diff --binary HEAD | sha256sum | awk '{print $1}')"
+              # git diff omits untracked files. Hash every tracked and non-ignored
+              # untracked source file as well, in stable path order.
+              files_manifest="$GITHUB_WORKSPACE/wpe-output/${label}-source-files.sha256"
+              while IFS= read -r -d '' relative_path; do
+                sha256sum "$source_tree/$relative_path"
+              done < <(git -C "$source_tree" ls-files --cached --others --exclude-standard -z | sort -z) > "$files_manifest"
+              files_hash="$(sha256sum "$files_manifest" | awk '{print $1}')"
+              echo "$label tracked-diff SHA256: $diff_hash"
+              echo "$label source-file manifest SHA256: $files_hash"
+              echo "$label source-file manifest: $files_manifest"
+              echo "$label working-tree status: $status_file"
+            done
+            echo "WISP_VERSION: $WISP_VERSION"
+            echo "WISP_JOBS: $WISP_JOBS"
+            echo "WebKit media: enabled (GStreamer/FFmpeg/MSE)"
+            echo "GPU WebGL: enabled"
+            echo "JavaScript JIT: enabled in GPU web process"
+            echo "WebGPU/Dawn: intentionally disabled for first YouTube-focused build"
+            echo "PS4 target: $PS4_TARGET"
+            echo "Package: $(basename "$PKG")"
+            echo "SHA256: $(sha256sum "$PKG" | awk '{print $1}')"
+            echo "Executables: eboot.bin, wisp-web.bin, wisp-web-gpu.bin, wisp-net.bin"
+            echo "Runtime assets: ICU, Noto fonts, fontconfig, CA certificates, WebKit data, SmartTube page"
+            echo "Package identity: upstream OrbisWeb smoke-test identity; final SmartTube branding is a later gate"
+          } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
+
+      - name: Collect logs even after a failed build stage
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p wpe-output/logs
+          if test -d "$HOME/wisp-build/logs"; then
+            cp "$HOME/wisp-build/logs"/smarttube-*.log wpe-output/logs/ 2>/dev/null || true
+          fi
+
+      - name: Upload WPE build outputs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartTubePS4-WPE-PS4-${{ inputs.version }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            wpe-output/*
+            wpe-preflight.txt
+
+          echo "PS4 libsoup 3 and the expected static OpenSSL GIO load symbol are present"
 
       - name: Build Mesa EGL GLES and Zink
         shell: bash

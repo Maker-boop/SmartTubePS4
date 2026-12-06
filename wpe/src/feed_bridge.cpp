@@ -30,11 +30,105 @@ constexpr const char *kUserAgent =
 constexpr size_t kBodyLimit = 1024u * 1024u;
 constexpr size_t kQueryLimit = 180u;
 
+void append_json_string(std::string &out, const char *value);
+void finish_json(WebKitURISchemeRequest *request, const std::string &json);
+void finish_error(WebKitURISchemeRequest *request, const char *message, int status);
+
 struct PendingSearch {
     WebKitURISchemeRequest *request = nullptr;
     SoupSession *session = nullptr;
     SoupMessage *message = nullptr;
+    GInputStream *response_stream = nullptr;
+    std::vector<uint8_t> response_body;
 };
+
+void destroy_pending(PendingSearch *pending)
+{
+    if (pending->response_stream) g_object_unref(pending->response_stream);
+    g_object_unref(pending->message);
+    g_object_unref(pending->session);
+    g_object_unref(pending->request);
+    delete pending;
+}
+
+void fail_pending(PendingSearch *pending, const char *message, int status)
+{
+    finish_error(pending->request, message, status);
+    destroy_pending(pending);
+}
+
+void complete_pending(PendingSearch *pending)
+{
+    const guint status = soup_message_get_status(pending->message);
+    const char *data = reinterpret_cast<const char *>(pending->response_body.data());
+    const gsize length = pending->response_body.size();
+    if (!data || length == 0) {
+        fail_pending(pending, "YouTube search response was empty", static_cast<int>(status));
+        return;
+    }
+
+    innertube_result_t parsed = {};
+    const int32_t found = innertube_parse_search(data, length, &parsed);
+    if (found < 0) {
+        fail_pending(pending, "Could not parse YouTube search response", static_cast<int>(status));
+        return;
+    }
+
+    std::string json = "{\"count\":" + std::to_string(parsed.count) + ",\"found\":" +
+        std::to_string(parsed.found) + ",\"items\":[";
+    for (int32_t i = 0; i < parsed.count; ++i) {
+        if (i) json.push_back(',');
+        json += "{\"id\":";
+        append_json_string(json, parsed.items[i].video_id);
+        json += ",\"title\":";
+        append_json_string(json, parsed.items[i].title);
+        json.push_back('}');
+    }
+    json += "]}";
+    finish_json(pending->request, json);
+    destroy_pending(pending);
+}
+
+void response_chunk_read(GObject *source, GAsyncResult *result, gpointer user_data);
+
+void read_next_response_chunk(PendingSearch *pending)
+{
+    constexpr gsize kReadChunk = 16u * 1024u;
+    g_input_stream_read_bytes_async(pending->response_stream, kReadChunk,
+        G_PRIORITY_DEFAULT, nullptr, response_chunk_read, pending);
+}
+
+void response_chunk_read(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    PendingSearch *pending = static_cast<PendingSearch *>(user_data);
+    GError *error = nullptr;
+    GBytes *chunk = g_input_stream_read_bytes_finish(G_INPUT_STREAM(source), result, &error);
+    if (!chunk) {
+        const char *message = error ? error->message : "Could not read YouTube response";
+        std::string copy(message);
+        if (error) g_error_free(error);
+        fail_pending(pending, copy.c_str(), 0);
+        return;
+    }
+
+    gsize length = 0;
+    const guint8 *data = static_cast<const guint8 *>(g_bytes_get_data(chunk, &length));
+    if (length == 0) {
+        g_bytes_unref(chunk);
+        complete_pending(pending);
+        return;
+    }
+
+    if (length > kBodyLimit - pending->response_body.size()) {
+        g_bytes_unref(chunk);
+        fail_pending(pending, "YouTube search response exceeded the 1 MiB limit", 413);
+        return;
+    }
+
+    pending->response_body.insert(pending->response_body.end(), data, data + length);
+    g_bytes_unref(chunk);
+    read_next_response_chunk(pending);
+}
 
 void append_json_string(std::string &out, const char *value)
 {
@@ -104,44 +198,25 @@ void search_finished(GObject *source, GAsyncResult *result, gpointer user_data)
 {
     PendingSearch *pending = static_cast<PendingSearch *>(user_data);
     GError *error = nullptr;
-    GBytes *bytes = soup_session_send_and_read_finish(SOUP_SESSION(source), result, &error);
-    if (!bytes) {
-        finish_error(pending->request, error ? error->message : "YouTube request failed", 0);
+    GInputStream *stream = soup_session_send_finish(SOUP_SESSION(source), result, &error);
+    if (!stream) {
+        const char *message = error ? error->message : "YouTube request failed";
+        std::string copy(message);
         if (error) g_error_free(error);
-    } else {
-        const guint status = soup_message_get_status(pending->message);
-        gsize length = 0;
-        const char *data = static_cast<const char *>(g_bytes_get_data(bytes, &length));
-        if (status != SOUP_STATUS_OK) {
-            finish_error(pending->request, "YouTube search returned an HTTP error", static_cast<int>(status));
-        } else if (!data || length == 0 || length > kBodyLimit) {
-            finish_error(pending->request, "YouTube search response was empty or too large", static_cast<int>(status));
-        } else {
-            innertube_result_t parsed = {};
-            const int32_t found = innertube_parse_search(data, length, &parsed);
-            if (found < 0) {
-                finish_error(pending->request, "Could not parse YouTube search response", static_cast<int>(status));
-            } else {
-                std::string json = "{\"count\":" + std::to_string(parsed.count) + ",\"found\":" +
-                    std::to_string(parsed.found) + ",\"items\":[";
-                for (int32_t i = 0; i < parsed.count; ++i) {
-                    if (i) json.push_back(',');
-                    json += "{\"id\":";
-                    append_json_string(json, parsed.items[i].video_id);
-                    json += ",\"title\":";
-                    append_json_string(json, parsed.items[i].title);
-                    json.push_back('}');
-                }
-                json += "]}";
-                finish_json(pending->request, json);
-            }
-        }
-        g_bytes_unref(bytes);
+        fail_pending(pending, copy.c_str(), 0);
+        return;
     }
-    g_object_unref(pending->message);
-    g_object_unref(pending->session);
-    g_object_unref(pending->request);
-    delete pending;
+
+    const guint status = soup_message_get_status(pending->message);
+    if (status != SOUP_STATUS_OK) {
+        g_object_unref(stream);
+        fail_pending(pending, "YouTube search returned an HTTP error", static_cast<int>(status));
+        return;
+    }
+
+    pending->response_stream = stream;
+    pending->response_body.reserve(kBodyLimit);
+    read_next_response_chunk(pending);
 }
 
 } // namespace
@@ -162,6 +237,12 @@ extern "C" void smarttube_feed_serve(WebKitURISchemeRequest *request)
         return;
     }
 
+    /*
+     * OrbisWeb's pinned scripts/build-deps.sh builds glib-networking 2.80.1
+     * as a static OpenSSL GIO backend and explicitly uses this load entry
+     * point with a NULL module in the app. Keep this paired with the
+     * link-time archive symbol check in the WPE build workflow.
+     */
     static gsize tls_backend_loaded = 0;
     if (g_once_init_enter(&tls_backend_loaded)) {
         g_io_openssl_load(nullptr);
@@ -188,6 +269,6 @@ extern "C" void smarttube_feed_serve(WebKitURISchemeRequest *request)
     pending->request = WEBKIT_URI_SCHEME_REQUEST(g_object_ref(request));
     pending->session = session;
     pending->message = message;
-    soup_session_send_and_read_async(session, message, G_PRIORITY_DEFAULT, nullptr,
+    soup_session_send_async(session, message, G_PRIORITY_DEFAULT, nullptr,
         search_finished, pending);
 }
