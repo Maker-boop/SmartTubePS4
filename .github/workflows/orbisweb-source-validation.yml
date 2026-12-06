@@ -15,7 +15,7 @@ on:
       - "validation/**"
       - ".github/workflows/orbisweb-source-validation.yml"
   push:
-    branches: [feature/orbisweb-wpe-base]
+    branches: [feature/orbisweb-wpe-base, fix/http-transport-api, fix/wpe-feed-bridge-hardening]
     paths:
       - ".gitmodules"
       - "vendor/orbisweb"
@@ -91,8 +91,12 @@ jobs:
           grep -q 'SMARTTUBE_WPE_BUILD_PATH_V1' vendor/orbisweb/scripts/setup-tree.sh
           grep -q 'WISP_PROJECT_DIR' vendor/orbisweb/scripts/setup-tree.sh
           grep -q 'innertube.c' vendor/orbisweb/app/CMakeLists.txt
-          grep -q 'soup_session_send_and_read_async' wpe/src/feed_bridge.cpp
+          grep -q 'soup_session_send_async' wpe/src/feed_bridge.cpp
+          grep -q 'g_input_stream_read_bytes_async' wpe/src/feed_bridge.cpp
+          grep -q 'kBodyLimit - pending->response_body.size()' wpe/src/feed_bridge.cpp
+          ! grep -q 'soup_session_send_and_read_async' wpe/src/feed_bridge.cpp
           grep -q 'g_io_openssl_load(nullptr)' wpe/src/feed_bridge.cpp
+          grep -q 'glib-networking 2.80.1' wpe/src/feed_bridge.cpp
           grep -q 'innertube_parse_search' wpe/src/feed_bridge.cpp
           grep -q 'fetch(.*api/search' wpe/ui/index.html
           grep -q '"smarttube", serve_smarttube_page' vendor/orbisweb/app/src/ui/browser.cpp
