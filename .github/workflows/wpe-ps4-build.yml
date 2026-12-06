@@ -163,11 +163,11 @@ jobs:
           set -euo pipefail
           [[ "$WISP_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Version must be XX.YY"; exit 1; }
           [[ "$WISP_JOBS" =~ ^[1-2]$ ]] || { echo "Jobs must be 1-2"; exit 1; }
-          [[ "$WISP_WEBKIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "webkit_sha must be a full 40-character SHA"; exit 1; }
-          [[ "$WISP_MESA_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "mesa_sha must be a full 40-character SHA"; exit 1; }
           free -h
           df -h /mnt
           bash tools/wpe-build-preflight.sh | tee wpe-preflight.txt
+          [[ "$WISP_WEBKIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "webkit_sha must be a full 40-character SHA"; exit 1; }
+          [[ "$WISP_MESA_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "mesa_sha must be a full 40-character SHA"; exit 1; }
           actual_webkit="$(git -C "$WB/src/WebKit" rev-parse HEAD)"
           actual_mesa="$(git -C "$WB/src/mesa" rev-parse HEAD)"
           test "$actual_webkit" = "$WISP_WEBKIT_SHA"
