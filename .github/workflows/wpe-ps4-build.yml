@@ -235,9 +235,9 @@ jobs:
               json.dump(manifest, f, indent=2)
               f.write("\n")
           PY
-          GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \\
+          GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \
             -C "$BUNDLE" stage wpe-runtime-manifest.json
-          sha256sum "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \\
+          sha256sum "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \
             > "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz.sha256"
 
       - name: Collect logs even after a failed build stage
