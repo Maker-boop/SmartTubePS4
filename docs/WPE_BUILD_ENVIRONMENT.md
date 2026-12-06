@@ -88,7 +88,7 @@ This removes the Dawn/Tint build stage and avoids compiling WebGPU implementatio
 
 ## Running it
 
-After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90. Keep the runner home and wisp-build between runs or builds restart from scratch.
+After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90, set jobs to 1 initially, and enter the reviewed 40-character WebKit and Mesa commit SHAs that match the runner's existing source worktrees. The workflow refuses missing or mismatched SHAs. Keep the runner home and wisp-build between runs or builds restart from scratch.
 
 This workflow is manual and self-hosted. It does not use GitHub's small hosted runners or install/patch a toolchain from an unverified source.
 
