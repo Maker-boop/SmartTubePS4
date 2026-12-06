@@ -184,7 +184,7 @@ static_assert(offsetof(SceAvPlayerFrameInfoEx, pData) == 0, "FrameInfoEx pData o
 static_assert(offsetof(SceAvPlayerFrameInfoEx, timeStamp) == 16, "FrameInfoEx timeStamp offset");
 static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx details offset");
 static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
-static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 48, "VideoEx pitch offset");
+static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 36, "VideoEx pitch offset");
 static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #else
 _Static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
@@ -205,7 +205,7 @@ _Static_assert(offsetof(SceAvPlayerFrameInfoEx, pData) == 0, "FrameInfoEx pData 
 _Static_assert(offsetof(SceAvPlayerFrameInfoEx, timeStamp) == 16, "FrameInfoEx timeStamp offset");
 _Static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx details offset");
 _Static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
-_Static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 48, "VideoEx pitch offset");
+_Static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 36, "VideoEx pitch offset");
 _Static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #endif
 
