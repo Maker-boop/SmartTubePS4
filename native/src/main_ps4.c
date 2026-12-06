@@ -22,6 +22,28 @@
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
+#define TV_SAFE_HORIZONTAL 64
+#define TV_SAFE_VERTICAL 44
+#define TV_SIDEBAR_WIDTH 380
+#define TV_CARD_WIDTH 430
+#define TV_CARD_HEIGHT 242
+#define TV_CARD_GAP 32
+#define TV_CARD_X0 (TV_SIDEBAR_WIDTH + TV_SAFE_HORIZONTAL)
+#define TV_CARD_X1 (TV_CARD_X0 + TV_CARD_WIDTH + TV_CARD_GAP)
+#define TV_CARD_X2 (TV_CARD_X1 + TV_CARD_WIDTH + TV_CARD_GAP)
+#define TV_SIDEBAR_ROW_START 188
+#define TV_SIDEBAR_ROW_STEP 56
+#define TV_SIDEBAR_ROW_HEIGHT 50
+#define TV_FOOTER_Y 1020
+#if (TV_CARD_X2 + TV_CARD_WIDTH) > (SCREEN_W - TV_SAFE_HORIZONTAL)
+#error "TV cards exceed the horizontal overscan safe area"
+#endif
+#if (TV_SIDEBAR_ROW_START + 13 * TV_SIDEBAR_ROW_STEP + TV_SIDEBAR_ROW_HEIGHT) > (SCREEN_H - TV_SAFE_VERTICAL)
+#error "Sidebar rows exceed the vertical overscan safe area"
+#endif
+#if (TV_FOOTER_Y + 7) > (SCREEN_H - TV_SAFE_VERTICAL)
+#error "Footer exceeds the vertical overscan safe area"
+#endif
 #define FRAME_BUFFER_COUNT 3
 #define FRAME_BUFFER_ALIGN 0x200000
 #define FRAME_INTERVAL_US 16000
@@ -500,13 +522,12 @@ static void draw_cloud(uint32_t *fb,int cx,int cy,uint32_t color) {
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first;
-    const int sidebar_w=380, card_w=430, thumb_h=242;
-    const int card_x[3]={444,906,1368};
+    const int card_w=TV_CARD_WIDTH, thumb_h=TV_CARD_HEIGHT;
+    const int card_x[3]={TV_CARD_X0,TV_CARD_X1,TV_CARD_X2};
     const int shelf_y[2]={226,676};
-    (void)sidebar_w;
     if(!fb) return;
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(18,18,18));
-    fill(fb,0,0,380,SCREEN_H,rgb(38,38,38));
+    fill(fb,0,0,TV_SIDEBAR_WIDTH,SCREEN_H,rgb(38,38,38));
 
     draw_circle(fb,116,112,34,(g_focus_sidebar&&g_search_focus)?rgb(255,120,105):rgb(244,92,82));
     draw_circle(fb,109,105,11,rgb(255,255,255));
@@ -522,10 +543,10 @@ static void render(void) {
     fill(fb,64,164,252,1,rgb(70,70,70));
 
     for(col=0;col<14;col++) {
-        int y=188+col*56;
+        int y=TV_SIDEBAR_ROW_START+col*TV_SIDEBAR_ROW_STEP;
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(190,190,190);
         if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected)
-            draw_round_rect(fb,64,y,284,50,12,rgb(76,76,76));
+            draw_round_rect(fb,TV_SAFE_HORIZONTAL,y,TV_SIDEBAR_WIDTH-2*TV_SAFE_HORIZONTAL,TV_SIDEBAR_ROW_HEIGHT,12,rgb(76,76,76));
         draw_nav_icon(fb,68,y+13,col%10,fg);
         text(fb,112,y+18,g_nav_labels[col],2,fg);
     }
@@ -583,7 +604,7 @@ static void render(void) {
                 draw_round_rect(fb,x+card_w-bw-10,y+thumb_h-36,bw,26,8,badge_color);
                 text(fb,x+card_w-bw+1,y+thumb_h-29,badge_text,1,rgb(255,255,255));
             }
-            draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,44,2,3,
+            draw_wrapped_clipped(fb,x,y+thumb_h+18,g_videos[idx].title,23,2,3,
                                   rgb(248,248,248),x+card_w);
             if(g_videos[idx].channel[0]) {
                 char meta[120];
@@ -608,11 +629,11 @@ static void render(void) {
             text(fb,920,450,"TRY ANOTHER CATEGORY",2,rgb(160,160,160));
         }
     }
-    fill(fb,444,1008,1412,1,rgb(55,55,55));
-    text(fb,444,1020,"CROSS SELECT",1,rgb(165,165,165));
-    text(fb,590,1020,"CIRCLE BACK",1,rgb(165,165,165));
-    text(fb,730,1020,"TRIANGLE SEARCH",1,rgb(165,165,165));
-    if(g_player_status[0]) text_clipped(fb,1050,1020,g_player_status,1,rgb(245,205,90),1760);
+    fill(fb,TV_CARD_X0,TV_FOOTER_Y-12,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,1,rgb(55,55,55));
+    text(fb,TV_CARD_X0,TV_FOOTER_Y,"CROSS SELECT",1,rgb(165,165,165));
+    text(fb,TV_CARD_X0+146,TV_FOOTER_Y,"CIRCLE BACK",1,rgb(165,165,165));
+    text(fb,TV_CARD_X0+286,TV_FOOTER_Y,"TRIANGLE SEARCH",1,rgb(165,165,165));
+    if(g_player_status[0]) text_clipped(fb,TV_CARD_X0+606,TV_FOOTER_Y,g_player_status,1,rgb(245,205,90),1760);
 }
 static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
@@ -660,7 +681,7 @@ static void render_native_player(void) {
     text(fb,100,890,line,1,rgb(190,200,215));
     fill(fb,90,920,1740,2,rgb(55,75,100));
     text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
-    text(fb,520,970,"TRIANGLE DIRECT /app0 TEST",1,rgb(220,230,245));
+    text(fb,520,970,"TRIANGLE SEARCH",1,rgb(220,230,245));
     text(fb,1120,970,"L1 R1 SEEK",1,rgb(220,230,245));
     text(fb,1500,970,"O BACK",1,rgb(220,230,245));
 }
@@ -709,10 +730,7 @@ int main(int argc,char **argv) {
 
         if(g_native_player.visible) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
-            else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-                player_view_stop(&g_native_player);
-                (void)player_view_start_direct(&g_native_player,"/app0/assets/test.mp4");
-            }
+            else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
@@ -755,8 +773,8 @@ int main(int argc,char **argv) {
                 g_search_focus=0;
             } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%3<2 && g_selected+1<g_video_count) ++g_selected;
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=3;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=3) g_selected-=3;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
