@@ -9,9 +9,9 @@ on:
         default: "02.90"
         type: string
       jobs:
-        description: "Parallel compile jobs (4 recommended on 32 GiB RAM)"
+        description: "Parallel compile jobs (1 is the conservative starting point)"
         required: true
-        default: "4"
+        default: "1"
         type: string
 
 permissions:
@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 1440
     env:
       WISP_JOBS: ${{ inputs.jobs }}
+      # build-media.sh otherwise defaults to six concurrent jobs, which defeats a low-memory setting.
+      WISP_MEDIA_JOBS: ${{ inputs.jobs }}
       WISP_VERSION: ${{ inputs.version }}
     steps:
       - name: Checkout SmartTubePS4 and pinned OrbisWeb
