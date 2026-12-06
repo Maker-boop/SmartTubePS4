@@ -19,6 +19,9 @@
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
 
+/* OpenOrbis v0.5.1 leaves this export untyped. */
+int32_t sceSystemServiceLaunchWebBrowser(const char *url, void *param);
+
 #define SCREEN_W 1920
 #define SCREEN_H 1080
 #define FRAME_BUFFER_COUNT 3
@@ -55,6 +58,7 @@ static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
+static char g_player_status[STATUS_CAPACITY] = "";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -98,6 +102,7 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
     }
 }
 static void fetch_feed(void);
+static void render(void);
 
 static void *thumbnail_worker_main(void *unused) {
     (void)unused;
@@ -311,6 +316,52 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
 }
+static int launch_selected_video(void) {
+    char url[128];
+    const char *id;
+    size_t i, id_len;
+    int32_t rc;
+
+    if (g_selected < 0 || g_selected >= g_video_count) {
+        snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
+        return -1;
+    }
+    id = g_videos[g_selected].id;
+    id_len = strlen(id);
+    if (id_len != 11) {
+        snprintf(g_player_status, sizeof(g_player_status), "INVALID VIDEO ID");
+        return -1;
+    }
+    for (i = 0; i < id_len; ++i) {
+        unsigned char ch = (unsigned char)id[i];
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) {
+            snprintf(g_player_status, sizeof(g_player_status), "INVALID VIDEO ID");
+            return -1;
+        }
+    }
+    if (snprintf(url, sizeof(url),
+                 "https://www.youtube.com/embed/%s?autoplay=1&fs=1&rel=0",
+                 id) >= (int)sizeof(url)) {
+        snprintf(g_player_status, sizeof(g_player_status), "PLAYER URL TOO LONG");
+        return -1;
+    }
+    snprintf(g_player_status, sizeof(g_player_status), "LAUNCHING PLAYER: %s", id);
+    /* Present the launch message before handing control to the system browser. */
+    render();
+    (void)sceVideoOutSubmitFlip(g_video_handle, g_frame_index,
+                                ORBIS_VIDEO_OUT_FLIP_VSYNC, g_flip_arg++);
+    g_frame_index = (g_frame_index + 1) % FRAME_BUFFER_COUNT;
+    (void)sceKernelUsleep(FRAME_INTERVAL_US);
+    rc = sceSystemServiceLaunchWebBrowser(url, NULL);
+    if (rc != 0) {
+        snprintf(g_player_status, sizeof(g_player_status), "BROWSER LAUNCH RC: %d", (int)rc);
+        return (int)rc;
+    }
+    snprintf(g_player_status, sizeof(g_player_status), "BROWSER REQUEST SENT: %s", id);
+    return 0;
+}
+
 static void fetch_feed(void) {
     int32_t i;
     if(g_thumb_mutex_ready) {
@@ -559,6 +610,8 @@ static void render(void) {
     text(fb,500,1022,"X  SELECT",1,rgb(165,165,165));
     text(fb,650,1022,"O  BACK",1,rgb(165,165,165));
     text(fb,800,1022,"TRIANGLE  SEARCH",1,rgb(165,165,165));
+    if(g_player_status[0])
+        text_clipped(fb,1010,1022,g_player_status,1,rgb(245,205,90),1760);
     {
         char page[24];
         snprintf(page,sizeof(page),"%d / %d",g_video_count?g_selected+1:0,g_video_count);
@@ -625,7 +678,7 @@ int main(int argc,char **argv) {
             if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=4;
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+4<g_video_count) g_selected+=4;
             if(pressed&ORBIS_PAD_BUTTON_CROSS)
-                snprintf(g_status,sizeof(g_status),"NATIVE VIDEO PLAYER IS NOT AVAILABLE");
+                (void)launch_selected_video();
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
