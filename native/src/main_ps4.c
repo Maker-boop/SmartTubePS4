@@ -32,7 +32,11 @@ typedef struct { char id[32]; char title[TITLE_CAPACITY]; } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
 static feed_diag_t g_diag;
-static int g_video_count, g_selected, g_scroll, g_search_index;\nstatic int g_pad_handle = -1;\nstatic int g_sidebar_selected;\nstatic int g_focus_sidebar;\nstatic int g_pad_initialized;
+static int g_video_count, g_selected, g_scroll, g_search_index;
+static int g_pad_handle = -1;
+static int g_sidebar_selected;
+static int g_focus_sidebar;
+static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {"trending music", "music", "gaming", "science", "news"};
@@ -164,7 +168,7 @@ static void render(void) {
     first=(g_selected/8)*8;
     for(row=0;row<2;row++) {
         for(col=0;col<4;col++) {
-            int slot=row*5+col;
+            int slot=row*4+col;
             int idx=first+slot;
             int x=294+col*390;
             int y=374+row*280;
@@ -184,7 +188,7 @@ static void render(void) {
             n=strlen(g_videos[idx].title);
             if(n>29)n=29;
             memcpy(title_line,g_videos[idx].title,n);
-            title_line[n]='\\0';
+            title_line[n]='\0';
             text(fb,x+2,y+194,title_line,2,idx==g_selected?rgb(255,255,255):rgb(197,204,216));
             if(n<strlen(g_videos[idx].title))
                 text(fb,x+2,y+218,"...",1,rgb(160,170,188));
