@@ -52,7 +52,7 @@ static int64_t g_flip_arg;
    cadence. Counts are frame-based because the UI loop is fixed-rate. */
 #define NAV_REPEAT_DELAY_FRAMES 22
 #define NAV_REPEAT_INTERVAL_FRAMES 7
-static uint8_t g_nav_hold[4];
+static uint32_t g_nav_hold[4];
 
 static uint32_t navigation_events(uint32_t buttons, uint32_t previous) {
     static const uint32_t directions[4] = {
@@ -72,7 +72,7 @@ static uint32_t navigation_events(uint32_t buttons, uint32_t previous) {
             events |= bit;
             continue;
         }
-        if (g_nav_hold[i] < 255) ++g_nav_hold[i];
+        if (g_nav_hold[i] < UINT32_MAX) ++g_nav_hold[i];
         if (g_nav_hold[i] >= NAV_REPEAT_DELAY_FRAMES &&
             ((g_nav_hold[i] - NAV_REPEAT_DELAY_FRAMES) % NAV_REPEAT_INTERVAL_FRAMES) == 0)
             events |= bit;
