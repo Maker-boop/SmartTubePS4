@@ -15,6 +15,41 @@
 
 static const char k_renderer_key[] = "compactVideoRenderer";
 
+int innertube_thumbnail_url_is_allowed(const char *url)
+{
+    static const char *const hosts[] = {
+        "i.ytimg.com", "img.youtube.com", "yt3.ggpht.com"
+    };
+    const char *authority, *path;
+    size_t host_len, i, url_len;
+
+    if (!url) return 0;
+    url_len = strlen(url);
+    if (url_len < 12 || url_len >= INNERTUBE_THUMBNAIL_CAP ||
+        strncmp(url, "https://", 8) != 0)
+        return 0;
+
+    authority = url + 8;
+    path = strchr(authority, '/');
+    if (!path || path == authority) return 0;
+    host_len = (size_t)(path - authority);
+
+    for (i = 0; i < sizeof(hosts) / sizeof(hosts[0]); ++i) {
+        if (strlen(hosts[i]) == host_len &&
+            memcmp(authority, hosts[i], host_len) == 0)
+            break;
+    }
+    if (i == sizeof(hosts) / sizeof(hosts[0])) return 0;
+
+    /* Reject control bytes, whitespace, backslashes and fragments. */
+    for (i = 0; i < url_len; ++i) {
+        unsigned char ch = (unsigned char)url[i];
+        if (ch <= 0x20 || ch == 0x7f || ch == '\\' || ch == '#')
+            return 0;
+    }
+    return path[1] != '\0';
+}
+
 /* ------------------------------------------------------------------ */
 /* scanning primitives                                                 */
 /* ------------------------------------------------------------------ */
@@ -376,6 +411,82 @@ static void copy_title(const char *title_val, const char *obj_end,
     }
 }
 
+/*
+ * Copies a renderer text field. InnerTube commonly represents these values
+ * as {simpleText:"..."}; some channel names use runs:[{text:"..."}].
+ * Missing or differently-shaped fields remain empty rather than fabricated.
+ */
+static void copy_text_field(const char *obj, const char *obj_end,
+                            const char *key, char *out, size_t cap)
+{
+    const char *value;
+    const char *field_end;
+    const char *text_value;
+
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    value = find_member(obj, obj_end, key);
+    if (!value || value >= obj_end || *value != '{') return;
+    field_end = match_object(value, obj_end);
+    if (!field_end) return;
+
+    text_value = find_member(value, field_end, "simpleText");
+    if (text_value && text_value < field_end && *text_value == '"') {
+        decode_string(text_value, field_end, out, cap);
+    } else {
+        text_value = find_member(value, field_end, "runs");
+        if (text_value && text_value < field_end && *text_value == '[') {
+            const char *run = skip_ws(text_value + 1, field_end);
+            const char *run_end;
+            if (run < field_end && *run == '{') {
+                run_end = match_object(run, field_end);
+                if (run_end) {
+                    text_value = find_member(run, run_end, "text");
+                    if (text_value && text_value < run_end && *text_value == '"')
+                        decode_string(text_value, run_end, out, cap);
+                }
+            }
+        }
+    }
+
+    /* Keep metadata single-line, matching the title display policy. */
+    for (size_t i = 0; out[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)out[i];
+        if (c < 0x20 || c == 0x7f) out[i] = ' ';
+    }
+}
+
+/* Extract the first usable thumbnail URL from renderer.thumbnail.thumbnails[].url. */
+static void copy_thumbnail_url(const char *obj, const char *obj_end,
+                               char *out, size_t cap)
+{
+    const char *thumbnail, *thumbnail_end, *items, *item, *item_end, *url;
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    thumbnail = find_member(obj, obj_end, "thumbnail");
+    if (!thumbnail || thumbnail >= obj_end || *thumbnail != '{') return;
+    thumbnail_end = match_object(thumbnail, obj_end);
+    if (!thumbnail_end) return;
+    items = find_member(thumbnail, thumbnail_end, "thumbnails");
+    if (!items || items >= thumbnail_end || *items != '[') return;
+    item = skip_ws(items + 1, thumbnail_end);
+    while (item < thumbnail_end && *item == '{') {
+        item_end = match_object(item, thumbnail_end);
+        if (!item_end) return;
+        url = find_member(item, item_end, "url");
+        if (url && url < item_end && *url == '"' &&
+            decode_string(url, item_end, out, cap) && out[0]) {
+            if (innertube_thumbnail_url_is_allowed(out)) return;
+            out[0] = '\0';
+        }
+        item = skip_ws(item_end, thumbnail_end);
+        if (item < thumbnail_end && *item == ',')
+            item = skip_ws(item + 1, thumbnail_end);
+        else
+            break;
+    }
+}
+
 /* Returns 1 if a usable entry was filled in, 0 otherwise. */
 static int parse_renderer(const char *obj, const char *obj_end,
                           innertube_video_t *v)
@@ -384,6 +495,11 @@ static int parse_renderer(const char *obj, const char *obj_end,
 
     v->video_id[0] = '\0';
     v->title[0] = '\0';
+    v->channel[0] = '\0';
+    v->view_count[0] = '\0';
+    v->published_time[0] = '\0';
+    v->duration[0] = '\0';
+    v->thumbnail_url[0] = '\0';
 
     idv = find_member(obj, obj_end, "videoId");
     if (!idv || idv >= obj_end || *idv != '"') {
@@ -397,6 +513,13 @@ static int parse_renderer(const char *obj, const char *obj_end,
     }
 
     copy_title(find_member(obj, obj_end, "title"), obj_end, v);
+    copy_text_field(obj, obj_end, "shortBylineText", v->channel, sizeof(v->channel));
+    if (v->channel[0] == '\0')
+        copy_text_field(obj, obj_end, "longBylineText", v->channel, sizeof(v->channel));
+    copy_text_field(obj, obj_end, "viewCountText", v->view_count, sizeof(v->view_count));
+    copy_text_field(obj, obj_end, "publishedTimeText", v->published_time, sizeof(v->published_time));
+    copy_text_field(obj, obj_end, "lengthText", v->duration, sizeof(v->duration));
+    copy_thumbnail_url(obj, obj_end, v->thumbnail_url, sizeof(v->thumbnail_url));
     return 1;
 }
 

@@ -11,6 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Client identity the live ANDROID_VR endpoint requires. */
 #define INNERTUBE_CLIENT_NAME    "ANDROID_VR"
 #define INNERTUBE_CLIENT_VERSION "1.60.19"
@@ -19,10 +23,19 @@
 #define INNERTUBE_MAX_VIDEOS 64
 #define INNERTUBE_ID_CAP     16  /* 11-char video id + NUL */
 #define INNERTUBE_TITLE_CAP  192 /* UTF-8 bytes + NUL */
+#define INNERTUBE_CHANNEL_CAP 96
+#define INNERTUBE_STAT_CAP    48
+#define INNERTUBE_DURATION_CAP 24
+#define INNERTUBE_THUMBNAIL_CAP 256
 
 typedef struct {
     char video_id[INNERTUBE_ID_CAP];
     char title[INNERTUBE_TITLE_CAP];
+    char channel[INNERTUBE_CHANNEL_CAP];
+    char view_count[INNERTUBE_STAT_CAP];
+    char published_time[INNERTUBE_STAT_CAP];
+    char duration[INNERTUBE_DURATION_CAP];
+    char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
 } innertube_video_t;
 
 typedef struct {
@@ -39,11 +52,18 @@ typedef struct {
 int32_t innertube_build_search_body(const char *query, char *out, size_t out_cap);
 
 /*
- * Extracts every compactVideoRenderer (videoId + title) from a search response.
+ * Extracts compactVideoRenderer video IDs, titles, and available card metadata from a search response.
  * `len` may be strlen(json). Whitespace around ':' is tolerated. Returns the
  * number of renderers found (>= 0), or -1 if json/out is NULL.
  */
 int32_t innertube_parse_search(const char *json, size_t len,
                                innertube_result_t *out);
+
+/* Accept only HTTPS thumbnail URLs hosted by known YouTube image domains. */
+int innertube_thumbnail_url_is_allowed(const char *url);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
 
 #endif /* INNERTUBE_H */

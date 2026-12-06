@@ -73,7 +73,7 @@ typedef struct {
  *
  * PS4 mapping:
  *   ssl_init     -> sceSslInit
- *   http_init    -> sceHttpInit
+ *   http_init    -> sceHttpInit (using the sceNetPoolCreate id as memId)
  *   net_conn     -> sceHttpCreateConnectionWithURL (+ open the request)
  *   send_request -> the request body write for the POST
  *   http_status  -> sceHttpGetStatusCode

@@ -39,6 +39,18 @@ jobs:
           cd .tools/create-fself-src/cmd/create-fself
           CGO_ENABLED=0 go build -o ../../../create-fself -modfile=go-linux.mod
           test -x ../../../create-fself
+      - name: Run native thumbnail URL security tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \
+            native/src/innertube.c validation/thumbnail_url_test.c \
+            -o /tmp/thumbnail_url_test
+          /tmp/thumbnail_url_test
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src \
+            native/src/innertube.c native/src/thumbnail_queue.c \
+            validation/thumbnail_queue_test.c -o /tmp/thumbnail_queue_test
+          /tmp/thumbnail_queue_test
       - name: Build with OpenOrbis toolchain container
         shell: bash
         run: |
