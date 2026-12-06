@@ -518,6 +518,16 @@ static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
     for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
         if(x*x+y*y<=radius*radius) pixel(fb,cx+x,cy+y,color);
 }
+static void draw_play_mark(uint32_t *fb,int cx,int cy,uint32_t color) {
+    int dy;
+    for(dy=-12;dy<=12;dy++) {
+        int abs_y=dy<0?-dy:dy;
+        int inset=(abs_y*20)/24;
+        int left=cx-8+inset;
+        int right=cx+12-inset;
+        if(right>=left)fill(fb,left,cy+dy,right-left+1,1,color);
+    }
+}
 static void draw_nav_icon(uint32_t *fb,int x,int y,int index,uint32_t color) {
     /* Small, high-contrast geometric glyphs; kept primitive for the PS4 framebuffer. */
     switch(index) {
