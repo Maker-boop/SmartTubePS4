@@ -99,7 +99,8 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
     snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
-    snprintf(v->duration,sizeof(v->duration),"%s",item->duration);\n    snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
+    snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
+    snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
     return 1;
 }
 static void fetch_feed(void) {
