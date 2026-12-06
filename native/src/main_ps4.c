@@ -52,6 +52,7 @@ static thumbnail_queue_t g_thumb_queue;
 static OrbisPthreadMutex g_thumb_mutex;
 static OrbisPthread g_thumb_thread;
 static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
+static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
@@ -148,11 +149,13 @@ static int thumbnail_worker_start(void) {
     return 0;
 }
 static void thumbnail_queue_visible(void) {
-    int i;
-    if(thumbnail_worker_start()!=0) return;
+    int i, first=(g_selected/THUMBNAIL_VISIBLE_COUNT)*THUMBNAIL_VISIBLE_COUNT;
+    int page=g_selected/THUMBNAIL_VISIBLE_COUNT;
+    if(thumbnail_worker_start()!=0 || page==g_thumb_page) return;
     scePthreadMutexLock(&g_thumb_mutex);
     thumbnail_queue_init(&g_thumb_queue);
-    for(i=0;i<g_video_count && i<THUMBNAIL_VISIBLE_COUNT;i++) {
+    g_thumb_page=page;
+    for(i=first;i<g_video_count && i<first+THUMBNAIL_VISIBLE_COUNT;i++) {
         char url[INNERTUBE_THUMBNAIL_CAP];
         if(g_videos[i].thumb_pixels) continue;
         (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/mqdefault.jpg",g_videos[i].id);
@@ -207,7 +210,13 @@ static void open_search_dialog(void) {
             if(cp<0x20) continue;
             if(!append_utf8(query,sizeof(query),&used,cp)) break;
         }
-        if(used>0) { snprintf(g_custom_search,sizeof(g_custom_search),"%s",query); g_search_index=0; fetch_feed(); }
+        if(used>0) {
+            snprintf(g_custom_search,sizeof(g_custom_search),"%s",query);
+            g_search_index=0;
+            fetch_feed();
+            g_focus_sidebar=0;
+            g_search_focus=0;
+        }
     }
     (void)sceImeDialogTerm();
 }
@@ -308,13 +317,14 @@ static void fetch_feed(void) {
         int old;
         scePthreadMutexLock(&g_thumb_mutex);
         thumbnail_queue_init(&g_thumb_queue);
+        g_thumb_page=-1;
         for(old=0;old<g_video_count;old++) {
             smarttube_thumbnail_free(g_videos[old].thumb_pixels);
             g_videos[old].thumb_pixels=NULL;
         }
         g_video_count=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
-    } else g_video_count=0;
+    } else { g_video_count=0; g_thumb_page=-1; }
     g_selected=g_scroll=0;
     g_status[0]='\0';
     (void)feed_fetch_search(smarttube_http_transport(),
@@ -582,6 +592,7 @@ int main(int argc,char **argv) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
+        thumbnail_queue_visible();
         g_scroll=(g_selected/8)*8;
         render();
         (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
