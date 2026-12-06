@@ -35,8 +35,8 @@ row_step = macro("TV_SIDEBAR_ROW_STEP")
 row_height = macro("TV_SIDEBAR_ROW_HEIGHT")
 assert row_start + 13 * row_step + row_height <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
 footer = macro("TV_FOOTER_Y")
-assert footer + 7 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
-shelf_bottom_meta = 676 + macro("TV_CARD_HEIGHT") + 78 + 14
+assert footer + 54 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
+shelf_bottom_meta = 600 + macro("TV_CARD_HEIGHT") + 76 + 18
 assert shelf_bottom_meta <= footer, "bottom card metadata collides with the footer"
 
 # The navigation must move in three-column rows, not the former four-column grid.
@@ -54,7 +54,7 @@ assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 3x font scale.
-assert "g_videos[idx].title,23,2,3" in source
+assert "g_videos[idx].title,36,2,2" in source
 assert "g_search_index>=8 && g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
@@ -68,7 +68,7 @@ assert "g_search_overlay" in source and "search_activate" in source
 assert 'text(fb,164,105,"SEARCH"' not in source
 assert 'text(fb,337,105,"PROFILE"' not in source
 assert "compact_stats" in source and "draw_ellipsis" in source
-assert "y+line*29" in source
+assert "y+line*28" in source
 assert "g_show_debug_hud" in source and "g_default_quality" in source
 print("PS4 TV UI polish regression checks passed.")
 
@@ -76,14 +76,17 @@ print("PS4 TV UI polish regression checks passed.")
 assert '#include "font_renderer.h"' in source
 assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" in source
-assert "draw_hero_banner(fb,TV_CARD_X0,132" in source
+assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "rgb(9,11,16)" in source and "rgb(17,21,30)" in source
 assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "#define STB_TRUETYPE_IMPLEMENTATION" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "static const uint8_t font[44][5]" not in source
+assert "TV_FOOTER_Y + 54" in source
 assert "stb_truetype.h" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert 'assets/Roboto.ttf' in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
-assert "draw_round_rect(fb,TV_CARD_X0,982" in source
+assert "draw_round_rect(fb,main_x,982" in source
 assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 print("Premium 1080p UI redesign checks passed.")
