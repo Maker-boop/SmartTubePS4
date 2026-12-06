@@ -648,8 +648,10 @@ static void render_native_player(void) {
     text(fb,100,480,line,2,rgb(190,200,215));
     snprintf(line,sizeof(line),"FILE OPEN CALLS: %u  SUCCESS: %u",g_native_player.file_open_calls,g_native_player.file_open_successes);
     text(fb,100,535,line,2,rgb(190,200,215));
-    text(fb,100,600,"AUDIO VIDEO OUTPUT NOT ENABLED IN THIS DIAGNOSTIC BUILD",2,rgb(255,170,100));
-    text(fb,100,665,"THIS SCREEN REPORTS MODULE INIT SOURCE AND START ERRORS",2,rgb(185,195,210));
+    snprintf(line,sizeof(line),"FILE OPEN ERROR: %d",g_native_player.file_open_error);
+    text(fb,100,585,line,2,rgb(190,200,215));
+    text(fb,100,640,"AUDIO VIDEO OUTPUT NOT ENABLED IN THIS DIAGNOSTIC BUILD",2,rgb(255,170,100));
+    text(fb,100,705,"THIS SCREEN REPORTS MODULE INIT SOURCE AND START ERRORS",2,rgb(185,195,210));
     fill(fb,90,900,1740,2,rgb(55,75,100));
     text(fb,100,955,"X PLAY PAUSE",2,rgb(220,230,245));
     text(fb,520,955,"TRIANGLE LOCAL MP4 TEST",2,rgb(220,230,245));
