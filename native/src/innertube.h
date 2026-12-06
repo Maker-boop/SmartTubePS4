@@ -11,6 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Client identity the live ANDROID_VR endpoint requires. */
 #define INNERTUBE_CLIENT_NAME    "ANDROID_VR"
 #define INNERTUBE_CLIENT_VERSION "1.60.19"
@@ -45,5 +49,9 @@ int32_t innertube_build_search_body(const char *query, char *out, size_t out_cap
  */
 int32_t innertube_parse_search(const char *json, size_t len,
                                innertube_result_t *out);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
 
 #endif /* INNERTUBE_H */
