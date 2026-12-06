@@ -6,6 +6,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#define PLAYER_EVENT_LOG_CAPACITY 8u
+typedef struct player_event_record {
+    volatile uint32_t sequence;
+    volatile int32_t event_id;
+    volatile int32_t source_id;
+    volatile uintptr_t payload_address;
+} player_event_record_t;
+
 typedef struct player_view {
     uint32_t module_id; SceAvPlayerHandle handle;
     smarttube_avplayer_http_file_t http_file;
@@ -27,6 +35,18 @@ typedef struct player_view {
     int source_added, start_called, direct_path_mode;
     int active, visible, paused, last_error;
     char status[128];
+    /* Callback-safe event telemetry. Payload is retained as an address only;
+       event-specific payload layouts are not established by the public SDK. */
+    volatile uint32_t event_log_sequence;
+    volatile uint32_t event_count;
+    volatile uint32_t ready_event_count;
+    volatile int32_t last_event_id;
+    volatile int32_t last_event_source_id;
+    volatile uintptr_t last_event_payload_address;
+    volatile uint32_t ready_wait_ms;
+    volatile int ready_wait_timed_out;
+    player_event_record_t event_log[PLAYER_EVENT_LOG_CAPACITY];
+    int32_t (*start_fn)(SceAvPlayerHandle);
     int32_t (*pause_fn)(SceAvPlayerHandle);
     int32_t (*resume_fn)(SceAvPlayerHandle);
     int32_t (*jump_fn)(SceAvPlayerHandle,uint64_t);
@@ -48,7 +68,7 @@ typedef struct player_view {
     int probe_video_is_ex;
 } player_view_t;
 int player_view_start(player_view_t *,const char *);
-int player_view_start_direct(player_view_t *,const char *);
+int player_view_start_if_ready(player_view_t *);
 int player_view_toggle_pause(player_view_t *);
 int player_view_seek(player_view_t *,int64_t);
 uint64_t player_view_current_time(const player_view_t *);
