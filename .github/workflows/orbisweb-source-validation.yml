@@ -11,6 +11,7 @@ on:
       - ".github/workflows/wpe-ps4-build.yml"
       - "tools/wpe-build-preflight.sh"
       - "wpe/**"
+      - "native/src/innertube.h"
       - "tools/apply_wpe_overlay.py"
       - "validation/**"
       - ".github/workflows/orbisweb-source-validation.yml"
@@ -117,7 +118,19 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only wpe/src/feed_bridge.cpp \
             -Ivalidation/stubs -Iwpe/include -Inative/src \
             $(pkg-config --cflags libsoup-3.0 gio-2.0)
-          echo 'Portable parser and libsoup feed bridge pass host syntax checks (not a PS4 WPE build)'
+          cat > /tmp/innertube-link-smoke.cpp <<'EOF'
+          #include "innertube.h"
+          int main() {
+              char body[512];
+              innertube_result_t result = {};
+              const int n = innertube_build_search_body("link smoke", body, sizeof(body));
+              return n > 0 && innertube_parse_search("{}", 2, &result) >= 0 ? 0 : 1;
+          }
+          EOF
+          cc -std=c99 -Wall -Wextra -Werror -c native/src/innertube.c -Inative/src -o /tmp/innertube.o
+          g++ -std=c++20 -Wall -Wextra -Werror /tmp/innertube-link-smoke.cpp /tmp/innertube.o -Inative/src -o /tmp/innertube-link-smoke
+          /tmp/innertube-link-smoke
+          echo 'Portable parser, C++ bridge syntax, and C/C++ symbol linkage pass host checks (not a PS4 WPE build)'
 
       - name: Parse workflow YAML files
         shell: bash
