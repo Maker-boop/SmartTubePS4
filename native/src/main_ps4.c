@@ -177,7 +177,7 @@ static void *thumbnail_worker_main(void *unused) {
             g_player_resolve_pending=0;
             do_resolve=1;
         }
-        have_job=thumbnail_queue_pop(&g_thumb_queue,&job);
+        have_job=do_resolve?0:thumbnail_queue_pop(&g_thumb_queue,&job);
         scePthreadMutexUnlock(&g_thumb_mutex);
 
         if(do_resolve) {
