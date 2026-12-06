@@ -74,13 +74,13 @@ void complete_pending(PendingSearch *pending)
         return;
     }
 
-    std::string json = "{\\"count\\":" + std::to_string(parsed.count) + ",\\"found\\":" +
-        std::to_string(parsed.found) + ",\\"items\\":[";
+    std::string json = "{\"count\":" + std::to_string(parsed.count) + ",\"found\":" +
+        std::to_string(parsed.found) + ",\"items\":[";
     for (int32_t i = 0; i < parsed.count; ++i) {
         if (i) json.push_back(',');
-        json += "{\\"id\\":";
+        json += "{\"id\":";
         append_json_string(json, parsed.items[i].video_id);
-        json += ",\\"title\\":";
+        json += ",\"title\":";
         append_json_string(json, parsed.items[i].title);
         json.push_back('}');
     }
