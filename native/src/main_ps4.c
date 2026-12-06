@@ -646,12 +646,15 @@ static void render_native_player(void) {
     text(fb,100,425,line,2,rgb(190,200,215));
     snprintf(line,sizeof(line),"POSITION: %llu MS",(unsigned long long)player_view_current_time(&g_native_player));
     text(fb,100,480,line,2,rgb(190,200,215));
+    snprintf(line,sizeof(line),"FILE OPEN CALLS: %u  SUCCESS: %u",g_native_player.file_open_calls,g_native_player.file_open_successes);
+    text(fb,100,535,line,2,rgb(190,200,215));
     text(fb,100,600,"AUDIO VIDEO OUTPUT NOT ENABLED IN THIS DIAGNOSTIC BUILD",2,rgb(255,170,100));
     text(fb,100,665,"THIS SCREEN REPORTS MODULE INIT SOURCE AND START ERRORS",2,rgb(185,195,210));
     fill(fb,90,900,1740,2,rgb(55,75,100));
     text(fb,100,955,"X PLAY PAUSE",2,rgb(220,230,245));
-    text(fb,570,955,"L1 R1 SEEK 10 SEC",2,rgb(220,230,245));
-    text(fb,1280,955,"O STOP BACK",2,rgb(220,230,245));
+    text(fb,520,955,"TRIANGLE LOCAL MP4 TEST",2,rgb(220,230,245));
+    text(fb,1120,955,"L1 R1 SEEK",2,rgb(220,230,245));
+    text(fb,1500,955,"O BACK",2,rgb(220,230,245));
 }
 
 int main(int argc,char **argv) {
@@ -709,6 +712,10 @@ int main(int argc,char **argv) {
 
         if(g_native_player.visible) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
+            else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
+                player_view_stop(&g_native_player);
+                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+            }
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
