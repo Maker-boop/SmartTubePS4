@@ -120,6 +120,8 @@ jobs:
           grep -Fq 'player_view_poll_probe(&g_native_player)' native/src/main_ps4.c
           grep -Fq 'DECODED OUTPUT SUBMISSION DISABLED' native/src/main_ps4.c
           cc -std=c11 -Wall -Wextra -Werror -Inative/src -c validation/avplayer_frame_abi_test.c -o /tmp/avplayer_frame_abi_test.o
+      - name: Verify PS4 1080p TV layout geometry and controls
+        run: python3 validation/tv_layout_test.py
       - name: Build with OpenOrbis toolchain container
         shell: bash
         run: |
