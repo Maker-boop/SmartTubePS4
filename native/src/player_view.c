@@ -3,8 +3,7 @@
 #include <orbis/Sysmodule.h>
 #include <stdio.h>
 #include <string.h>
-/* OpenOrbis v0.5.1 omits this enum entry in some SDK snapshots. */
-#define AVPLAYER_SYSMODULE_ID ((enum OrbisSysModule)0x00A5)
+#define AVPLAYER_SYSMODULE_ID ORBIS_SYSMODULE_AV_PLAYER
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
