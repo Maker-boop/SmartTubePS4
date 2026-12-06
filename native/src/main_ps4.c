@@ -90,11 +90,14 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
         for(dx=0;dx<w;dx++) {
             int sx=(dx*src_w)/w;
             const uint8_t *p=rgba+((size_t)sy*(size_t)src_w+(size_t)sx)*4u;
-            pixel(fb,x+dx,y+dy,OPAQUE|((uint32_t)p[0]<<16)|
-                  ((uint32_t)p[1]<<8)|(uint32_t)p[2]);
+            if(x+dx>=0 && y+dy>=0 && x+dx<SCREEN_W && y+dy<SCREEN_H)
+                fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=OPAQUE|((uint32_t)p[0]<<16)|
+                    ((uint32_t)p[1]<<8)|(uint32_t)p[2];
         }
     }
 }
+static void fetch_feed(void);
+
 static void *thumbnail_worker_main(void *unused) {
     (void)unused;
     for(;;) {
