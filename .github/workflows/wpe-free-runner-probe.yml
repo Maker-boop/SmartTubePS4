@@ -1,9 +1,9 @@
 name: Probe free GitHub-hosted WPE runner
 
 on:
-  push:
+  pull_request:
     branches:
-      - feature/orbisweb-wpe-base
+      - fix/http-transport-api
     paths:
       - ".github/workflows/wpe-free-runner-probe.yml"
   workflow_dispatch:
