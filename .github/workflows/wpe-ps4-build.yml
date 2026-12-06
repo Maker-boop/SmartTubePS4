@@ -233,7 +233,7 @@ jobs:
           }
           with open(sys.argv[1], "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
-              f.write("\\n")
+              f.write("\n")
           PY
           GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \\
             -C "$BUNDLE" stage wpe-runtime-manifest.json
