@@ -93,6 +93,9 @@ jobs:
           grep -q 'soup_message_headers_replace(headers, "Referer", "https://stbp00001/"' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'false && ext::adblock()' vendor/orbisweb/app/src/ui/browser.cpp
           grep -q 'youtube.com/embed/' wpe/ui/index.html
+          grep -q 'role="dialog" aria-modal="true" aria-labelledby="now-playing"' wpe/ui/index.html
+          grep -q 'closePlayerButton.focus()' wpe/ui/index.html
+          grep -q 'if (lastCard && lastCard.isConnected) lastCard.focus()' wpe/ui/index.html
           grep -q 'SMARTTUBE_WPE_FEED_BRIDGE_V1' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'SMARTTUBE_WPE_TLS_BACKEND_V1' vendor/orbisweb/app/CMakeLists.txt
           grep -q 'libgioopenssl.a' vendor/orbisweb/app/CMakeLists.txt
