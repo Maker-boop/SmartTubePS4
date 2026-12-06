@@ -39,16 +39,12 @@ struct PendingSearch {
     SoupSession *session = nullptr;
     SoupMessage *message = nullptr;
     GInputStream *response_stream = nullptr;
-    GByteArray *response_body = nullptr;
+    std::vector<uint8_t> response_body;
 };
 
 void destroy_pending(PendingSearch *pending)
 {
-    if (pending->response_stream) {
-        g_input_stream_close(pending->response_stream, nullptr, nullptr);
-        g_object_unref(pending->response_stream);
-    }
-    if (pending->response_body) g_byte_array_unref(pending->response_body);
+    if (pending->response_stream) g_object_unref(pending->response_stream);
     g_object_unref(pending->message);
     g_object_unref(pending->session);
     g_object_unref(pending->request);
@@ -65,7 +61,7 @@ void complete_pending(PendingSearch *pending)
 {
     const guint status = soup_message_get_status(pending->message);
     const char *data = reinterpret_cast<const char *>(pending->response_body->data);
-    const gsize length = pending->response_body->len;
+    const gsize length = pending->response_body.size();
     if (!data || length == 0) {
         fail_pending(pending, "YouTube search response was empty", static_cast<int>(status));
         return;
@@ -129,7 +125,7 @@ void response_chunk_read(GObject *source, GAsyncResult *result, gpointer user_da
         return;
     }
 
-    g_byte_array_append(pending->response_body, data, static_cast<guint>(length));
+    pending->response_body.insert(pending->response_body.end(), data, data + length);
     g_bytes_unref(chunk);
     read_next_response_chunk(pending);
 }
@@ -219,7 +215,7 @@ void search_finished(GObject *source, GAsyncResult *result, gpointer user_data)
     }
 
     pending->response_stream = stream;
-    pending->response_body = g_byte_array_sized_new(16u * 1024u);
+    pending->response_body.reserve(kBodyLimit);
     read_next_response_chunk(pending);
 }
 
