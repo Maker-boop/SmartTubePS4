@@ -118,7 +118,9 @@ jobs:
           set -euo pipefail
           bash -n tools/wpe-build-preflight.sh
           grep -q 'self-hosted, linux, x64, wpe-ps4' .github/workflows/wpe-ps4-build.yml
-          grep -q 'build-dawn.sh' .github/workflows/wpe-ps4-build.yml
+          grep -q 'WISP_WEBKIT_WEBGPU=0' .github/workflows/wpe-ps4-build.yml
+          grep -q 'WebGPU/Dawn: intentionally disabled' .github/workflows/wpe-ps4-build.yml
+          ! grep -q 'bash "$HOME/wisp/scripts/build-dawn.sh"' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-web-gpu.bin' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-net.bin' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp/smarttube/index.html' .github/workflows/wpe-ps4-build.yml
