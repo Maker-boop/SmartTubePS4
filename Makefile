@@ -54,7 +54,9 @@ sce_sys/param.sfo: Makefile | prepare
 	$(BIN_DIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
 	$(BIN_DIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
 assets/test.mp4: assets/test.mp4.b64
-	base64 -d $< | head -c 2494 > $@
+	base64 -d $< > $@.full
+	head -c 2494 $@.full > $@
+	rm -f $@.full
 	test -s $@
 $(CONTENT_ID).pkg: eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc.prx sce_module/libSceFios2.prx assets/test.mp4 pkg.gp4
 	$(BIN_DIR)/PkgTool.Core pkg_build pkg.gp4 .
