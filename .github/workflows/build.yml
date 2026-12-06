@@ -43,7 +43,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base64 -d assets/test.mp4.b64 | head -c 2494 > /tmp/smarttube-test.mp4
+          base64 -d assets/test.mp4.b64 > /tmp/smarttube-test-full.mp4
+          head -c 2494 /tmp/smarttube-test-full.mp4 > /tmp/smarttube-test.mp4
           test "$(wc -c < /tmp/smarttube-test.mp4)" -eq 2494
           grep -aFq 'ftyp' /tmp/smarttube-test.mp4
           grep -aFq 'avc1' /tmp/smarttube-test.mp4
