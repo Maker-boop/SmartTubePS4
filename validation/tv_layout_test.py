@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Static geometry and controller regression checks for the PS4 TV layout."""
+from pathlib import Path
+import re
+
+source = Path("native/src/main_ps4.c").read_text(encoding="utf-8")
+
+def macro(name):
+    match = re.search(r"^#define " + re.escape(name) + r" (.+)$", source, re.M)
+    assert match, f"missing layout constant: {name}"
+    return int(match.group(1), 0)
+
+assert macro("SCREEN_W") == 1920
+assert macro("SCREEN_H") == 1080
+assert macro("TV_SAFE_HORIZONTAL") == 64
+assert macro("TV_SAFE_VERTICAL") == 44
+assert macro("TV_SIDEBAR_WIDTH") == 380
+assert macro("TV_CARD_WIDTH") == 430
+assert macro("TV_CARD_HEIGHT") == 242
+assert macro("TV_CARD_GAP") == 32
+
+# Evaluate the intended three-column geometry independently of the C preprocessor.
+sidebar = macro("TV_SIDEBAR_WIDTH")
+safe_x = macro("TV_SAFE_HORIZONTAL")
+card_w = macro("TV_CARD_WIDTH")
+gap = macro("TV_CARD_GAP")
+x0 = sidebar + safe_x
+x1 = x0 + card_w + gap
+x2 = x1 + card_w + gap
+assert (x0, x1, x2) == (444, 906, 1368)
+assert x2 + card_w <= macro("SCREEN_W") - safe_x
+
+row_start = macro("TV_SIDEBAR_ROW_START")
+row_step = macro("TV_SIDEBAR_ROW_STEP")
+row_height = macro("TV_SIDEBAR_ROW_HEIGHT")
+assert row_start + 13 * row_step + row_height <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
+footer = macro("TV_FOOTER_Y")
+assert footer + 7 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
+shelf_bottom_meta = 676 + macro("TV_CARD_HEIGHT") + 78 + 14
+assert shelf_bottom_meta <= footer, "bottom card metadata collides with the footer"
+
+# The navigation must move in three-column rows, not the former four-column grid.
+assert "g_selected>=3) g_selected-=3" in source
+assert "g_selected+3<g_video_count) g_selected+=3" in source
+assert "g_selected%3==0" in source
+assert "g_selected%3<2" in source
+
+# Search is reachable with Triangle even from the player sub-view.
+assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
+assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            open_search_dialog();" in source
+
+# Preserve the existing Cross selected-card and Square direct-test launch hooks.
+assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
+assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
+
+# Long titles must wrap within a 430px card at the 3x font scale.
+assert "g_videos[idx].title,23,2,3" in source
+assert "g_search_index==9 || g_search_index==10 || g_search_index==12" in source
+print("PS4 1080p safe-area, three-column geometry, navigation, and player-hook checks passed.")
