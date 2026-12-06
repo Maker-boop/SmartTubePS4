@@ -58,6 +58,11 @@ jobs:
           grep -Fq 'file_size_calls' native/src/player_view.h
           grep -Fq 'file_read_last_return' native/src/player_view.h
           grep -Fq 'ADD SOURCE RC:' native/src/main_ps4.c
+          grep -Fq 'youtubei/v1/player' native/src/ps4_http_transport.c
+          grep -Fq 'innertube_parse_player_response' native/src/main_ps4.c
+          grep -Fq 'avc1' native/src/innertube.c
+          grep -Fq 'mp4a' native/src/innertube.c
+          ! grep -Fq 'signatureCipher' native/src/innertube.c
           grep -Fq 'READY EVENT TIMEOUT - START SKIPPED' native/src/player_view.c
           grep -Fq 'event_replacement.callback=avplayer_event_callback' native/src/player_view.c
           ! grep -Fq 'assets/test.mp4' native/src/main_ps4.c
