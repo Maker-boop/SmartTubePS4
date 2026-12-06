@@ -81,6 +81,10 @@ The GitHub Actions workflow (`.github/workflows/build.yml`) builds the same way 
 `openorbisofficial/toolchain` container and uploads the package as the `SmartTubePS4-v2.9-PKG`
 artifact on every push to `main`.
 
+## Native AvPlayer diagnostic test
+
+On the video grid, press **Square** to open the remote Big Buck Bunny source. In the diagnostic view, press **Triangle** to test the bundled `/app0/assets/test.mp4` H.264/AAC clip. The screen reports how many times the `fileReplacement.open` callback was entered and how many opens succeeded. This verifies source opening and position updates only; decoded video/audio output is still not connected to the display/audio devices.
+
 ## Limitations
 
 - **Never booted on a real console.** The build and the packaging are verified — CI compiles, links
