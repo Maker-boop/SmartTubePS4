@@ -90,6 +90,8 @@ This removes the Dawn/Tint build stage and avoids compiling WebGPU implementatio
 
 After a self-hosted runner has been registered with this repository and labelled wpe-ps4, open Actions → Build SmartTubePS4 WPE PS4 package → Run workflow. Choose a version such as 02.90, set jobs to 1 initially, and enter the reviewed 40-character WebKit and Mesa commit SHAs that match the runner's existing source worktrees. The workflow refuses missing or mismatched SHAs. Keep the runner home and wisp-build between runs or builds restart from scratch.
 
+Important: this workflow currently lives on the WPE integration branch, not the repository's default `main` branch. GitHub only exposes the manual `workflow_dispatch` action after that workflow file exists on the default branch. Therefore the Run workflow control is not available yet. Bringing the WPE workflow to `main` requires a separate reviewed PR and explicit approval; this repair PR does not merge or retarget the integration into `main`.
+
 This workflow is manual and self-hosted. It does not use GitHub's small hosted runners or install/patch a toolchain from an unverified source.
 
 ## Feed bridge safety and TLS registration
