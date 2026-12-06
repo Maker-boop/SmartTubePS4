@@ -391,7 +391,7 @@ static void render(void) {
     /* SmartTube red navigation rail. */
     fill(fb,0,0,sidebar_w,SCREEN_H,rgb(211,47,47));
     fill(fb,0,0,sidebar_w,7,rgb(198,40,40));
-    draw_circle(fb,42,54,25,rgb(198,40,40));
+    draw_circle(fb,42,54,25,(g_focus_sidebar && g_search_focus)?rgb(155,24,24):rgb(198,40,40));
     /* Search glyph in the circular button. */
     draw_circle(fb,39,51,9,rgb(255,255,255));
     draw_circle(fb,39,51,5,rgb(198,40,40));
@@ -403,7 +403,7 @@ static void render(void) {
     for(col=0;col<10;col++) {
         int y=116+col*78;
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(255,224,224);
-        if(g_focus_sidebar && col==g_sidebar_selected) {
+        if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected) {
             fill(fb,12,y,256,58,rgb(178,35,35));
             fill(fb,12,y,4,58,rgb(255,255,255));
         } else if(col==g_sidebar_selected) {
@@ -530,20 +530,30 @@ int main(int argc,char **argv) {
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
         if(g_focus_sidebar) {
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP)
-                g_sidebar_selected=(g_sidebar_selected+9)%10;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN)
-                g_sidebar_selected=(g_sidebar_selected+1)%10;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP) {
+                if(g_search_focus) g_search_focus=0;
+                else if(g_sidebar_selected==0) g_search_focus=1;
+                else g_sidebar_selected=(g_sidebar_selected+9)%10;
+            }
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) {
+                if(g_search_focus) { g_search_focus=0; g_sidebar_selected=0; }
+                else g_sidebar_selected=(g_sidebar_selected+1)%10;
+            }
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) g_focus_sidebar=0;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
-                g_search_index=g_sidebar_selected;
-                fetch_feed();
-                g_focus_sidebar=0;
+                if(g_search_focus) open_search_dialog();
+                else {
+                    g_search_index=g_sidebar_selected;
+                    g_custom_search[0]='\\0';
+                    fetch_feed();
+                    g_focus_sidebar=0;
+                }
             }
         } else {
             if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%4==0) {
                 g_focus_sidebar=1;
                 g_sidebar_selected=0;
+                g_search_focus=0;
             } else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT && g_selected>0) --g_selected;
             if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT && g_selected%4<3 && g_selected+1<g_video_count) ++g_selected;
             if(nav_pressed&ORBIS_PAD_BUTTON_UP && g_selected>=4) g_selected-=4;
@@ -554,17 +564,21 @@ int main(int argc,char **argv) {
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
             g_focus_sidebar=0;
+            g_search_focus=0;
             g_sidebar_selected=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
-            snprintf(g_status,sizeof(g_status),"SEARCH KEYBOARD NOT CONNECTED YET");
+            open_search_dialog();
             g_focus_sidebar=0;
+            g_search_focus=0;
         }
         if(pressed&ORBIS_PAD_BUTTON_L1) {
+            g_custom_search[0]='\\0';
             g_search_index=(g_search_index+9)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
         if(pressed&ORBIS_PAD_BUTTON_R1) {
+            g_custom_search[0]='\\0';
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
