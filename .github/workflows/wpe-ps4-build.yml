@@ -1,24 +1,30 @@
 name: Build SmartTubePS4 WPE PS4 package
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/wpe-ps4-build.yml"
+      - "tools/wpe-build-preflight.sh"
+      - "tools/apply_wpe_overlay.py"
+      - "vendor/orbisweb/**"
   workflow_dispatch:
     inputs:
       version:
-        description: "Package version (XX.YY), for example 02.90"
+        description: "Package version (XX.YY)"
         required: true
         default: "02.90"
         type: string
       jobs:
-        description: "Parallel compile jobs (1 is the conservative starting point)"
+        description: "Parallel compile jobs (1-2)"
         required: true
-        default: "1"
+        default: "2"
         type: string
       webkit_sha:
-        description: "Reviewed 40-character commit SHA checked out in ~/wisp-build/src/WebKit"
+        description: "Reviewed 40-character WebKit commit SHA"
         required: true
         type: string
       mesa_sha:
-        description: "Reviewed 40-character commit SHA checked out in ~/wisp-build/src/mesa"
+        description: "Reviewed 40-character Mesa commit SHA"
         required: true
         type: string
 
@@ -31,37 +37,141 @@ concurrency:
 
 jobs:
   build-wpe-ps4:
-    name: Cross-build WPE and package all PS4 processes
-    runs-on: [self-hosted, linux, x64, wpe-ps4]
-    timeout-minutes: 1440
+    name: Cloud trial — WPE cross-build and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
     env:
-      WISP_JOBS: ${{ inputs.jobs }}
-      # build-media.sh otherwise defaults to six concurrent jobs, which defeats a low-memory setting.
-      WISP_MEDIA_JOBS: ${{ inputs.jobs }}
-      WISP_VERSION: ${{ inputs.version }}
-      WISP_WEBKIT_SHA: ${{ inputs.webkit_sha }}
-      WISP_MESA_SHA: ${{ inputs.mesa_sha }}
+      WB: /mnt/wisp-build
+      PSB: /mnt/ps4kit-build
+      PS4_KIT_DIR: /mnt/ps4-kit
+      PS4_KIT_BUILD_DIR: /mnt/ps4kit-build
+      WISP_JOBS: ${{ inputs.jobs || '2' }}
+      WISP_MEDIA_JOBS: ${{ inputs.jobs || '2' }}
+      WISP_VERSION: ${{ inputs.version || '02.90' }}
+      WISP_WEBKIT_SHA: ${{ inputs.webkit_sha || '' }}
+      WISP_MESA_SHA: ${{ inputs.mesa_sha || '' }}
+      CCACHE_DIR: /mnt/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 8G
     steps:
+      - name: Reclaim runner disk before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android
+          if command -v docker >/dev/null 2>&1; then
+            sudo docker system prune --all --force --volumes || true
+          fi
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+          mkdir -p /mnt/wisp-build /mnt/ps4kit-build /mnt/ccache /mnt/ccache-bin
+          df -h / /mnt
+
+      - name: Create 16 GiB swapfile when supported
+        shell: bash
+        run: |
+          set -euo pipefail
+          swapfile=/mnt/wpe-swapfile
+          available_kb="$(df -Pk /mnt | awk 'NR==2 {print $4}')"
+          required_kb=$((17 * 1024 * 1024))
+          if (( available_kb < required_kb )); then
+            echo "::warning::Insufficient /mnt capacity for 16 GiB swap (available: ${available_kb} KiB)."
+            exit 0
+          fi
+          if sudo fallocate -l 16G "$swapfile" && sudo chmod 600 "$swapfile" && sudo mkswap "$swapfile" && sudo swapon "$swapfile"; then
+            free -h
+            swapon --show
+          else
+            echo "::warning::Runner did not permit enabling the 16 GiB swapfile."
+            sudo rm -f "$swapfile"
+          fi
+
       - name: Checkout SmartTubePS4 and pinned OrbisWeb
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Validate provisioned runner and immutable pins
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /mnt/ccache
+          key: ${{ runner.os }}-wpe-ccache-ps4kit-a4f7bfb-webkit-${{ inputs.webkit_sha || 'cloud-trial' }}-mesa-${{ inputs.mesa_sha || 'cloud-trial' }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-wpe-ccache-ps4kit-a4f7bfb-webkit-${{ inputs.webkit_sha || 'cloud-trial' }}-mesa-${{ inputs.mesa_sha || 'cloud-trial' }}-
+
+      - name: Install ccache and add compiler wrappers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ccache
+          fi
+          for compiler in clang-21 clang++-21; do
+            ln -sf "$(command -v ccache)" "/mnt/ccache-bin/$compiler"
+          done
+          echo "/mnt/ccache-bin" >> "$GITHUB_PATH"
+          ccache --show-config
+
+      - name: Apply low-footprint Release flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          env_file = Path("vendor/orbisweb/scripts/env.sh")
+          webkit_file = Path("vendor/orbisweb/scripts/build-webkit.sh")
+          a, b = env_file.read_text(), webkit_file.read_text()
+          if " -O2 -g1)" in a:
+              a = a.replace(" -O2 -g1)", " -O2 -g0)", 1)
+          elif " -O2 -g0)" not in a:
+              raise SystemExit("Wisp dependency -g1 flag not found")
+          if 'SIZE_FLAGS="-O2 -DNDEBUG' in b:
+              b = b.replace('SIZE_FLAGS="-O2 -DNDEBUG', 'SIZE_FLAGS="-O2 -g0 -DNDEBUG', 1)
+          elif 'SIZE_FLAGS="-O2 -g0 -DNDEBUG' not in b:
+              raise SystemExit("WebKit Release SIZE_FLAGS not found")
+          env_file.write_text(a)
+          webkit_file.write_text(b)
+          print("Applied -g0 to dependency and WebKit Release compiler flags.")
+          PY
+
+      - name: Point WPE build tree at /mnt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ln -sfn "$GITHUB_WORKSPACE/vendor/orbisweb" "$HOME/wisp"
+          ln -sfn /mnt/ps4-kit "$HOME/ps4-kit"
+          {
+            echo "WB=/mnt/wisp-build"
+            echo "PSB=/mnt/ps4kit-build"
+            echo "PS4_KIT_DIR=/mnt/ps4-kit"
+            echo "PS4_KIT_BUILD_DIR=/mnt/ps4kit-build"
+            echo "WISP=$HOME/wisp"
+            echo "WISP_JOBS=2"
+            echo "WISP_MEDIA_JOBS=2"
+            echo "CCACHE_DIR=/mnt/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_MAXSIZE=8G"
+          } >> "$GITHUB_ENV"
+
+      - name: Validate cloud capacity, toolchain and immutable pins
         shell: bash
         run: |
           set -euo pipefail
           [[ "$WISP_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Version must be XX.YY"; exit 1; }
-          [[ "$WISP_JOBS" =~ ^[1-8]$ ]] || { echo "Jobs must be 1-8"; exit 1; }
-          [[ "$WISP_WEBKIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "webkit_sha must be a full 40-character commit SHA"; exit 1; }
-          [[ "$WISP_MESA_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "mesa_sha must be a full 40-character commit SHA"; exit 1; }
+          [[ "$WISP_JOBS" =~ ^[1-2]$ ]] || { echo "Jobs must be 1-2"; exit 1; }
+          [[ "$WISP_WEBKIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "webkit_sha must be a full 40-character SHA"; exit 1; }
+          [[ "$WISP_MESA_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "mesa_sha must be a full 40-character SHA"; exit 1; }
+          free -h
+          df -h /mnt
           bash tools/wpe-build-preflight.sh | tee wpe-preflight.txt
-          actual_webkit="$(git -C "$HOME/wisp-build/src/WebKit" rev-parse HEAD)"
-          actual_mesa="$(git -C "$HOME/wisp-build/src/mesa" rev-parse HEAD)"
-          test "$actual_webkit" = "$WISP_WEBKIT_SHA" || { echo "WebKit SHA mismatch: expected $WISP_WEBKIT_SHA, found $actual_webkit"; exit 1; }
-          test "$actual_mesa" = "$WISP_MESA_SHA" || { echo "Mesa SHA mismatch: expected $WISP_MESA_SHA, found $actual_mesa"; exit 1; }
-          echo "Immutable WebKit and Mesa source pins verified."
+          actual_webkit="$(git -C "$WB/src/WebKit" rev-parse HEAD)"
+          actual_mesa="$(git -C "$WB/src/mesa" rev-parse HEAD)"
+          test "$actual_webkit" = "$WISP_WEBKIT_SHA"
+          test "$actual_mesa" = "$WISP_MESA_SHA"
 
       - name: Prepare upstream build tree
         shell: bash
@@ -71,7 +181,7 @@ jobs:
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/setup-tree.sh"
 
-      - name: Build static dependency sysroot
+      - name: Build static dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -86,11 +196,9 @@ jobs:
           test -s "$WISP_SYSROOT/lib/libgioopenssl.a"
           test -s "$WISP_SYSROOT/lib/libsoup-3.0.a"
           "$WB/host/bin/ps4-pkg-config" --exists gio-2.0 gio-unix-2.0 gmodule-2.0 libsoup-3.0
-          "$WB/host/bin/ps4-pkg-config" --cflags-only-I libsoup-3.0
           nm_tool="llvm-nm-$CLANG_VER"
           command -v "$nm_tool"
           "$nm_tool" --defined-only "$WISP_SYSROOT/lib/libgioopenssl.a" | grep -Eq '[[:space:]]g_io_openssl_load$'
-          echo "PS4 libsoup 3 and the expected static OpenSSL GIO load symbol are present"
 
       - name: Build Mesa EGL GLES and Zink
         shell: bash
@@ -99,17 +207,14 @@ jobs:
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/build-mesa.sh" 2>&1 | tee "$WISP_LOGS/smarttube-mesa.log"
 
-      - name: Build GStreamer and FFmpeg media stack
+      - name: Build GStreamer and FFmpeg
         shell: bash
         run: |
           set -euo pipefail
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/build-media.sh" 2>&1 | tee "$WISP_LOGS/smarttube-media.log"
 
-      # WebGPU is deliberately omitted from the first YouTube-focused package.
-      # The app's CMake logic treats Dawn/WebGPU as optional; WebGL, media and JIT stay enabled.
-
-      - name: Build and pack standard WPE WebKit
+      - name: Build standard WebKit
         shell: bash
         run: |
           set -euo pipefail
@@ -117,7 +222,7 @@ jobs:
           bash "$HOME/wisp/scripts/build-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit.log"
           bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-pack.log"
 
-      - name: Build and pack GPU WebKit variant
+      - name: Build GPU WebKit variant
         shell: bash
         run: |
           set -euo pipefail
@@ -127,137 +232,76 @@ jobs:
           ! grep -q -- "-DHAVE_WEBGPU_IMPLEMENTATION=1" "$WB/build/webkit-jit/CMakeCache.txt"
           WISP_WEBKIT_JIT=1 bash "$HOME/wisp/scripts/pack-webkit.sh" 2>&1 | tee "$WISP_LOGS/smarttube-webkit-jit-pack.log"
 
-      - name: Fetch runtime fonts
+      - name: Fetch fonts and build four PS4 processes
         shell: bash
         run: |
           set -euo pipefail
           source "$HOME/wisp/scripts/env.sh"
           bash "$HOME/wisp/scripts/get-noto-fonts.sh"
-
-      - name: Build four PS4 processes and package runtime assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$HOME/wisp/scripts/env.sh"
           python3 "$GITHUB_WORKSPACE/tools/apply_wpe_overlay.py"
           WISP_VERSION="$WISP_VERSION" bash "$HOME/wisp/app/build.sh" 2>&1 | tee "$WISP_LOGS/smarttube-app-package.log"
 
-      - name: Verify all executables and runtime assets
+      - name: Verify package and export reusable runtime bundle
         shell: bash
         run: |
           set -euo pipefail
           source "$HOME/wisp/scripts/env.sh"
           STAGE="$WB/build/app/stage"
           PKG="$HOME/wisp/out/OrbisWeb-v$WISP_VERSION.pkg"
-          for f in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do
-            test -s "$STAGE/$f"
-            file "$STAGE/$f" || true
-          done
+          for f in eboot.bin wisp-web.bin wisp-web-gpu.bin wisp-net.bin; do test -s "$STAGE/$f"; done
           test -s "$STAGE/wisp/smarttube/index.html"
           find "$STAGE/wisp" -maxdepth 1 -type f -name 'icudt*l.dat' -print -quit | grep -q .
           test -s "$STAGE/wisp/cacert.pem"
           test -s "$STAGE/wisp/fonts.conf"
           test -s "$STAGE/wisp/fonts/noto/NotoSansCJK-Regular.ttc"
           test -s "$PKG"
-          mkdir -p "$GITHUB_WORKSPACE/wpe-output/logs"
+          mkdir -p "$GITHUB_WORKSPACE/wpe-output/logs" "$GITHUB_WORKSPACE/wpe-runtime-export"
           cp "$PKG" "$GITHUB_WORKSPACE/wpe-output/"
           cp "$WISP_LOGS"/smarttube-*.log "$GITHUB_WORKSPACE/wpe-output/logs/"
-          {
-            echo "SmartTubePS4 WPE cross-build"
-            echo "OrbisWeb: $(git -C vendor/orbisweb rev-parse HEAD)"
-            echo "ps4-kit: $(git -C "$HOME/ps4-kit" rev-parse HEAD)"
-            echo "WebKit: $(git -C "$WB/src/WebKit" rev-parse HEAD)"
-            echo "Required WebKit SHA input: $WISP_WEBKIT_SHA"
-            echo "Mesa Zink: $(git -C "$WB/src/mesa" rev-parse HEAD)"
-            echo "Required Mesa SHA input: $WISP_MESA_SHA"
-            # Record dirty/untracked state too: Mesa carries a deliberate local patch,
-            # so HEAD SHAs alone do not fully identify the source actually compiled.
-            for source_tree in "$HOME/ps4-kit" "$WB/src/WebKit" "$WB/src/mesa"; do
-              label="$(basename "$source_tree")"
-              status_file="$GITHUB_WORKSPACE/wpe-output/${label}-git-status.txt"
-              git -C "$source_tree" status --porcelain=v1 --untracked-files=all > "$status_file"
-              diff_hash="$(git -C "$source_tree" diff --binary HEAD | sha256sum | awk '{print $1}')"
-              # git diff omits untracked files. Hash every tracked and non-ignored
-              # untracked source file as well, in stable path order.
-              files_manifest="$GITHUB_WORKSPACE/wpe-output/${label}-source-files.sha256"
-              while IFS= read -r -d '' relative_path; do
-                sha256sum "$source_tree/$relative_path"
-              done < <(git -C "$source_tree" ls-files --cached --others --exclude-standard -z | sort -z) > "$files_manifest"
-              files_hash="$(sha256sum "$files_manifest" | awk '{print $1}')"
-              echo "$label tracked-diff SHA256: $diff_hash"
-              echo "$label source-file manifest SHA256: $files_hash"
-              echo "$label source-file manifest: $files_manifest"
-              echo "$label working-tree status: $status_file"
-            done
-            echo "WISP_VERSION: $WISP_VERSION"
-            echo "WISP_JOBS: $WISP_JOBS"
-            echo "WebKit media: enabled (GStreamer/FFmpeg/MSE)"
-            echo "GPU WebGL: enabled"
-            echo "JavaScript JIT: enabled in GPU web process"
-            echo "WebGPU/Dawn: intentionally disabled for first YouTube-focused build"
-            echo "PS4 target: $PS4_TARGET"
-            echo "Package: $(basename "$PKG")"
-            echo "SHA256: $(sha256sum "$PKG" | awk '{print $1}')"
-            echo "Executables: eboot.bin, wisp-web.bin, wisp-web-gpu.bin, wisp-net.bin"
-            echo "Runtime assets: ICU, Noto fonts, fontconfig, CA certificates, WebKit data, SmartTube page"
-            echo "Package identity: upstream OrbisWeb smoke-test identity; final SmartTube branding is a later gate"
-          } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
-
-      - name: Export reusable SmartTube WPE runtime bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$HOME/wisp/scripts/env.sh"
-          STAGE="$WB/build/app/stage"
-          BUNDLE="$GITHUB_WORKSPACE/wpe-runtime-export"
-          test -s "$STAGE/eboot.bin"
-          test -s "$STAGE/wisp-web.bin"
-          test -s "$STAGE/wisp-web-gpu.bin"
-          test -s "$STAGE/wisp-net.bin"
-          test -s "$STAGE/wisp/smarttube/index.html"
-          mkdir -p "$BUNDLE"
-          cp -a "$STAGE" "$BUNDLE/stage"
-          python3 - "$BUNDLE/wpe-runtime-manifest.json" <<'PY'
+          cp -a "$STAGE" "$GITHUB_WORKSPACE/wpe-runtime-export/stage"
+          python3 - "$GITHUB_WORKSPACE/wpe-runtime-export/wpe-runtime-manifest.json" <<'PY'
           import json, subprocess, sys
           manifest = {
               "schema_version": 1,
-              "orbisweb_commit": subprocess.check_output(
-                  ["git", "-C", "vendor/orbisweb", "rev-parse", "HEAD"], text=True
-              ).strip(),
+              "orbisweb_commit": subprocess.check_output(["git", "-C", "vendor/orbisweb", "rev-parse", "HEAD"], text=True).strip(),
               "webkit_version": "2.54.2",
-              "source_commit": subprocess.check_output(
-                  ["git", "rev-parse", "HEAD"], text=True
-              ).strip(),
+              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "smarttube_host_bridge": True,
               "feed_bridge": True,
               "processes": ["eboot.bin", "wisp-web.bin", "wisp-web-gpu.bin", "wisp-net.bin"]
           }
           with open(sys.argv[1], "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
-              f.write("\n")
+              f.write("\\n")
           PY
-          GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \
-            -C "$BUNDLE" stage wpe-runtime-manifest.json
-          sha256sum "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz" \
-            > "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v${WISP_VERSION}.tar.gz.sha256"
+          GZIP=-1 tar -czf "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v$WISP_VERSION.tar.gz" -C "$GITHUB_WORKSPACE/wpe-runtime-export" stage wpe-runtime-manifest.json
+          sha256sum "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v$WISP_VERSION.tar.gz" > "$GITHUB_WORKSPACE/wpe-output/SmartTubePS4-WPE-runtime-v$WISP_VERSION.tar.gz.sha256"
+          {
+            echo "WISP_JOBS=$WISP_JOBS"
+            echo "WISP_MEDIA_JOBS=$WISP_MEDIA_JOBS"
+            echo "Release debug symbols: -g0"
+            echo "ccache:"
+            ccache --show-stats
+            echo "Package SHA256: $(sha256sum "$PKG" | awk '{print $1}')"
+          } > "$GITHUB_WORKSPACE/wpe-output/build-manifest.txt"
 
-      - name: Collect logs even after a failed build stage
+      - name: Collect logs and resource diagnostics
         if: always()
         shell: bash
         run: |
           mkdir -p wpe-output/logs
-          if test -d "$HOME/wisp-build/logs"; then
-            cp "$HOME/wisp-build/logs"/smarttube-*.log wpe-output/logs/ 2>/dev/null || true
-          fi
+          if test -d "$WB/logs"; then cp "$WB/logs"/smarttube-*.log wpe-output/logs/ 2>/dev/null || true; fi
+          if command -v ccache >/dev/null 2>&1; then ccache --show-stats > wpe-output/ccache-stats.txt 2>&1 || true; fi
+          free -h > wpe-output/memory-at-end.txt 2>&1 || true
+          df -h /mnt > wpe-output/disk-at-end.txt 2>&1 || true
 
-      - name: Upload WPE build outputs and logs
+      - name: Upload WPE cloud trial logs and package artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SmartTubePS4-WPE-PS4-${{ inputs.version }}
+          name: SmartTubePS4-WPE-PS4-cloud-${{ inputs.version || '02.90' }}
           if-no-files-found: warn
           retention-days: 30
           path: |
             wpe-output/*
             wpe-preflight.txt
-
