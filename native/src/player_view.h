@@ -13,6 +13,18 @@ typedef struct player_view {
     uint32_t file_open_calls;
     uint32_t file_open_successes;
     int32_t file_open_error;
+    int32_t file_open_last_return;
+    uint32_t file_close_calls;
+    int32_t file_close_last_return;
+    uint32_t file_read_calls;
+    int32_t file_read_last_return;
+    uint64_t file_read_last_offset;
+    uint32_t file_read_last_length;
+    uint32_t file_size_calls;
+    uint64_t file_size_last_return;
+    int32_t add_source_error;
+    int32_t start_error;
+    int source_added, start_called, direct_path_mode;
     int active, visible, paused, last_error;
     char status[128];
     int32_t (*pause_fn)(SceAvPlayerHandle);
@@ -36,6 +48,7 @@ typedef struct player_view {
     int probe_video_is_ex;
 } player_view_t;
 int player_view_start(player_view_t *,const char *);
+int player_view_start_direct(player_view_t *,const char *);
 int player_view_toggle_pause(player_view_t *);
 int player_view_seek(player_view_t *,int64_t);
 uint64_t player_view_current_time(const player_view_t *);
