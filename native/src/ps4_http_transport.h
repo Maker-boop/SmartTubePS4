@@ -10,6 +10,11 @@
 const feed_transport_t *smarttube_http_transport(void);
 void smarttube_http_transport_shutdown(void);
 
+/* Bounded HTTPS POST to the public InnerTube player endpoint. */
+int32_t smarttube_innertube_player_post(const char *body, size_t body_len,
+                                        char *out, size_t out_cap,
+                                        size_t *out_size, int32_t *http_status);
+
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
                                      size_t out_cap, size_t *out_size);
