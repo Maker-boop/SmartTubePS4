@@ -87,6 +87,8 @@ assert "stb_truetype.h" in Path("native/src/font_renderer.c").read_text(encoding
 assert 'assets/Roboto.ttf' in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "draw_round_rect(fb,main_x,982" in source
+assert "draw_round_rect(fb,main_x,yy,1412,76,16" in source
+assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
 assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 print("Premium 1080p UI redesign checks passed.")

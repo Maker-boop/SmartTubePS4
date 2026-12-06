@@ -580,7 +580,7 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     char views[64],published[48];
     int i;
     draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(35,43,59));
-    draw_round_rect(fb,x+1,y+1,w-2,h-2,17,rgb(22,27,38));
+    draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(22,27,38));
     if(g_video_count>0) {
         const uint8_t *thumb=NULL;int tw=0,th=0;
         if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
@@ -765,9 +765,9 @@ static void render(void) {
         text(fb,main_x,188,"Tune the living-room experience",1,rgb(147,160,180));
         for(k=0;k<4;k++) {
             int yy=238+k*112;
-            if(k==g_setting_selected)draw_round_rect(fb,main_x,yy,1412,78,16,rgb(31,39,55));
-            else draw_round_rect(fb,main_x,yy,1412,78,16,rgb(17,21,30));
-            draw_round_rect(fb,main_x,yy,1,78,1,rgb(35,43,59));
+            if(k==g_setting_selected)draw_round_rect(fb,main_x,yy,1412,76,16,rgb(31,39,55));
+            else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(17,21,30));
+            draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
             text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
             text(fb,main_x+22,yy+43,descriptions[k],1,rgb(147,160,180));
             draw_pill(fb,main_x+1412-220,yy+20,176,38,
