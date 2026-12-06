@@ -60,7 +60,7 @@ void fail_pending(PendingSearch *pending, const char *message, int status)
 void complete_pending(PendingSearch *pending)
 {
     const guint status = soup_message_get_status(pending->message);
-    const char *data = reinterpret_cast<const char *>(pending->response_body->data);
+    const char *data = reinterpret_cast<const char *>(pending->response_body.data());
     const gsize length = pending->response_body.size();
     if (!data || length == 0) {
         fail_pending(pending, "YouTube search response was empty", static_cast<int>(status));
@@ -119,7 +119,7 @@ void response_chunk_read(GObject *source, GAsyncResult *result, gpointer user_da
         return;
     }
 
-    if (length > kBodyLimit - pending->response_body->len) {
+    if (length > kBodyLimit - pending->response_body.size()) {
         g_bytes_unref(chunk);
         fail_pending(pending, "YouTube search response exceeded the 1 MiB limit", 413);
         return;
