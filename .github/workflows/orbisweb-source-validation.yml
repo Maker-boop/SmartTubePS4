@@ -127,6 +127,10 @@ jobs:
           ! grep -q 'bash "$HOME/wisp/scripts/build-dawn.sh"' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-web-gpu.bin' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp-net.bin' .github/workflows/wpe-ps4-build.yml
+          grep -q 'webkit_sha' .github/workflows/wpe-ps4-build.yml
+          grep -q 'mesa_sha' .github/workflows/wpe-ps4-build.yml
+          grep -q 'WISP_MEDIA_JOBS: ${{ inputs.jobs }}' .github/workflows/wpe-ps4-build.yml
+          grep -q 'g_io_openssl_load' .github/workflows/wpe-ps4-build.yml
           grep -q 'wisp/smarttube/index.html' .github/workflows/wpe-ps4-build.yml
           grep -q '24 GiB' docs/WPE_BUILD_ENVIRONMENT.md
           echo 'WPE build gate syntax and required process/package checks verified'
