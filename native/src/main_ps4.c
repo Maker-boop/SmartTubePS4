@@ -515,7 +515,7 @@ static void render(void) {
         int y=188+col*56;
         uint32_t fg=(col==g_sidebar_selected)?rgb(255,255,255):rgb(190,190,190);
         if(g_focus_sidebar && !g_search_focus && col==g_sidebar_selected)
-            draw_round_rect(fb,48,y,300,50,12,rgb(76,76,76));
+            draw_round_rect(fb,64,y,284,50,12,rgb(76,76,76));
         draw_nav_icon(fb,68,y+13,col%10,fg);
         text(fb,112,y+18,g_nav_labels[col],2,fg);
     }
@@ -595,11 +595,11 @@ static void render(void) {
             text(fb,920,450,"TRY ANOTHER CATEGORY",2,rgb(160,160,160));
         }
     }
-    fill(fb,444,1018,1412,1,rgb(55,55,55));
-    text(fb,444,1030,"CROSS SELECT",1,rgb(165,165,165));
-    text(fb,590,1030,"CIRCLE BACK",1,rgb(165,165,165));
-    text(fb,730,1030,"TRIANGLE SEARCH",1,rgb(165,165,165));
-    if(g_player_status[0]) text_clipped(fb,1050,1030,g_player_status,1,rgb(245,205,90),1760);
+    fill(fb,444,1008,1412,1,rgb(55,55,55));
+    text(fb,444,1020,"CROSS SELECT",1,rgb(165,165,165));
+    text(fb,590,1020,"CIRCLE BACK",1,rgb(165,165,165));
+    text(fb,730,1020,"TRIANGLE SEARCH",1,rgb(165,165,165));
+    if(g_player_status[0]) text_clipped(fb,1050,1020,g_player_status,1,rgb(245,205,90),1760);
 }
 static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
