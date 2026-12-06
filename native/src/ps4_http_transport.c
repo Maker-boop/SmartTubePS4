@@ -285,7 +285,7 @@ static int header_content_range_total(const char *headers,uint64_t *total)
     if(!headers || !total) return -1;
     while(*p) {
         const char *line=p,*colon;
-        while(*p && *p!='\\r' && *p!='\\n') p++;
+        while(*p && *p!='\r' && *p!='\n') p++;
         colon=memchr(line,':',(size_t)(p-line));
         if(colon && (size_t)(colon-line)==13 &&
            strncasecmp(line,"Content-Range",13)==0) {
@@ -301,7 +301,7 @@ static int header_content_range_total(const char *headers,uint64_t *total)
             if(digits) { *total=x; return 0; }
             return -1;
         }
-        while(*p=='\\r'||*p=='\\n') p++;
+        while(*p=='\r'||*p=='\n') p++;
     }
     return -1;
 }
@@ -323,7 +323,7 @@ static int32_t avplayer_http_request(const char *url,int method,
     rc=ssl_stage_init(); if(rc<0) return rc;
     rc=http_stage_init(); if(rc<0) return rc;
 
-    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,
+    template_id=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                                       ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0) { rc=template_id; goto done; }
     rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);
@@ -336,6 +336,10 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(conn_id<0) { rc=conn_id; goto done; }
     request_id=sceHttpCreateRequestWithURL(conn_id,method,url,0);
     if(request_id<0) { rc=request_id; goto done; }
+    rc=sceHttpAddRequestHeader(request_id,"User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",0);
+    if(rc<0) goto done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept","*/*",0);
+    if(rc<0) goto done;
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);
     if(rc<0) goto done;
     if(range) {
@@ -393,13 +397,15 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=0;
     rc=ssl_stage_init(); if(rc<0) return rc;
     rc=http_stage_init(); if(rc<0) return rc;
-    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
+    template_id=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0) { rc=template_id; goto done; }
     rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US); if(rc<0) goto done;
     rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US); if(rc<0) goto done;
     rc=sceHttpSetAutoRedirect(template_id,1); if(rc<0) goto done;
     conn_id=sceHttpCreateConnectionWithURL(template_id,url,0); if(conn_id<0) { rc=conn_id; goto done; }
     request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0); if(request_id<0) { rc=request_id; goto done; }
+    rc=sceHttpAddRequestHeader(request_id,"User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",0); if(rc<0) goto done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept","*/*",0); if(rc<0) goto done;
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0); if(rc<0) goto done;
     rc=sceHttpAddRequestHeader(request_id,"Range","bytes=0-0",0); if(rc<0) goto done;
     rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
@@ -433,9 +439,14 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     memset(file,0,sizeof(*file));
     if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
     (void)snprintf(file->url,sizeof(file->url),"%s",url);
-    rc=avplayer_http_request(file->url,ORBIS_METHOD_HEAD,NULL,NULL,0,&size);
-    if(rc<0 || size==0) rc=avplayer_http_probe_range(file->url,&size);
-    if(rc<0 || size==0) { file->url[0]='\\0'; return rc<0?rc:-1; }
+
+    /* Probe with GET Range: bytes=0-0, never HEAD. Some media CDNs reject
+       HEAD even when their normal ranged GET endpoint is accessible. */
+    rc=avplayer_http_probe_range(file->url,&size);
+    if(rc<0 || size==0) {
+        file->url[0]='\0';
+        return rc<0?rc:-1;
+    }
     file->size=size;
     file->opened=1;
     return 0;
