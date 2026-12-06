@@ -58,6 +58,12 @@ static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
+/* Resolver work runs on the existing background worker so SceHttp does not
+   block controller navigation. All fields below are protected by g_thumb_mutex. */
+static int g_player_resolve_pending, g_player_resolve_done;
+static char g_player_resolve_video_id[INNERTUBE_ID_CAP];
+static char g_player_resolve_url[INNERTUBE_STREAM_URL_CAP];
+static char g_player_resolve_message[STATUS_CAPACITY];
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -103,18 +109,89 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
 static void fetch_feed(void);
 static void render(void);
 
+
+static int resolve_youtube_stream(const char *video_id,char *url,size_t url_cap,
+                                  char *message,size_t message_cap) {
+    char request_body[512];
+    char *response;
+    size_t response_size=0;
+    int32_t request_len,http_status=0;
+    innertube_stream_t stream;
+    int32_t rc;
+    const size_t response_cap=1024u*1024u;
+    if(!url || url_cap==0 || !message || message_cap==0) return -1;
+    url[0]='\0'; message[0]='\0';
+    request_len=innertube_build_player_body(video_id,request_body,sizeof(request_body));
+    if(request_len<=0) {
+        snprintf(message,message_cap,"INVALID YOUTUBE VIDEO ID");
+        return -1;
+    }
+    response=(char *)malloc(response_cap);
+    if(!response) {
+        snprintf(message,message_cap,"PLAYER RESPONSE OUT OF MEMORY");
+        return -1;
+    }
+    rc=smarttube_innertube_player_post(request_body,(size_t)request_len,
+                                        response,response_cap,&response_size,&http_status);
+    if(rc<0) {
+        snprintf(message,message_cap,"INNERTUBE HTTP %d RC %d",http_status,rc);
+        free(response);
+        return rc;
+    }
+    rc=innertube_parse_player_response(response,response_size,&stream);
+    free(response);
+    if(rc==-2) {
+        snprintf(message,message_cap,"VIDEO NOT PLAYABLE / LOGIN OR AGE GATE");
+        return rc;
+    }
+    if(rc<0) {
+        snprintf(message,message_cap,"NO DIRECT MUXED H264/AAC MP4 FORMAT");
+        return rc;
+    }
+    if(strlen(stream.url)>=url_cap) {
+        snprintf(message,message_cap,"RESOLVED STREAM URL TOO LONG");
+        return -1;
+    }
+    snprintf(url,url_cap,"%s",stream.url);
+    if(stream.height)
+        snprintf(message,message_cap,"RESOLVED %up H264/AAC MP4",stream.height);
+    else
+        snprintf(message,message_cap,"RESOLVED H264/AAC MP4");
+    return 0;
+}
+
 static void *thumbnail_worker_main(void *unused) {
     (void)unused;
     for(;;) {
         thumbnail_job_t job;
-        int have_job;
+        int have_job,do_resolve=0;
+        char resolve_id[INNERTUBE_ID_CAP];
         uint8_t *encoded=NULL, *decoded=NULL;
         size_t encoded_size=0;
         int width=0,height=0,i;
+        resolve_id[0]='\0';
         scePthreadMutexLock(&g_thumb_mutex);
         if(!g_thumb_running) { scePthreadMutexUnlock(&g_thumb_mutex); break; }
+        if(g_player_resolve_pending) {
+            snprintf(resolve_id,sizeof(resolve_id),"%s",g_player_resolve_video_id);
+            g_player_resolve_pending=0;
+            do_resolve=1;
+        }
         have_job=thumbnail_queue_pop(&g_thumb_queue,&job);
         scePthreadMutexUnlock(&g_thumb_mutex);
+
+        if(do_resolve) {
+            char url[INNERTUBE_STREAM_URL_CAP];
+            char message[STATUS_CAPACITY];
+            int rc=resolve_youtube_stream(resolve_id,url,sizeof(url),message,sizeof(message));
+            scePthreadMutexLock(&g_thumb_mutex);
+            if(rc==0) snprintf(g_player_resolve_url,sizeof(g_player_resolve_url),"%s",url);
+            else g_player_resolve_url[0]='\0';
+            snprintf(g_player_resolve_message,sizeof(g_player_resolve_message),"%s",message);
+            g_player_resolve_done=1;
+            scePthreadMutexUnlock(&g_thumb_mutex);
+            continue;
+        }
         if(!have_job) { (void)sceKernelUsleep(12000); continue; }
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
         if(encoded &&
@@ -318,13 +395,27 @@ static int add_video(const innertube_video_t *item) {
 /* Local test-media playback is retired. The next milestone resolves the
    selected YouTube video ID to an authorized playable stream URL. */
 static int launch_selected_video(void) {
-    if (g_selected < 0 || g_selected >= g_video_count) {
-        snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
+    if(g_selected<0 || g_selected>=g_video_count) {
+        snprintf(g_player_status,sizeof(g_player_status),"NO VIDEO SELECTED");
         return -1;
     }
-    snprintf(g_player_status, sizeof(g_player_status),
-             "YOUTUBE STREAM RESOLVER IS THE NEXT MILESTONE");
-    return -1;
+    if(thumbnail_worker_start()!=0) {
+        snprintf(g_player_status,sizeof(g_player_status),"RESOLVER WORKER FAILED TO START");
+        return -1;
+    }
+    scePthreadMutexLock(&g_thumb_mutex);
+    if(g_player_resolve_pending || g_player_resolve_done) {
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),"YOUTUBE STREAM RESOLUTION ALREADY RUNNING");
+        return -1;
+    }
+    snprintf(g_player_resolve_video_id,sizeof(g_player_resolve_video_id),"%s",g_videos[g_selected].id);
+    g_player_resolve_url[0]='\0';
+    g_player_resolve_message[0]='\0';
+    g_player_resolve_pending=1;
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE H264/AAC STREAM...");
+    return 0;
 }
 
 static void fetch_feed(void) {
@@ -699,6 +790,31 @@ int main(int argc,char **argv) {
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
+        /* Consume a completed background player lookup on the UI thread. */
+        if(!g_native_player.visible && g_thumb_mutex_ready) {
+            char resolved_url[INNERTUBE_STREAM_URL_CAP];
+            char resolve_message[STATUS_CAPACITY];
+            int completed=0;
+            resolved_url[0]='\0'; resolve_message[0]='\0';
+            scePthreadMutexLock(&g_thumb_mutex);
+            if(g_player_resolve_done) {
+                snprintf(resolved_url,sizeof(resolved_url),"%s",g_player_resolve_url);
+                snprintf(resolve_message,sizeof(resolve_message),"%s",g_player_resolve_message);
+                g_player_resolve_done=0;
+                completed=1;
+            }
+            scePthreadMutexUnlock(&g_thumb_mutex);
+            if(completed) {
+                snprintf(g_player_status,sizeof(g_player_status),"%s",resolve_message);
+                if(resolved_url[0]) {
+                    int start_rc=player_view_start(&g_native_player,resolved_url);
+                    if(start_rc==0) snprintf(g_player_status,sizeof(g_player_status),"STREAM ADDED - WAITING FOR DECODED OUTPUT");
+                    else if(g_native_player.visible) snprintf(g_player_status,sizeof(g_player_status),"%s",player_view_status(&g_native_player));
+                }
+            }
+        }
+
+
         if(g_native_player.visible) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
@@ -753,7 +869,7 @@ int main(int argc,char **argv) {
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
                 snprintf(g_player_status,sizeof(g_player_status),
-                         "LOCAL TEST CLIP REMOVED - YOUTUBE RESOLVER NEXT");
+                         "CROSS RESOLVES AND PLAYS THE SELECTED VIDEO");
             }
         }
 
