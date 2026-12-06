@@ -6,29 +6,29 @@ on:
     paths:
       - "wpe/ui/**"
       - ".github/workflows/wpe-ps4-build.yml"
+  pull_request:
+    paths:
+      - "wpe/ui/**"
+      - ".github/workflows/wpe-ps4-build.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: smarttube-ui-pages
   cancel-in-progress: true
 
 jobs:
-  validate-and-deploy:
+  validate:
+    name: Validate static UI
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate static YouTube UI and controller/player code
+      - name: Validate JavaScript, YouTube API, and controller/player code
         shell: bash
         run: |
           set -euo pipefail
@@ -41,13 +41,32 @@ jobs:
           assert "/api/search" not in page, "Legacy server endpoint still referenced"
           assert "www.googleapis.com/youtube/v3" in page, "Official YouTube Data API missing"
           assert "navigator.getGamepads" in page, "Gamepad API support missing"
+          assert "function pollGamepad()" in page, "Controller navigation loop missing"
           assert "new window.YT.Player" in page, "Official YouTube IFrame player missing"
-          assert "videoId: id" in page, "Official video player binding missing"
+          assert "videoId: id" in page, "Official embedded video binding missing"
           assert "youtube.com/iframe_api" in page, "YouTube IFrame API loader missing"
+          assert "youtube-key" in page, "API key setup control missing"
           PY
           node --check /tmp/smarttube-ui.js
           test -s wpe/ui/index.html
           test -s sce_sys/icon0.png
+
+  deploy:
+    name: Deploy static UI to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
