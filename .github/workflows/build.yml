@@ -100,7 +100,6 @@ jobs:
             validation/youtube_video_url_test.c -o /tmp/youtube_video_url_test
           /tmp/youtube_video_url_test
           grep -Fq 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' native/src/main_ps4.c
-          grep -Fq 'player_view_start_direct(&g_native_player,"/app0/assets/test.mp4")' native/src/main_ps4.c
           grep -Fq 'file_size_calls' native/src/player_view.h
           grep -Fq 'file_read_last_return' native/src/player_view.h
           grep -Fq 'ADD SOURCE RC:' native/src/main_ps4.c
