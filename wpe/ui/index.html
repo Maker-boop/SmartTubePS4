@@ -26,7 +26,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 .search-wrap{display:flex;align-items:center;gap:10px;width:min(560px,70%)}
 .search-wrap input{height:48px;flex:1;min-width:0;background:#242424;color:#fff;border:1px solid #444;border-radius:24px;padding:0 20px;font-size:17px}
 .search-wrap button{height:48px;padding:0 22px;border:0;border-radius:24px;background:#333;color:#fff;font-weight:700;cursor:pointer}
-.clock{text-align:right;color:#eee;font-size:19px;font-weight:700;white-space:nowrap;padding-top:4px}
+.top-actions{display:flex;align-items:flex-start;gap:14px}.top-actions>button{height:42px;padding:0 16px;border:1px solid #555;border-radius:22px;background:#303030;color:#fff;font-weight:700;cursor:pointer}.clock{text-align:right;color:#eee;font-size:19px;font-weight:700;white-space:nowrap;padding-top:4px}
 .clock small{display:block;font-size:12px;color:#aaa;font-weight:400;margin-top:3px}
 .shelf{margin:0 0 34px}
 .shelf-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 16px}
@@ -47,7 +47,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
 .video-title{font-size:15px;line-height:1.35;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:40px}
 .video-meta{font-size:12px;color:#c0c0c0;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{color:#aaa;background:#242424;border:1px solid #353535;border-radius:12px;padding:22px 24px;font-size:15px}
-.status{color:#aaa;font-size:13px;min-height:18px;margin:0 0 14px}
+.status{color:#aaa;font-size:13px;min-height:18px;margin:0 0 14px}.api-key-panel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px;padding:14px;background:#242424;border:1px solid #444;border-radius:12px}.api-key-panel[hidden]{display:none}.api-key-panel label{font-size:13px;color:#ddd}.api-key-panel input{flex:1;min-width:260px;height:40px;padding:0 12px;border:1px solid #555;border-radius:8px;background:#111;color:#fff}.api-key-panel button{height:40px;padding:0 15px;border:0;border-radius:8px;background:#444;color:#fff;font-weight:700;cursor:pointer}
 #details{position:fixed;inset:6vh 7vw;background:#202020;border:1px solid #555;border-radius:18px;padding:24px;z-index:15;display:grid;grid-template-columns:minmax(260px,42%) 1fr;gap:26px;box-shadow:0 18px 80px #000;overflow:auto}
 #details[hidden]{display:none}
 .details-thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:#111;align-self:start}
@@ -95,7 +95,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     <button data-query="news"><span class="nav-icon">▤</span><span class="nav-label">News</span></button>
     <button data-query="music videos"><span class="nav-icon">⏵</span><span class="nav-label">Music</span></button>
     <button data-query="YouTube channels"><span class="nav-icon">▣</span><span class="nav-label">Channels</span></button>
-    <button data-query="YouTube subscriptions"><span class="nav-icon">▤</span><span class="nav-label">Subscriptions</span></button>
+    <button data-query="popular YouTube creators"><span class="nav-icon">▤</span><span class="nav-label">Creators</span></button>
   </nav>
 </aside>
 <main class="main">
@@ -104,8 +104,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
       <input id="query" name="q" type="search" maxlength="180" placeholder="Search YouTube" autocomplete="off">
       <button type="submit">Search</button>
     </form>
-    <div class="clock"><span id="clock-time">--:--</span><small id="clock-date"></small></div>
+    <div class="top-actions"><button id="youtube-key" type="button" title="Set YouTube Data API key">API Key</button><div class="clock"><span id="clock-time">--:--</span><small id="clock-date"></small></div></div>
   </header>
+  <div id="api-key-panel" class="api-key-panel" hidden>
+    <label for="api-key-input">YouTube Data API v3 key</label>
+    <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your restricted API key">
+    <button id="save-api-key" type="button">Save key</button>
+    <button id="clear-api-key" type="button">Clear</button>
+  </div>
   <p class="status" id="status" role="status">Choose a section or search for videos.</p>
   <section class="shelf" aria-labelledby="recommended-title">
     <div class="shelf-head"><h2 id="recommended-title">Recommended</h2><div class="shelf-controls"><button data-scroll="recommended-rail" data-dir="-1" aria-label="Scroll recommended left">‹</button><button data-scroll="recommended-rail" data-dir="1" aria-label="Scroll recommended right">›</button></div></div>
@@ -357,25 +363,137 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
     }
   }
 
+  // Static-hosted UI: requests go straight from this browser to the official
+  // YouTube Data API v3. No /api backend or native feed_bridge is required.
+  const API_ROOT = 'https://www.googleapis.com/youtube/v3';
+  const API_KEY_STORAGE = 'smarttube.youtubeDataApiKey';
+  let youtubeApiKey = '';
+  try { youtubeApiKey = localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) {}
+
+  const apiKeyPanel = document.getElementById('api-key-panel');
+  const apiKeyInput = document.getElementById('api-key-input');
+  document.getElementById('youtube-key').addEventListener('click', () => {
+    apiKeyPanel.hidden = !apiKeyPanel.hidden;
+    if (!apiKeyPanel.hidden) {
+      apiKeyInput.value = youtubeApiKey;
+      apiKeyInput.focus();
+    }
+  });
+  document.getElementById('save-api-key').addEventListener('click', () => {
+    youtubeApiKey = apiKeyInput.value.trim();
+    if (!youtubeApiKey) {
+      status.textContent = 'Enter a YouTube Data API v3 key first.';
+      apiKeyInput.focus();
+      return;
+    }
+    try { localStorage.setItem(API_KEY_STORAGE, youtubeApiKey); } catch (_) {}
+    apiKeyPanel.hidden = true;
+    status.textContent = 'YouTube API key saved on this device.';
+    loadHome();
+  });
+  document.getElementById('clear-api-key').addEventListener('click', () => {
+    youtubeApiKey = '';
+    apiKeyInput.value = '';
+    try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) {}
+    status.textContent = 'YouTube API key cleared.';
+    loadHome();
+  });
+
+  async function youtubeRequest(resource, params) {
+    if (!youtubeApiKey) throw new Error('Set your YouTube Data API key with the API Key button first.');
+    const url = new URL(API_ROOT + '/' + resource);
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+    });
+    url.searchParams.set('key', youtubeApiKey);
+    const response = await fetch(url.toString(), {headers:{'Accept':'application/json'}});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const reason = data && data.error && data.error.message ? data.error.message : ('HTTP ' + response.status);
+      throw new Error('YouTube API: ' + reason);
+    }
+    return data;
+  }
+
+  function compactCount(value) {
+    const count = Number(value);
+    if (!Number.isFinite(count)) return '';
+    return new Intl.NumberFormat(undefined, {notation:'compact',maximumFractionDigits:1}).format(count) + ' views';
+  }
+
+  function readableDuration(iso) {
+    const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
+    if (!match) return '';
+    const h = Number(match[1] || 0), m = Number(match[2] || 0), s = Number(match[3] || 0);
+    return h ? h + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0')
+      : m + ':' + String(s).padStart(2,'0');
+  }
+
+  async function videosToCards(ids) {
+    if (!ids.length) return [];
+    const data = await youtubeRequest('videos', {
+      part:'snippet,statistics,contentDetails',
+      id:ids.join(','),
+      maxResults:Math.min(ids.length, 50)
+    });
+    return (data.items || []).map(video => ({
+      id:video.id,
+      title:video.snippet && video.snippet.title || 'Untitled video',
+      channel:video.snippet && video.snippet.channelTitle || '',
+      views:compactCount(video.statistics && video.statistics.viewCount),
+      published:video.snippet && video.snippet.publishedAt
+        ? new Date(video.snippet.publishedAt).toLocaleDateString() : '',
+      duration:readableDuration(video.contentDetails && video.contentDetails.duration)
+    }));
+  }
+
   async function search(query) {
-    const response = await fetch('/api/search?q=' + encodeURIComponent(query), {headers:{'Accept':'application/json'}});
-    const data = await response.json();
-    if (!response.ok || data.error) throw new Error(data.error || ('Search failed: ' + response.status));
-    return Array.isArray(data.items) ? data.items : [];
+    const data = await youtubeRequest('search', {
+      part:'snippet', type:'video', q:query, maxResults:20,
+      order:'relevance', safeSearch:'moderate'
+    });
+    const ids = (data.items || []).map(item => item.id && item.id.videoId).filter(Boolean);
+    return videosToCards(ids);
+  }
+
+  async function loadPopular(categoryId) {
+    const params = {part:'snippet,statistics,contentDetails', chart:'mostPopular', regionCode:'US', maxResults:20};
+    if (categoryId) params.videoCategoryId = categoryId;
+    const data = await youtubeRequest('videos', params);
+    return (data.items || []).map(video => ({
+      id:video.id,
+      title:video.snippet && video.snippet.title || 'Untitled video',
+      channel:video.snippet && video.snippet.channelTitle || '',
+      views:compactCount(video.statistics && video.statistics.viewCount),
+      published:video.snippet && video.snippet.publishedAt
+        ? new Date(video.snippet.publishedAt).toLocaleDateString() : '',
+      duration:readableDuration(video.contentDetails && video.contentDetails.duration)
+    }));
   }
 
   async function loadHome() {
     const recommended = document.getElementById('recommended-rail');
     const explore = document.getElementById('explore-rail');
+    if (!youtubeApiKey) {
+      const message = '<div class="empty">Connect a YouTube Data API v3 key using the “API Key” button to load real search results and feeds.</div>';
+      recommended.innerHTML = message;
+      explore.innerHTML = '<div class="empty">Explore will show popular Gaming videos after the API key is configured.</div>';
+      status.textContent = 'Waiting for a YouTube Data API key.';
+      return;
+    }
+    status.textContent = 'Loading YouTube feeds…';
     try {
-      const [popular, gaming] = await Promise.all([search('trending videos'), search('gaming videos')]);
+      const [popular, gaming] = await Promise.all([loadPopular(), loadPopular('20')]);
       renderRail(recommended, popular);
       renderRail(explore, gaming);
-      status.textContent = 'Browse videos or search YouTube.';
+      status.textContent = 'Popular and Gaming feeds loaded from YouTube.';
     } catch (error) {
-      recommended.innerHTML = '<div class="empty">Could not load the home feed. Try searching.</div>';
-      explore.innerHTML = '<div class="empty">Explore videos after your connection is available.</div>';
-      status.textContent = 'Home feed unavailable: ' + (error && error.message ? error.message : 'network error');
+      recommended.textContent = '';
+      explore.textContent = '';
+      const message = error && error.message ? error.message : 'network error';
+      recommended.innerHTML = '<div class="empty">Could not load YouTube feeds. Check the API key and quota.</div>';
+      explore.innerHTML = '<div class="empty">Gaming feed unavailable.</div>';
+      status.textContent = message;
     }
   }
 
@@ -537,28 +655,55 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:4
   const deepLinkTitle = deepLink.get('title') || 'Now playing';
   if (/^[A-Za-z0-9_-]{11}$/.test(deepLinkVideo)) openVideo(deepLinkVideo, deepLinkTitle);
 
-  // DualShock 4 Gamepad API mapping while the WPE player is active:
-  // Cross=0, Circle=1, L1=4, R1=5, D-pad left/right=14/15.
-  function pollPlaybackGamepad() {
-    if (!player.hidden && navigator.getGamepads) {
+  // DualShock 4: D-pad navigates the app; Cross activates; Circle backs out.
+  // In the official /embed/VIDEO_ID player, Cross toggles playback, Circle exits,
+  // and L1/R1 or D-pad left/right seek by ten seconds.
+  function pollGamepad() {
+    if (navigator.getGamepads) {
       const pads = navigator.getGamepads();
       const pad = pads && Array.from(pads).find(Boolean);
       if (pad) {
         const buttons = pad.buttons.map(button => !!(button && button.pressed));
-        const pressed = index => buttons[index] && !lastGamepadButtons[index];
-        if (pressed(0)) togglePlayback();
-        if (pressed(1)) closePlayer();
-        if (pressed(4) || pressed(14)) seekBy(-10);
-        if (pressed(5) || pressed(15)) seekBy(10);
-        if (buttons.some((value,index) => value && !lastGamepadButtons[index])) showPlayerControls();
+        const pressed = index => !!buttons[index] && !lastGamepadButtons[index];
+
+        if (!player.hidden) {
+          if (pressed(0)) togglePlayback();
+          if (pressed(1)) closePlayer();
+          if (pressed(4) || pressed(14)) seekBy(-10);
+          if (pressed(5) || pressed(15)) seekBy(10);
+          if (buttons.some((value,index) => value && !lastGamepadButtons[index])) showPlayerControls();
+        } else if (!details.hidden) {
+          if (pressed(0) && document.activeElement && document.activeElement.click)
+            document.activeElement.click();
+          if (pressed(1)) closeDetails();
+          if (pressed(14)) document.getElementById('details-play').focus();
+          if (pressed(15)) document.getElementById('details-back').focus();
+        } else {
+          if (document.activeElement === document.body) {
+            const first = document.querySelector('.nav button');
+            if (first) first.focus();
+          }
+          const directions = [[12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight']];
+          for (const [index,key] of directions) {
+            if (pressed(index)) {
+              document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+              break;
+            }
+          }
+          if (pressed(0) && document.activeElement && document.activeElement.click)
+            document.activeElement.click();
+        }
         lastGamepadButtons = buttons;
+      } else {
+        lastGamepadButtons = [];
       }
-    } else {
-      lastGamepadButtons = [];
     }
-    requestAnimationFrame(pollPlaybackGamepad);
+    requestAnimationFrame(pollGamepad);
   }
-  requestAnimationFrame(pollPlaybackGamepad);
+  window.addEventListener('gamepadconnected', () => {
+    status.textContent = 'DualShock controller connected. Use the D-pad to browse.';
+  });
+  requestAnimationFrame(pollGamepad);
 })();
 </script>
 </body>
