@@ -642,7 +642,7 @@ static void render_native_player(void) {
     text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
     snprintf(line,sizeof(line),"MODULE ID: %u",g_native_player.module_id);
     text(fb,100,370,line,2,rgb(190,200,215));
-    snprintf(line,sizeof(line),"PLAYER HANDLE: %08X",(unsigned int)g_native_player.handle);
+    snprintf(line,sizeof(line),"PLAYER HANDLE: %016llX",(unsigned long long)g_native_player.handle);
     text(fb,100,425,line,2,rgb(190,200,215));
     snprintf(line,sizeof(line),"POSITION: %llu MS",(unsigned long long)player_view_current_time(&g_native_player));
     text(fb,100,480,line,2,rgb(190,200,215));

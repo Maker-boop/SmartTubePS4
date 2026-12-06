@@ -14,4 +14,19 @@ void smarttube_http_transport_shutdown(void);
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
                                      size_t out_cap, size_t *out_size);
 
+/* Random-access HTTP file adapter used by SceAvPlayer fileReplacement.
+   The caller owns the URL buffer and keeps this state alive until close. */
+typedef struct smarttube_avplayer_http_file {
+    char url[2048];
+    uint64_t size;
+    int opened;
+} smarttube_avplayer_http_file_t;
+int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
+                                     const char *url);
+int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
+                                     uint8_t *buffer, uint64_t offset,
+                                     uint32_t length);
+uint64_t smarttube_avplayer_http_size(const smarttube_avplayer_http_file_t *file);
+int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file);
+
 #endif

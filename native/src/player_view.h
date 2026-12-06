@@ -2,11 +2,13 @@
 #define SMARTTUBE_PLAYER_VIEW_H
 #include <stdint.h>
 #include "av_player_abi.h"
+#include "ps4_http_transport.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 typedef struct player_view {
     uint32_t module_id; SceAvPlayerHandle handle;
+    smarttube_avplayer_http_file_t http_file;
     int active, visible, paused, last_error;
     char status[128];
     int32_t (*pause_fn)(SceAvPlayerHandle);

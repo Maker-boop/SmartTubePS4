@@ -1,4 +1,5 @@
 #include "player_view.h"
+#include "ps4_http_transport.h"
 #include <orbis/libkernel.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -36,6 +37,24 @@ static void *avplayer_allocate_texture(void *object,uint32_t alignment,uint32_t 
 static void avplayer_deallocate_texture(void *object,void *memory) {
     avplayer_deallocate(object,memory);
 }
+
+/* SceAvPlayer fileReplacement callbacks. The opaque object points at the
+   player-owned HTTP file state; each read issues an independent byte range. */
+static int32_t avplayer_open_file(void *object,const char *name) {
+    return smarttube_avplayer_http_open((smarttube_avplayer_http_file_t *)object,name);
+}
+static int32_t avplayer_close_file(void *object) {
+    return smarttube_avplayer_http_close((smarttube_avplayer_http_file_t *)object);
+}
+static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,
+                                         uint64_t offset,uint32_t length) {
+    return smarttube_avplayer_http_read((smarttube_avplayer_http_file_t *)object,
+                                        buffer,offset,length);
+}
+static uint64_t avplayer_size_file(void *object) {
+    return smarttube_avplayer_http_size((const smarttube_avplayer_http_file_t *)object);
+}
+
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
@@ -81,6 +100,11 @@ int player_view_start(player_view_t *v,const char *url) {
     data.memory_replacement.deallocate=avplayer_deallocate;
     data.memory_replacement.allocate_texture=avplayer_allocate_texture;
     data.memory_replacement.deallocate_texture=avplayer_deallocate_texture;
+    data.file_replacement.object=&v->http_file;
+    data.file_replacement.open=avplayer_open_file;
+    data.file_replacement.close=avplayer_close_file;
+    data.file_replacement.read_offset=avplayer_read_offset_file;
+    data.file_replacement.size=avplayer_size_file;
     data.num_output_video_framebuffers=3;
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
@@ -93,9 +117,17 @@ int player_view_start(player_view_t *v,const char *url) {
         return -1;
     }
     rc=add_fn(v->handle,url);
-    if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"ADD SOURCE ERROR: %d",rc); (void)v->close_fn(v->handle); v->handle=0; return rc; }
+    if(rc<0) {
+        v->last_error=rc;
+        snprintf(v->status,sizeof(v->status),"ADD SOURCE ERROR: %d (HANDLE RETAINED)",rc);
+        return rc;
+    }
     rc=start_fn(v->handle);
-    if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d",rc); (void)v->stop_fn(v->handle); (void)v->close_fn(v->handle); v->handle=0; return rc; }
+    if(rc<0) {
+        v->last_error=rc;
+        snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
+        return rc;
+    }
     v->active=1; snprintf(v->status,sizeof(v->status),"SOURCE STARTED - OUTPUT NOT WIRED"); return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
@@ -116,5 +148,6 @@ uint64_t player_view_current_time(const player_view_t *v) { return v&&v->active&
 const char *player_view_status(const player_view_t *v) { return v&&v->status[0]?v->status:"PLAYER NOT STARTED"; }
 void player_view_stop(player_view_t *v) {
     if(!v)return; if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
+    (void)smarttube_avplayer_http_close(&v->http_file);
     v->handle=0; v->active=0; v->visible=0; v->paused=0;
 }
