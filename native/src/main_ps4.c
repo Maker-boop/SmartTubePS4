@@ -1143,7 +1143,7 @@ static void render(void) {
     draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,1,1,rgb(38,43,54));
     draw_circle(fb,main_x+34,1009,13,rgb(255,78,69));
     text(fb,main_x+28,1000,"X",1,rgb(255,255,255));
-    text(fb,main_x+56,1000,g_oauth_page?"REFRESH":"SELECT",1,rgb(205,214,228));
+    text(fb,main_x+56,1000,g_oauth_page?"WAIT":"SELECT",1,rgb(205,214,228));
     draw_circle(fb,main_x+188,1009,13,rgb(91,111,143));
     text(fb,main_x+183,1000,"O",1,rgb(255,255,255));
     text(fb,main_x+210,1000,"BACK",1,rgb(205,214,228));
@@ -1351,11 +1351,11 @@ int main(int argc,char **argv) {
             }
         }
 
-        if((pressed&ORBIS_PAD_BUTTON_CIRCLE) && !g_oauth_page) {
+        if((pressed&ORBIS_PAD_BUTTON_CIRCLE) && !g_oauth_page && g_search_index!=13) {
             g_focus_sidebar=1;
             g_search_focus=0;
         }
-        if((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && !g_oauth_page) {
+        if((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && !g_oauth_page && g_search_index!=13) {
             if(g_search_overlay)g_search_overlay=0;else open_search_dialog();
             g_focus_sidebar=0;
             g_search_focus=0;
