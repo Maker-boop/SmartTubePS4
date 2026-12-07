@@ -799,7 +799,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,char *out,
         if((size_t)got>out_cap-1-total){rc=-1;goto player_post_done;}
         memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
     }
-    out[total]='\\0';*out_size=total;rc=0;
+    out[total]='\0';*out_size=total;rc=0;
 player_post_done:
     if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
