@@ -635,7 +635,8 @@ int32_t smarttube_release_asset_http_download(const char *url,
         /* Keep certificate verification enabled and explicitly request SNI.
            OpenOrbis templates default to SNI on some firmware revisions, but
            enabling it here makes the GitHub CDN host name unambiguous. */
-        rc = sceHttpsEnableOption(template_id, 0x80u /* SCE_HTTPS_FLAG_SNI */);
+        rc = sceHttpsEnableOption(template_id,
+                0x01u | 0x04u | 0x08u | 0x10u | 0x20u | 0x80u); /* verify server, name, dates, CA, SNI */
         if (rc < 0) { result = rc; goto release_asset_done; }
         /* Redirects are handled manually below so every HTTPS destination is
            checked against the strict release-asset host allowlist. */
@@ -661,8 +662,8 @@ int32_t smarttube_release_asset_http_download(const char *url,
             status == 307 || status == 308) {
             char redirect[ST_RELEASE_URL_CAP];
             rc = sceHttpGetAllResponseHeaders(request_id, &headers, &header_size);
-            if (rc < 0 || !headers ||
-                !st_release_redirect_location(headers, header_size,
+            if (rc < 0) { result = rc; goto release_asset_done; }
+            if (!headers || !st_release_redirect_location(headers, header_size,
                                                redirect, sizeof(redirect))) {
                 result = -1;
                 goto release_asset_done;
@@ -678,7 +679,11 @@ int32_t smarttube_release_asset_http_download(const char *url,
         rc = sceHttpGetResponseContentLength(request_id, &content_len_type,
                                               &response_len_native);
         response_len = (uint64_t)response_len_native;
-        if (rc < 0 || response_len != expected_size) {
+        if (rc < 0) {
+            result = rc;
+            goto release_asset_done;
+        }
+        if (response_len != expected_size) {
             result = -1;
             goto release_asset_done;
         }
