@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config ]
+    tags: [ 'v*' ]
     paths:
       - "Makefile"
       - "pkg.gp4"
@@ -13,7 +14,7 @@ on:
       - "assets/**"
       - "validation/**"
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -157,10 +158,27 @@ jobs:
           ls -lh "${packages[@]}"
           test -s eboot.bin
           test -s pkg.gp4
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=( *.pkg )
+          if [ "${#packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one PS4 PKG, found ${#packages[@]}."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${packages[0]}" \
+            --title "SmartTubePS4 $GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartTubePS4-v2.9.1-PKG
+          name: SmartTubePS4-v2.9.2-PKG
           if-no-files-found: error
           path: |
             *.pkg
