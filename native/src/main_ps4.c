@@ -218,6 +218,7 @@ static void *update_download_worker(void *unused) {
     update_file_sink_t file_sink;
     st_update_sink_t sink;
     int32_t rc;
+    char failure_stage[24] = "START";
     (void)unused;
     scePthreadMutexLock(&g_thumb_mutex);
     release=g_update_release;
@@ -239,7 +240,7 @@ static void *update_download_worker(void *unused) {
     scePthreadMutexLock(&g_network_mutex);
     rc=smarttube_release_asset_http_download(release.download_url,
             release.asset_size,release.sha256,&sink,
-            update_download_progress,NULL);
+            update_download_progress,NULL,failure_stage,sizeof(failure_stage));
     scePthreadMutexUnlock(&g_network_mutex);
     if(rc==1) {
         scePthreadMutexLock(&g_thumb_mutex);
@@ -257,9 +258,10 @@ static void *update_download_worker(void *unused) {
             /* Preserve the transport/OS return code on the TV screen.  The
                previous generic label hid whether the failure was HTTP,
                redirect, TLS, read, or local I/O. */
-            snprintf(g_update_value,sizeof(g_update_value),"ERR 0x%08X",(uint32_t)rc);
-            fprintf(stderr,"[UPDATE] download failed rc=0x%08X initial_url=%s\n",
-                    (uint32_t)rc,release.download_url);
+            snprintf(g_update_value,sizeof(g_update_value),"%.10s 0x%08X",
+                     failure_stage,(uint32_t)rc);
+            fprintf(stderr,"[UPDATE] download failed stage=%s rc=0x%08X initial_url=%s\n",
+                    failure_stage,(uint32_t)rc,release.download_url);
         }
         scePthreadMutexUnlock(&g_thumb_mutex);
     }

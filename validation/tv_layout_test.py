@@ -102,7 +102,7 @@ assert 'start_update_download();' in source
 assert 'update_download_worker' in source
 assert 'READY TO INSTALL' in source
 assert 'DOWNLOADING %u%%' in source
-assert 'ERR 0x%08X' in source, "updater must expose the transport error code instead of a generic failure"
+assert '"%.10s 0x%08X"' in source and "failure_stage" in source, "updater must expose the transport failure stage and raw error code"
 settings_render = source[source.index('char update_value[64];'):source.index('text(fb,main_x,132,"Settings"', source.index('char update_value[64];'))]
 assert settings_render.index('snprintf(update_value') < settings_render.index('values[4]=update_value'), "Settings must initialize updater status before publishing the values array"
 assert 'values[4]=update_value;' in settings_render
@@ -112,6 +112,9 @@ assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
 assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
 assert 'sceHttpsEnableOption(template_id, 0xA5u)' in transport
+assert 'release_stage_set(failure_stage, failure_stage_cap, "SEND")' in transport
+assert 'release_stage_set(failure_stage, failure_stage_cap, "REDIR_HDR")' in transport
+assert 'release_stage_set(failure_stage, failure_stage_cap, "STREAM")' in transport
 assert '0x08u | 0x10u' not in transport, "do not force PS4 TLS certificate-date checks on the GitHub release CDN"
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 232
