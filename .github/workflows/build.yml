@@ -11,6 +11,7 @@ on:
       - "sce_sys/**"
       - ".github/workflows/build.yml"
       - "assets/**"
+      - "validation/**"
 permissions:
   contents: read
 jobs:
