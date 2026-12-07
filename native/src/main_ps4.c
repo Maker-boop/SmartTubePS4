@@ -11,6 +11,7 @@
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
+#include <orbis/Rtc.h>
 #include <orbis/libkernel.h>
 #include "ps4_ime_dialog.h"
 
@@ -839,7 +840,7 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     char views[64],published[48];
     int i;
     draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(35,43,59));
-    draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(26,29,36));
+    draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,28,36));
     if(g_video_count>0) {
         const uint8_t *thumb=NULL;int tw=0,th=0;
         if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
@@ -890,9 +891,9 @@ static void render(void) {
                          main_x+2*(TV_CARD_WIDTH+TV_CARD_GAP)};
     const int shelf_y[2]={226,640};
     if(!fb)return;
-    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(15,17,21));
-    fill(fb,0,0,TV_SIDEBAR_WIDTH,SCREEN_H,rgb(26,29,36));
-    fill(fb,TV_SIDEBAR_WIDTH-1,0,1,SCREEN_H,rgb(31,38,51));
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(14,16,21));
+    fill(fb,0,0,TV_SIDEBAR_WIDTH,SCREEN_H,rgb(12,14,19));
+    fill(fb,TV_SIDEBAR_WIDTH-1,0,1,SCREEN_H,rgb(38,43,54));
 
     /* Compact 56px circular Search and Profile actions. */
     draw_circle(fb,116,112,30,rgb(31,38,51));
@@ -920,12 +921,26 @@ static void render(void) {
         text(fb,112,yy+14,g_nav_labels[col],2,fg);
     }
     {
-        time_t now=time(NULL);struct tm *tmv=localtime(&now);
+        static const char *weekday[7]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+        static const char *month[12]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+        TimeTable local_dt;
         char clock_text[32]="--:--",date_text[40]="";
-        if(tmv) {
-            (void)strftime(clock_text,sizeof(clock_text),"%I:%M %p",tmv);
-            (void)strftime(date_text,sizeof(date_text),"%a, %b %d",tmv);
-            if(date_text[9]=='0')memmove(date_text+9,date_text+10,strlen(date_text+10)+1);
+        if(sceRtcGetCurrentClockLocalTime(&local_dt)==0 &&
+           local_dt.month>=1 && local_dt.month<=12 &&
+           local_dt.day>=1 && local_dt.day<=31) {
+            int hour=local_dt.hour%12;
+            int wday;
+            if(hour==0)hour=12;
+            {
+                int y=(int)local_dt.year,m=(int)local_dt.month,d=(int)local_dt.day;
+                static const int offsets[]={0,3,2,5,0,3,5,1,4,6,2,4};
+                if(m<3)--y;
+                wday=(y+y/4-y/100+y/400+offsets[m-1]+d)%7;
+            }
+            (void)snprintf(clock_text,sizeof(clock_text),"%02d:%02u %s",
+                hour,(unsigned)local_dt.minute,local_dt.hour>=12?"PM":"AM");
+            (void)snprintf(date_text,sizeof(date_text),"%s, %s %u",
+                weekday[wday],month[local_dt.month-1],(unsigned)local_dt.day);
         }
         text(fb,1510,47,date_text,1,rgb(147,160,180));
         text(fb,1510,75,clock_text,2,rgb(242,245,251));
@@ -959,7 +974,7 @@ static void render(void) {
                 if(idx>=g_video_count)continue;
                 draw_round_rect(fb,ix-5,iy-5,iw+10,ih+10,20,selected?rgb(245,248,255):rgb(35,43,59));
                 draw_round_rect(fb,ix-2,iy-2,iw+4,ih+4,18,border);
-                draw_round_rect(fb,ix,iy,iw,ih,16,rgb(26,29,36));
+                draw_round_rect(fb,ix,iy,iw,ih,16,rgb(24,28,36));
                 {
                     const uint8_t *thumb=NULL;const uint32_t *texture=NULL;int tw=0,th=0;
                     if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
@@ -1019,7 +1034,7 @@ static void render(void) {
         }
     } else if(g_search_index==13) {
         const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};
-        const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Preferred quality (stream wiring later)","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
+        const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Choose default playback resolution","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
         char update_value[64];
         const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
                                g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
@@ -1032,25 +1047,35 @@ static void render(void) {
         text(fb,main_x,132,"Settings",4,rgb(245,248,255));
         text(fb,main_x,190,"Tune the living-room experience",2,rgb(147,160,180));
         for(k=0;k<6;k++) {
-            int yy=238+k*112;
+            int yy=232+k*110;
             if(k==g_setting_selected) {
-                draw_round_rect(fb,main_x-3,yy-3,1418,82,19,rgb(245,248,255));
-                draw_round_rect(fb,main_x,yy,1412,76,16,rgb(31,39,55));
+                draw_round_rect(fb,main_x-3,yy-3,1418,94,19,rgb(245,248,255));
+                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,28,36));
             }
-            else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(26,29,36));
-            draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
+            else {
+                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,28,36));
+                draw_round_rect(fb,main_x,yy,1412,1,1,rgb(38,43,54));
+                draw_round_rect(fb,main_x,yy+87,1412,1,1,rgb(38,43,54));
+            }
             text_clipped(fb,main_x+22,yy+5,labels[k],4,
                          rgb(242,245,251),main_x+1412-350);
-            text_clipped(fb,main_x+22,yy+49,descriptions[k],3,
+            text_clipped(fb,main_x+22,yy+50,descriptions[k],3,
                          rgb(147,160,180),main_x+1412-350);
-            draw_pill(fb,main_x+1412-320,yy+17,300,44,
-                      k==g_setting_selected?rgb(41,51,70):rgb(22,27,38),rgb(52,64,84));
-            (void)draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2,
-                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241),
-                 main_x+1412-34);
+            {
+                uint32_t pill_fill=rgb(32,37,47),pill_border=rgb(55,62,75),pill_text=rgb(221,229,241);
+                if((k==0 && strcmp(values[k],"ON")==0) ||
+                   (k==4 && strcmp(values[k],"UP TO DATE")==0)) {
+                    pill_fill=rgb(22,55,43);pill_border=rgb(40,112,79);pill_text=rgb(132,238,180);
+                } else if((k==3 && strcmp(values[k],"SETUP REQUIRED")==0) ||
+                          (k==4 && strncmp(values[k],"UPDATE v",8)==0)) {
+                    pill_fill=rgb(62,46,24);pill_border=rgb(133,91,35);pill_text=rgb(255,205,120);
+                }
+                draw_pill(fb,main_x+1412-320,yy+22,300,44,pill_fill,pill_border);
+                (void)draw_ellipsis(fb,main_x+1412-304,yy+31,values[k],2,pill_text,main_x+1412-34);
+            }
         }
         if(g_setting_selected==3) {
-            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",2,rgb(147,160,180));
+            text(fb,main_x,914,"Google device authorization is the planned sign-in method.",2,rgb(147,160,180));
         } else if(g_setting_selected==4) {
             text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
         }
