@@ -1142,7 +1142,7 @@ static void render(void) {
             text(fb,panel_x+48,660,"Press O to return to Settings",2,rgb(205,214,228));
         } else if(oauth.state==2) {
             text(fb,panel_x+48,344,"1. OPEN THIS PAGE ON YOUR PHONE OR COMPUTER",2,rgb(147,160,180));
-            text_clipped(fb,panel_x+48,402,oauth.verification_url,3,rgb(132,238,180),panel_x+panel_w-48);
+            text_clipped(fb,panel_x+48,402,oauth.verification_url,3,rgb(132,238,180),panel_x+740);
             text(fb,panel_x+48,500,"2. ENTER THIS CODE",2,rgb(147,160,180));
             text(fb,panel_x+48,554,oauth.user_code,7,rgb(255,255,255));
             draw_oauth_qr(fb,panel_x+790,390);
