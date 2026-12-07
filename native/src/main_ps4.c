@@ -20,6 +20,8 @@
 #include "thumbnail_queue.h"
 #include "player_view.h"
 #include "font_renderer.h"
+#include "release_metadata.h"
+#include "app_version.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -80,6 +82,12 @@ static thumbnail_queue_t g_thumb_queue;
 static OrbisPthreadMutex g_thumb_mutex;
 static OrbisPthread g_thumb_thread;
 static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
+static OrbisPthreadMutex g_network_mutex;
+static int g_network_mutex_ready;
+static OrbisPthread g_update_thread;
+static int g_update_thread_started, g_update_checking, g_update_download_ready;
+static char g_update_value[64] = "PRESS X TO CHECK";
+static st_release_metadata_t g_update_release;
 static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
@@ -138,6 +146,209 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
         }
     }
 }
+
+typedef struct update_file_sink {
+    FILE *file;
+    uint8_t prefix[4];
+    size_t prefix_size;
+    int header_valid;
+    int committed;
+} update_file_sink_t;
+
+#define UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"
+#define UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"
+
+static int update_file_write(void *context,const uint8_t *data,size_t size) {
+    static const uint8_t pkg_magic[4]={0x7f,0x43,0x4e,0x54};
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    if(!sink||!sink->file||(!data&&size)) return -1;
+    if(!sink->header_valid) {
+        size_t need=sizeof(sink->prefix)-sink->prefix_size;
+        size_t take=size<need?size:need;
+        if(take) {
+            memcpy(sink->prefix+sink->prefix_size,data,take);
+            sink->prefix_size+=take;
+            data+=take;
+            size-=take;
+        }
+        if(sink->prefix_size<sizeof(sink->prefix)) return 0;
+        if(memcmp(sink->prefix,pkg_magic,sizeof(pkg_magic))!=0) return -1;
+        if(fwrite(sink->prefix,1,sizeof(sink->prefix),sink->file)!=sizeof(sink->prefix))
+            return -1;
+        sink->header_valid=1;
+    }
+    return size&&fwrite(data,1,size,sink->file)!=size?-1:0;
+}
+static int update_file_commit(void *context) {
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    if(!sink||!sink->file||!sink->header_valid) return -1;
+    if(fflush(sink->file)!=0) return -1;
+    if(fclose(sink->file)!=0) { sink->file=NULL; return -1; }
+    sink->file=NULL;
+    if(rename(UPDATE_TEMP_PATH,UPDATE_FINAL_PATH)!=0) return -1;
+    sink->committed=1;
+    return 0;
+}
+static void update_file_abort(void *context) {
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    if(!sink) return;
+    if(sink->file) { (void)fclose(sink->file); sink->file=NULL; }
+    if(!sink->committed) (void)remove(UPDATE_TEMP_PATH);
+}
+static void update_download_progress(void *context,uint64_t received,uint64_t expected) {
+    unsigned percent;
+    (void)context;
+    if(expected==0) return;
+    percent=(unsigned)((received*100u)/expected);
+    scePthreadMutexLock(&g_thumb_mutex);
+    snprintf(g_update_value,sizeof(g_update_value),"DOWNLOADING %u%%",percent);
+    scePthreadMutexUnlock(&g_thumb_mutex);
+}
+static void *update_download_worker(void *unused) {
+    st_release_metadata_t release;
+    update_file_sink_t file_sink;
+    st_update_sink_t sink;
+    int32_t rc;
+    (void)unused;
+    scePthreadMutexLock(&g_thumb_mutex);
+    release=g_update_release;
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    memset(&file_sink,0,sizeof(file_sink));
+    file_sink.file=fopen(UPDATE_TEMP_PATH,"wb");
+    if(!file_sink.file) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(g_update_value,sizeof(g_update_value),"SAVE PATH ERROR");
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return NULL;
+    }
+    sink.write=update_file_write;
+    sink.commit=update_file_commit;
+    sink.abort=update_file_abort;
+    sink.context=&file_sink;
+    scePthreadMutexLock(&g_network_mutex);
+    rc=smarttube_release_asset_http_download(release.download_url,
+            release.asset_size,release.sha256,&sink,
+            update_download_progress,NULL);
+    scePthreadMutexUnlock(&g_network_mutex);
+    if(rc==1) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        g_update_download_ready=0;
+        snprintf(g_update_value,sizeof(g_update_value),"READY TO INSTALL");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),
+                 "VERIFIED PKG SAVED: %s",UPDATE_FINAL_PATH);
+    } else {
+        update_file_abort(&file_sink);
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(g_update_value,sizeof(g_update_value),
+                 rc==0?"VERIFY FAILED":"DOWNLOAD FAILED");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    }
+    scePthreadMutexLock(&g_thumb_mutex);
+    g_update_checking=0;
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    return NULL;
+}
+static void *update_check_worker(void *unused) {
+    char *body;
+    size_t body_size=0;
+    int32_t http_status=0;
+    st_release_metadata_t release;
+    int rc,cmp;
+    (void)unused;
+    body=(char *)malloc(65536u);
+    if(!body) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(g_update_value,sizeof(g_update_value),"NO MEMORY");
+        g_update_download_ready=0;
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return NULL;
+    }
+    scePthreadMutexLock(&g_network_mutex);
+    rc=smarttube_release_metadata_http_get(body,65536u,&body_size,&http_status);
+    scePthreadMutexUnlock(&g_network_mutex);
+    if(rc==0 && st_release_metadata_parse(body,body_size,&release)) {
+        cmp=st_release_version_compare(release.version,SMARTTUBE_APP_VERSION);
+        scePthreadMutexLock(&g_thumb_mutex);
+        if(cmp>0) {
+            g_update_release=release;
+            g_update_download_ready=1;
+            snprintf(g_update_value,sizeof(g_update_value),"UPDATE v%s",release.version);
+        } else if(cmp==0) {
+            g_update_download_ready=0;
+            snprintf(g_update_value,sizeof(g_update_value),"UP TO DATE");
+        } else {
+            g_update_download_ready=0;
+            snprintf(g_update_value,sizeof(g_update_value),"VERSION CHECK ERROR");
+        }
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    } else {
+        scePthreadMutexLock(&g_thumb_mutex);
+        if(http_status) snprintf(g_update_value,sizeof(g_update_value),"HTTP %d ERROR",http_status);
+        else snprintf(g_update_value,sizeof(g_update_value),"CHECK FAILED");
+        g_update_download_ready=0;
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    }
+    free(body);
+    return NULL;
+}
+static void start_update_check(void) {
+    if(!g_thumb_mutex_ready || !g_network_mutex_ready) {
+        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER INIT FAILED");
+        return;
+    }
+    scePthreadMutexLock(&g_thumb_mutex);
+    if(g_update_checking) {
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECK ALREADY RUNNING");
+        return;
+    }
+    g_update_checking=1;
+    g_update_download_ready=0;
+    snprintf(g_update_value,sizeof(g_update_value),"CHECKING...");
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    if(g_update_thread_started) {
+        (void)scePthreadJoin(g_update_thread,NULL);
+        g_update_thread_started=0;
+    }
+    if(scePthreadCreate(&g_update_thread,NULL,update_check_worker,NULL,"stb_update")!=0) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        g_update_checking=0;
+        snprintf(g_update_value,sizeof(g_update_value),"THREAD START FAILED");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return;
+    }
+    g_update_thread_started=1;
+}
+static void start_update_download(void) {
+    if(!g_thumb_mutex_ready || !g_network_mutex_ready) return;
+    scePthreadMutexLock(&g_thumb_mutex);
+    if(g_update_checking || !g_update_download_ready) {
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),"CHECK FOR AN UPDATE FIRST");
+        return;
+    }
+    g_update_checking=1;
+    snprintf(g_update_value,sizeof(g_update_value),"PREPARING DOWNLOAD");
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    if(g_update_thread_started) {
+        (void)scePthreadJoin(g_update_thread,NULL);
+        g_update_thread_started=0;
+    }
+    if(scePthreadCreate(&g_update_thread,NULL,update_download_worker,NULL,"stb_update")!=0) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        g_update_checking=0;
+        snprintf(g_update_value,sizeof(g_update_value),"THREAD START FAILED");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return;
+    }
+    g_update_thread_started=1;
+}
+
 static void fetch_feed(void);
 static void render(void);
 static uint32_t *make_card_texture(const uint8_t *rgba,int sw,int sh) {
@@ -158,6 +369,13 @@ static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) 
     for(row=0;row<TV_CARD_HEIGHT;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*TV_CARD_WIDTH,(size_t)TV_CARD_WIDTH*sizeof(uint32_t));
 }
 
+static int thumbnail_fetch_locked(const char *url,uint8_t *encoded,size_t cap,size_t *size) {
+    int rc;
+    scePthreadMutexLock(&g_network_mutex);
+    rc=smarttube_thumbnail_http_get(url,encoded,cap,size);
+    scePthreadMutexUnlock(&g_network_mutex);
+    return rc;
+}
 static void *thumbnail_worker_main(void *unused) {
     (void)unused;
     for(;;) {
@@ -173,7 +391,7 @@ static void *thumbnail_worker_main(void *unused) {
         if(!have_job) { (void)sceKernelUsleep(12000); continue; }
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
         if(encoded &&
-           smarttube_thumbnail_http_get(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
+           thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
            smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height)==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
@@ -395,9 +613,11 @@ static void fetch_feed(void) {
     } else { g_video_count=0; g_thumb_page=-1; }
     g_selected=g_scroll=0;
     g_status[0]='\0';
+    scePthreadMutexLock(&g_network_mutex);
     (void)feed_fetch_search(smarttube_http_transport(),
         g_custom_search[0]?g_custom_search:g_searches[g_search_index],
         &g_results, &g_diag);
+    scePthreadMutexUnlock(&g_network_mutex);
     if(g_thumb_mutex_ready) scePthreadMutexLock(&g_thumb_mutex);
     for (i=0;i<g_results.count&&g_video_count<MAX_VIDEOS;++i)
         (void)add_video(&g_results.items[i]);
@@ -800,12 +1020,17 @@ static void render(void) {
     } else if(g_search_index==13) {
         const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};
         const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Preferred quality (stream wiring later)","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
+        char update_value[64];
         const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
                                g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
-                               "SETUP REQUIRED","SETUP IN PROGRESS","v2.9.1"};
+                               "SETUP REQUIRED",update_value,SMARTTUBE_APP_VERSION_TAG};
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(update_value,sizeof(update_value),"%s",g_update_value);
+        if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
+        scePthreadMutexUnlock(&g_thumb_mutex);
         int k;
-        text(fb,main_x,138,"Settings",3,rgb(245,248,255));
-        text(fb,main_x,188,"Tune the living-room experience",1,rgb(147,160,180));
+        text(fb,main_x,132,"Settings",4,rgb(245,248,255));
+        text(fb,main_x,190,"Tune the living-room experience",2,rgb(147,160,180));
         for(k=0;k<6;k++) {
             int yy=238+k*112;
             if(k==g_setting_selected) {
@@ -814,17 +1039,20 @@ static void render(void) {
             }
             else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(26,29,36));
             draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
-            text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
-            text(fb,main_x+22,yy+43,descriptions[k],1,rgb(147,160,180));
-            draw_pill(fb,main_x+1412-250,yy+20,206,38,
+            text_clipped(fb,main_x+22,yy+5,labels[k],4,
+                         rgb(242,245,251),main_x+1412-350);
+            text_clipped(fb,main_x+22,yy+49,descriptions[k],3,
+                         rgb(147,160,180),main_x+1412-350);
+            draw_pill(fb,main_x+1412-320,yy+17,300,44,
                       k==g_setting_selected?rgb(41,51,70):rgb(22,27,38),rgb(52,64,84));
-            text(fb,main_x+1412-232,yy+29,values[k],1,
-                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241));
+            (void)draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2,
+                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241),
+                 main_x+1412-34);
         }
         if(g_setting_selected==3) {
-            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",1,rgb(147,160,180));
+            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",2,rgb(147,160,180));
         } else if(g_setting_selected==4) {
-            text(fb,main_x,928,"Updates will download a verified PKG for manual installation.",1,rgb(147,160,180));
+            text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
@@ -910,12 +1138,19 @@ int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     init_user();
     init_controller();
+    if(scePthreadMutexInit(&g_network_mutex,NULL,"stb_http")!=0) {
+        shutdown_controller();
+        return 1;
+    }
+    g_network_mutex_ready=1;
     if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
         fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
         shutdown_controller();
+        (void)scePthreadMutexDestroy(&g_network_mutex);
+        g_network_mutex_ready=0;
         return 2;
     }
-    if(init_video()!=0) { font_renderer_shutdown(); shutdown_controller(); shutdown_video(); return 1; }
+    if(init_video()!=0) { font_renderer_shutdown(); shutdown_controller(); shutdown_video(); (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; return 1; }
     fetch_feed();
     while(running) {
         OrbisPadData d;
@@ -1005,8 +1240,14 @@ int main(int argc,char **argv) {
                 else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
                 else if(g_setting_selected==3)
                     snprintf(g_player_status,sizeof(g_player_status),"GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID");
-                else if(g_setting_selected==4)
-                    snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER IS NOT READY YET");
+                else if(g_setting_selected==4) {
+                    int download_ready;
+                    scePthreadMutexLock(&g_thumb_mutex);
+                    download_ready=g_update_download_ready;
+                    scePthreadMutexUnlock(&g_thumb_mutex);
+                    if(download_ready) start_update_download();
+                    else start_update_check();
+                }
             }
         } else if(!g_search_overlay) {
             if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
@@ -1055,8 +1296,10 @@ int main(int argc,char **argv) {
     }
     player_view_stop(&g_native_player);
     shutdown_controller();
+    if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
     smarttube_http_transport_shutdown();
+    if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
     shutdown_video();
     font_renderer_shutdown();
     return 0;

@@ -88,7 +88,23 @@ assert 'const char *descriptions[6]' in source
 assert 'g_setting_selected=(g_setting_selected+5)%6' in source
 assert 'g_setting_selected=(g_setting_selected+1)%6' in source
 assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
-assert 'UPDATE CHECKER IS NOT READY YET' in source
+assert 'start_update_check();' in source
+assert 'update_check_worker' in source
+assert 'body=(char *)malloc(65536u);' in source
+assert 'smarttube_release_metadata_http_get(body,65536u,&body_size,&http_status);' in source
+assert 'free(body);' in source
+assert 'CHECKING...' in source
+
+assert 'start_update_download();' in source
+assert 'update_download_worker' in source
+assert 'READY TO INSTALL' in source
+assert 'DOWNLOADING %u%%' in source
+assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"' in source
+assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"' in source
+assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
+assert 'READY TO INSTALL' in source
+assert 'smarttube_release_asset_http_download' in source
+assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 238
 settings_row_step = 112
 settings_row_height = 76
@@ -132,6 +148,15 @@ assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
+assert 'text_clipped(fb,main_x+22,yy+5,labels[k],4' in source
+assert 'text_clipped(fb,main_x+22,yy+49,descriptions[k],3' in source
+assert 'draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2' in source
+update_worker_start = source.index("static void *update_check_worker")
+update_worker_end = source.index("static void start_update_check", update_worker_start)
+update_worker_source = source[update_worker_start:update_worker_end]
+assert 'body=(char *)malloc(65536u);' in update_worker_source
+assert 'free(body);' in update_worker_source
+assert 'char body[65536]' not in update_worker_source
 worker_start = main_source.index("static void *thumbnail_worker_main")
 worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
 worker_source = main_source[worker_start:worker_end]

@@ -8,6 +8,7 @@
 
 #include "feed.h"
 #include "innertube.h"
+#include "release_metadata.h"
 #include "ps4_http_transport.h"
 
 /* The toolchain image's Net.h declares these symbols as void, but the PS4 ABI
@@ -275,6 +276,78 @@ cleanup:
 }
 
 
+
+/* Fetch the single official GitHub latest-release endpoint. This deliberately
+   does not accept a caller-supplied URL, follows no redirects, and caps the
+   response so release JSON cannot consume unbounded memory. */
+int32_t smarttube_release_metadata_http_get(char *out, size_t out_cap,
+                                             size_t *out_size, int32_t *http_status)
+{
+    static const char endpoint[] =
+        "https://api.github.com/repos/Maker-boop/SmartTubePS4/releases/latest";
+    int32_t template_id=-1,conn_id=-1,request_id=-1;
+    int32_t rc=-1,status=0;
+    size_t total=0;
+    uint8_t probe;
+    if(out_size) *out_size=0;
+    if(http_status) *http_status=0;
+    if(!out || !out_size || !http_status || out_cap<2 || out_cap>65536u)
+        return -1;
+    rc=ssl_stage_init(); if(rc<0) return rc;
+    rc=http_stage_init(); if(rc<0) return rc;
+    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,
+                                      ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0) { rc=template_id; goto release_done; }
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0) goto release_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0) goto release_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);
+    if(rc<0) goto release_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,endpoint,0);
+    if(conn_id<0) { rc=conn_id; goto release_done; }
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,endpoint,0);
+    if(request_id<0) { rc=request_id; goto release_done; }
+    rc=sceHttpAddRequestHeader(request_id,"Accept","application/vnd.github+json",0);
+    if(rc<0) goto release_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-GitHub-Api-Version","2022-11-28",0);
+    if(rc<0) goto release_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);
+    if(rc<0) goto release_done;
+    rc=sceHttpSendRequest(request_id,NULL,0);
+    if(rc<0) goto release_done;
+    rc=sceHttpGetStatusCode(request_id,&status);
+    if(rc<0) goto release_done;
+    *http_status=status;
+    if(status!=200) { rc=-status; goto release_done; }
+    for(;;) {
+        size_t remaining=out_cap-1u-total;
+        uint32_t want;
+        int32_t got;
+        if(remaining==0) {
+            got=sceHttpReadData(request_id,&probe,1);
+            if(got<0) { rc=got; goto release_done; }
+            if(got>0) { rc=-2; goto release_done; }
+            break;
+        }
+        want=remaining>4096u?4096u:(uint32_t)remaining;
+        got=sceHttpReadData(request_id,out+total,want);
+        if(got<0) { rc=got; goto release_done; }
+        if(got==0) break;
+        if((size_t)got>remaining) { rc=-2; goto release_done; }
+        total+=(size_t)got;
+    }
+    if(total==0) { rc=-3; goto release_done; }
+    out[total]='\0';
+    *out_size=total;
+    rc=0;
+release_done:
+    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
+
 /* AvPlayer uses random-access file callbacks. Each request owns its HTTP
    handles, follows redirects, and sends an explicit byte range for reads.
    Use SceHttp from the OpenOrbis SDK: libcurl is not part of this PS4 build. */
@@ -502,4 +575,112 @@ void smarttube_http_transport_shutdown(void)
         (void)sceNetTerm();
         g_net_ready = 0;
     }
+}
+
+typedef struct release_http_stream {
+    int32_t request_id;
+} release_http_stream_t;
+
+static int release_http_stream_read(void *context, uint8_t *buffer,
+                                    size_t capacity, size_t *read_size) {
+    release_http_stream_t *stream = (release_http_stream_t *)context;
+    int32_t got;
+    if (!stream || stream->request_id < 0 || !buffer || !read_size ||
+        capacity == 0 || capacity > 4096u) return -1;
+    got = sceHttpReadData(stream->request_id, buffer, (uint32_t)capacity);
+    if (got < 0) return -1;
+    if ((size_t)got > capacity) return -1;
+    *read_size = (size_t)got;
+    return 0;
+}
+
+int32_t smarttube_release_asset_http_download(const char *url,
+                                               uint64_t expected_size,
+                                               const char expected_sha256[65],
+                                               const st_update_sink_t *sink,
+                                               st_update_progress_fn progress_fn,
+                                               void *progress_context) {
+    char current_url[ST_RELEASE_URL_CAP];
+    int hop;
+    int32_t result = -1;
+    if (!url || strlen(url) >= sizeof(current_url) ||
+        !st_release_asset_url_allowed(url) || expected_size == 0 ||
+        !sink || !sink->write || !sink->commit) return -1;
+    strcpy(current_url, url);
+    result = ssl_stage_init();
+    if (result < 0) return result;
+    result = http_stage_init();
+    if (result < 0) return result;
+
+    for (hop = 0; hop < 2; ++hop) {
+        int32_t template_id = -1, conn_id = -1, request_id = -1;
+        int32_t rc = -1, status = 0, content_len_type = 0;
+        size_t response_len = 0, header_size = 0;
+        char *headers = NULL;
+        release_http_stream_t stream;
+        if (hop > 0 && !st_release_asset_url_allowed(current_url)) {
+            result = -1;
+            break;
+        }
+        template_id = sceHttpCreateTemplate(g_http_id, FEED_USER_AGENT,
+                                              ORBIS_HTTP_VERSION_1_1, 1);
+        if (template_id < 0) { result = template_id; goto release_asset_done; }
+        rc = sceHttpSetConnectTimeOut(template_id, AVPLAYER_HTTP_TIMEOUT_US);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpSetRecvTimeOut(template_id, AVPLAYER_HTTP_TIMEOUT_US);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpSetAutoRedirect(template_id, 0);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        conn_id = sceHttpCreateConnectionWithURL(template_id, current_url, 0);
+        if (conn_id < 0) { result = conn_id; goto release_asset_done; }
+        request_id = sceHttpCreateRequestWithURL(conn_id, ORBIS_METHOD_GET,
+                                                  current_url, 0);
+        if (request_id < 0) { result = request_id; goto release_asset_done; }
+        rc = sceHttpAddRequestHeader(request_id, "User-Agent", FEED_USER_AGENT, 0);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpAddRequestHeader(request_id, "Accept", "application/octet-stream", 0);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpAddRequestHeader(request_id, "Accept-Encoding", "identity", 0);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpSendRequest(request_id, NULL, 0);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        rc = sceHttpGetStatusCode(request_id, &status);
+        if (rc < 0) { result = rc; goto release_asset_done; }
+
+        if (status == 301 || status == 302 || status == 303 ||
+            status == 307 || status == 308) {
+            char redirect[ST_RELEASE_URL_CAP];
+            rc = sceHttpGetAllResponseHeaders(request_id, &headers, &header_size);
+            if (rc < 0 || !headers ||
+                !st_release_redirect_location(headers, header_size,
+                                               redirect, sizeof(redirect))) {
+                result = -1;
+                goto release_asset_done;
+            }
+            if (hop != 0) { result = -1; goto release_asset_done; }
+            strcpy(current_url, redirect);
+            result = 0;
+            goto release_asset_done;
+        }
+        if (status != 200) { result = -status; goto release_asset_done; }
+        rc = sceHttpGetResponseContentLength(request_id, &content_len_type,
+                                              &response_len);
+        if (rc < 0 || (uint64_t)response_len != expected_size) {
+            result = -1;
+            goto release_asset_done;
+        }
+        stream.request_id = request_id;
+        result = st_update_download_verified(release_http_stream_read, &stream,
+                                             sink, expected_size,
+                                             expected_sha256, progress_fn,
+                                             progress_context);
+        goto release_asset_done;
+
+release_asset_done:
+        if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
+        if (conn_id >= 0) (void)sceHttpDeleteConnection(conn_id);
+        if (template_id >= 0) (void)sceHttpDeleteTemplate(template_id);
+        if (result != 0 || status == 200) break;
+    }
+    return result;
 }

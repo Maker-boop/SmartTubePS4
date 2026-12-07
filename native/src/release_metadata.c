@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 typedef struct json_span { const char *start, *end; } json_span_t;
 
@@ -21,16 +22,23 @@ static const char *string_end(const char *p,const char *end) {
     return NULL;
 }
 static const char *value_end(const char *p,const char *end) {
-    int depth=0; char close=0;
+    char stack[64];
+    size_t depth=0;
     p=ws(p,end);
     if(p>=end) return NULL;
     if(*p=='"') return string_end(p,end);
     if(*p=='{'||*p=='[') {
-        char open=*p; close=open=='{'?'}':']'; depth=1; ++p;
+        stack[depth++]=(*p=='{'?'}':']');
+        ++p;
         while(p<end) {
             if(*p=='"') { p=string_end(p,end); if(!p)return NULL; continue; }
-            if(*p==open) ++depth;
-            else if(*p==close && --depth==0) return p+1;
+            if(*p=='{'||*p=='[') {
+                if(depth>=sizeof(stack)) return NULL;
+                stack[depth++]=(*p=='{'?'}':']');
+            } else if(*p=='}'||*p==']') {
+                if(depth==0||*p!=stack[depth-1]) return NULL;
+                if(--depth==0) return p+1;
+            }
             ++p;
         }
         return NULL;
@@ -119,6 +127,43 @@ static int valid_download_url(const char *url,const char *version) {
        version,version);
     return n>0 && (size_t)n<sizeof(expected) && strcmp(url,expected)==0;
 }
+
+static int parse_version_parts(const char *version, uint32_t parts[3]) {
+    const char *p=version;
+    int i;
+    if(!p||!*p) return 0;
+    for(i=0;i<3;i++) {
+        const char *component=p;
+        uint32_t value=0;
+        size_t digits=0;
+        while(*p>='0'&&*p<='9') {
+            unsigned d=(unsigned)(*p-'0');
+            if(value>(UINT32_MAX-d)/10u) return 0;
+            value=value*10u+d;
+            ++digits;
+            ++p;
+        }
+        if(!digits || (digits>1 && *component=='0')) return 0;
+        parts[i]=value;
+        if(i<2) {
+            if(*p!='.') return 0;
+            ++p;
+        }
+    }
+    return *p=='\0';
+}
+
+int st_release_version_compare(const char *a, const char *b) {
+    uint32_t av[3],bv[3];
+    int i;
+    if(!parse_version_parts(a,av)||!parse_version_parts(b,bv)) return -2;
+    for(i=0;i<3;i++) {
+        if(av[i]<bv[i]) return -1;
+        if(av[i]>bv[i]) return 1;
+    }
+    return 0;
+}
+
 int st_release_metadata_parse(const char *json,size_t json_len,
                               st_release_metadata_t *out) {
     json_span_t root,tag,assets,asset,name,url,digest,size;
@@ -152,7 +197,8 @@ int st_release_metadata_parse(const char *json,size_t json_len,
                 char expected[ST_RELEASE_ASSET_NAME_CAP];
                 int n=snprintf(expected,sizeof(expected),"SmartTubePS4-v%s.pkg",out->version);
                 if(n>0&&(size_t)n<sizeof(expected)&&strcmp(asset_name,expected)==0) {
-                    if(found||asset_size==0||!valid_download_url(download,out->version)||
+                    if(found||asset_size==0||asset_size>ST_RELEASE_MAX_ASSET_SIZE||
+                       !valid_download_url(download,out->version)||
                        !valid_digest(digest_text,out->sha256)) return 0;
                     strcpy(out->asset_name,asset_name);
                     strcpy(out->download_url,download);
@@ -166,4 +212,50 @@ int st_release_metadata_parse(const char *json,size_t json_len,
         else if(p<assets.end&&*p!=']') return 0;
     }
     return found;
+}
+
+/* GitHub release assets may redirect to their official content CDN. Keep this
+   allowlist exact: no userinfo, custom ports, suffix tricks, or plain HTTP. */
+int st_release_asset_url_allowed(const char *url) {
+    static const char *const hosts[] = {
+        "https://github.com/",
+        "https://release-assets.githubusercontent.com/",
+        "https://objects.githubusercontent.com/"
+    };
+    size_t i;
+    if (!url || strpbrk(url, "\r\n\\#") != NULL) return 0;
+    for (i = 0; i < sizeof(hosts) / sizeof(hosts[0]); ++i) {
+        size_t n = strlen(hosts[i]);
+        if (strncmp(url, hosts[i], n) == 0 && url[n] != '\0') return 1;
+    }
+    return 0;
+}
+
+int st_release_redirect_location(const char *headers, size_t headers_len,
+                                 char *out, size_t out_cap) {
+    const char *p, *end;
+    size_t found = 0, value_len = 0;
+    if (!headers || !out || out_cap < 2 || headers_len == 0) return 0;
+    p = headers;
+    end = headers + headers_len;
+    while (p < end) {
+        const char *line = p, *line_end, *colon, *value, *value_end;
+        while (p < end && *p != '\r' && *p != '\n') ++p;
+        line_end = p;
+        while (p < end && (*p == '\r' || *p == '\n')) ++p;
+        colon = memchr(line, ':', (size_t)(line_end - line));
+        if (!colon || (size_t)(colon - line) != 8 ||
+            strncasecmp(line, "Location", 8) != 0) continue;
+        if (++found != 1) return 0;
+        value = colon + 1;
+        while (value < line_end && (*value == ' ' || *value == '\t')) ++value;
+        value_end = line_end;
+        while (value_end > value &&
+               (value_end[-1] == ' ' || value_end[-1] == '\t')) --value_end;
+        value_len = (size_t)(value_end - value);
+        if (value_len == 0 || value_len >= out_cap) return 0;
+        memcpy(out, value, value_len);
+        out[value_len] = '\0';
+    }
+    return found == 1 && st_release_asset_url_allowed(out);
 }
