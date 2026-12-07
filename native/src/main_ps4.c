@@ -1296,13 +1296,15 @@ static void render(void) {
         st_oauth_snapshot_t oauth;
         st_profile_snapshot_t profile;
         char profile_value[96]="SIGNED IN";
+        char clean_profile_name[ST_PROFILE_NAME_CAP];
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
         smarttube_profile_snapshot(&profile);
+        sanitize_display_text(clean_profile_name,sizeof(clean_profile_name),profile.channel_name);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
         if(oauth.state==3 && profile.state==1) snprintf(profile_value,sizeof(profile_value),"LOADING PROFILE...");
         else if(oauth.state==3 && profile.state==2 && profile.channel_name[0])
-            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",profile.channel_name);
+            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",clean_profile_name);
         else if(oauth.state==3 && profile.state<0) snprintf(profile_value,sizeof(profile_value),"SIGNED IN");
         const char *values[6];
         /* Populate the update label before exposing it through the values
