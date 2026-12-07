@@ -453,6 +453,7 @@ static int32_t avplayer_http_request(const char *url,int method,
            got_first!=(uint64_t)want_first || got_last!=(uint64_t)want_last) {
             rc=-1;goto done;
         }
+        if(content_len) *content_len=got_total;
     }
 
     if(method==ORBIS_METHOD_HEAD) {
@@ -562,7 +563,7 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
                                      uint32_t length)
 {
     char range[96];
-    uint64_t end;
+    uint64_t end,total_size=0;
     int32_t rc;
     if(!file || !file->opened || !buffer || length==0 || offset>=file->size)
         return 0;
@@ -570,7 +571,8 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
     end=offset+(uint64_t)length-1u;
     (void)snprintf(range,sizeof(range),"bytes=%llu-%llu",
                    (unsigned long long)offset,(unsigned long long)end);
-    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,NULL);
+    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size);
+    if(rc>=0 && total_size!=file->size) return -1;
     return rc;
 }
 
