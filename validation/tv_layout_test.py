@@ -111,6 +111,8 @@ assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4/update.pkg"' in source
 assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
 assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
+assert 'sceHttpsEnableOption(template_id, 0xA5u)' in transport
+assert '0x08u | 0x10u' not in transport, "do not force PS4 TLS certificate-date checks on the GitHub release CDN"
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 232
 settings_row_step = 110
@@ -203,7 +205,7 @@ assert 'main_x+20,886,' in source
 assert 'oauth.user_code,5' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
 
-assert "0x01u | 0x04u | 0x08u | 0x10u | 0x20u | 0x80u" in transport
+assert "sceHttpsEnableOption(template_id, 0xA5u)" in transport
 assert "for (hop = 0; hop < 4; ++hop)" in transport
 assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
