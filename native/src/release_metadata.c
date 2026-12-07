@@ -125,6 +125,7 @@ static int parse_version_parts(const char *version, uint32_t parts[3]) {
     int i;
     if(!p||!*p) return 0;
     for(i=0;i<3;i++) {
+        const char *component=p;
         uint32_t value=0;
         size_t digits=0;
         while(*p>='0'&&*p<='9') {
@@ -134,14 +135,14 @@ static int parse_version_parts(const char *version, uint32_t parts[3]) {
             ++digits;
             ++p;
         }
-        if(!digits || (digits>1 && p[-(ptrdiff_t)digits]=='0')) return 0;
+        if(!digits || (digits>1 && *component=='0')) return 0;
         parts[i]=value;
         if(i<2) {
             if(*p!='.') return 0;
             ++p;
         }
     }
-    return *p=='\\0';
+    return *p=='\0';
 }
 
 int st_release_version_compare(const char *a, const char *b) {
