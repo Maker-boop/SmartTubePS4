@@ -19,6 +19,18 @@ assert "smarttube_oauth_shutdown();" in main
 assert "/data/SmartTubePS4/oauth.json" in main
 assert "/mnt/usb0/oauth.json" in main
 assert "verification_url" in main and "user_code" in main
+assert "verification_url_complete" in main
+assert "verification_url_complete" in oauth
+assert "state_set_complete_url(complete_url)" in oauth
+assert "if(!complete_url[0])" in oauth
+assert "verification_url_complete[0]?" in main
+assert "qrcodegen_encodeText(payload" in main
+assert "qrcodegen_Ecc_MEDIUM" in main
+assert "draw_oauth_qr(fb,panel_x+790,390)" in main
+assert "qrcodegen_getModule(g_oauth_qr,px,py)" in main
+assert "quiet=4" in main
+assert "qrcodegen.o" in makefile
+assert "qrcodegen.h" in main
 assert "static int g_oauth_page;" in main
 assert "else if(g_search_index==13 && !g_oauth_page)" in main
 assert "else if(g_oauth_page)" in main
