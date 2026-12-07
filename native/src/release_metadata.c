@@ -253,7 +253,7 @@ int st_release_redirect_location(const char *headers, size_t headers_len,
         value_len = (size_t)(value_end - value);
         if (value_len == 0 || value_len >= out_cap) return 0;
         memcpy(out, value, value_len);
-        out[value_len] = '\\0';
+        out[value_len] = '\0';
     }
     return found == 1 && st_release_asset_url_allowed(out);
 }
