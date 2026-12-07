@@ -173,10 +173,14 @@ jobs:
           fi
           release_asset="SmartTubePS4-${GITHUB_REF_NAME}.pkg"
           cp "${packages[0]}" "$release_asset"
-          gh release create "$GITHUB_REF_NAME" "$release_asset" \
-            --title "SmartTubePS4 $GITHUB_REF_NAME" \
-            --generate-notes \
-            --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$release_asset" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$release_asset" \
+              --title "SmartTubePS4 $GITHUB_REF_NAME" \
+              --generate-notes \
+              --latest
+          fi
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
