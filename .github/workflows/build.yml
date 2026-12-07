@@ -126,6 +126,8 @@ jobs:
           /tmp/release_metadata_test
           cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/sha256.c validation/sha256_test.c -o /tmp/sha256_test
           /tmp/sha256_test
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/sha256.c native/src/update_package.c validation/update_package_test.c -o /tmp/update_package_test
+          /tmp/update_package_test
       - name: Compile standalone anti-aliased font renderer
         run: cc -std=c11 -Wall -Wextra -Werror -Inative/src -c native/src/font_renderer.c -o /tmp/font_renderer.o
       - name: Verify PS4 1080p TV layout geometry and controls
