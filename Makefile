@@ -16,7 +16,7 @@ LIBS := -lc -lkernel -lSceSysmodule -lSceUserService -lSceVideoOut -lScePad -lSc
 AVPLAYER_LIBS := -lSceAvPlayer
 CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 ifneq ($(strip $(OAUTH_CLIENT_ID)),)
-CFLAGS += -DOAUTH_CLIENT_ID=\\\"$(OAUTH_CLIENT_ID)\\\"
+CFLAGS += -DOAUTH_CLIENT_ID=\"$(OAUTH_CLIENT_ID)\"
 endif
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 .PHONY: all clean prepare avplayer-sdk-check
