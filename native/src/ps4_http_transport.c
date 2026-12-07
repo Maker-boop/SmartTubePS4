@@ -8,6 +8,7 @@
 
 #include "feed.h"
 #include "innertube.h"
+#include "release_metadata.h"
 #include "ps4_http_transport.h"
 
 /* The toolchain image's Net.h declares these symbols as void, but the PS4 ABI
