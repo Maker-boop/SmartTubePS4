@@ -468,9 +468,8 @@ static int32_t avplayer_http_request(const char *url,int method,
         rc=-1;
         goto done;
     }
-    if(status!=206 && !(status==200 && (!range || strncmp(range,"bytes=0-",8)==0))) {
-        rc=-status; goto done;
-    }
+    if(range && status!=206) { rc=-status; goto done; }
+    if(!range && (status<200 || status>=300)) { rc=-status; goto done; }
     rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
     if(rc<0) goto done;
     while(total<out_len) {
@@ -481,6 +480,7 @@ static int32_t avplayer_http_request(const char *url,int method,
         if((uint32_t)got>want) { rc=-1; goto done; }
         total+=(uint32_t)got;
     }
+    if(range && total!=out_len) { rc=-1; goto done; }
     rc=(int32_t)total;
 done:
     if(headers) { sceHttpFreeMemory(headers); headers=NULL; }
@@ -493,8 +493,8 @@ done:
 static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
 {
     int32_t template_id=-1,conn_id=-1,request_id=-1;
-    int32_t rc=-1,status=0,content_len_type=0;
-    size_t response_len=0,header_size=0;
+    int32_t rc=-1,status=0;
+    size_t header_size=0;
     char *headers=NULL;
     uint8_t probe;
     uint64_t total_size=0;
@@ -515,17 +515,16 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
     (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
-    if(status==206) {
+    if(status!=206) { rc=-status; goto done; }
+    {
         uint64_t first=0,last=0;
-        if(header_content_range(headers,&first,&last,&total_size)<0 ||
+        rc=sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+        if(rc<0 || !headers ||
+           header_content_range(headers,&first,&last,&total_size)<0 ||
            first!=0 || last!=0) { rc=-1; goto done; }
-        rc=sceHttpReadData(request_id,&probe,1);
-        if(rc!=1) { if(rc>=0) rc=-1; goto done; }
-    } else if(status==200) {
-        rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
-        if(rc<0 || response_len==0) { if(rc>=0) rc=-1; goto done; }
-        total_size=(uint64_t)response_len;
-    } else { rc=-status; goto done; }
+    }
+    rc=sceHttpReadData(request_id,&probe,1);
+    if(rc!=1) { if(rc>=0) rc=-1; goto done; }
     if(total_size==0) { rc=-1; goto done; }
     if(size) *size=total_size;
     rc=0;
