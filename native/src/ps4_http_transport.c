@@ -514,7 +514,6 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     rc=sceHttpAddRequestHeader(request_id,"Range","bytes=0-0",0); if(rc<0) goto done;
     rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
-    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
     if(status!=206) { rc=-status; goto done; }
     {
         uint64_t first=0,last=0;
