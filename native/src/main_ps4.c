@@ -1039,9 +1039,10 @@ static void render(void) {
             }
             else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(26,29,36));
             draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
-            text(fb,main_x+22,yy+7,labels[k],3,rgb(242,245,251));
-            text_clipped(fb,main_x+22,yy+49,descriptions[k],2,
-                         rgb(147,160,180),main_x+1412-330);
+            text_clipped(fb,main_x+22,yy+5,labels[k],4,
+                         rgb(242,245,251),main_x+1412-350);
+            text_clipped(fb,main_x+22,yy+49,descriptions[k],3,
+                         rgb(147,160,180),main_x+1412-350);
             draw_pill(fb,main_x+1412-320,yy+17,300,44,
                       k==g_setting_selected?rgb(41,51,70):rgb(22,27,38),rgb(52,64,84));
             (void)draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2,
