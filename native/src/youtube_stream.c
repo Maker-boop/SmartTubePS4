@@ -146,9 +146,9 @@ static int allowed_media_url(const char *url) {
     host=url+8;end=strpbrk(host,"/:?#");
     if(!end)return 0;
     n=(size_t)(end-host);
-    if(n<14||n>253||memchr(host,'@',n)||memchr(host,'\\',n))return 0;
-    if(n>=14 && memcmp(host+n-14,".googlevideo.com",14)==0)return 1;
-    return n==14 && memcmp(host,"googlevideo.com",14)==0;
+    if(n<15||n>253||memchr(host,'@',n)||memchr(host,'\\',n))return 0;
+    if(n>=16 && memcmp(host+n-16,".googlevideo.com",16)==0)return 1;
+    return n==15 && memcmp(host,"googlevideo.com",15)==0;
 }
 static int find_progressive_format(const char *json,size_t len,char *url,
                                    size_t cap,char *reason,size_t reason_cap) {
