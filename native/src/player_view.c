@@ -1,5 +1,6 @@
 #include "player_view.h"
 #include "ps4_http_transport.h"
+#include "boot_log.h"
 #include <orbis/libkernel.h>
 #include <orbis/AudioOut.h>
 #include <stdint.h>
@@ -30,6 +31,7 @@ static void avplayer_event_callback(void *object,int32_t event,
     if(!v) return;
     v->event_count++;
     v->event_last=event;
+    smarttube_boot_log("[AVPLAYER] event=0x%X source=%d count=%u",(unsigned)event,source_id,v->event_count);
     v->event_source_last=source_id;
     v->event_data_last=(uintptr_t)event_data;
     if(event==SCE_AVPLAYER_STATE_READY) v->event_ready=1;
@@ -300,7 +302,8 @@ int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int heigh
                 v->last_video_rgba=(uint32_t *)malloc(bytes);
                 v->last_video_rgba_bytes=v->last_video_rgba?bytes:0;
             }
-            if(!v->last_video_rgba||nv12_to_argb(frame.pData,video,v->last_video_rgba,width,height)<0) {
+            smarttube_boot_log("[AVPLAYER] video frame metadata w=%u h=%u pitch=%u luma=%u chroma=%u data=%p",video->width,video->height,video->pitch,video->luma_bit_depth,video->chroma_bit_depth,frame.pData);
+            if(!frame.pData||!v->last_video_rgba||nv12_to_argb(frame.pData,video,v->last_video_rgba,width,height)<0) {
                 v->video_output_error=-1;
             } else {
                 v->video_output_error=0;v->last_video_width=(uint32_t)width;
@@ -407,14 +410,18 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
        It does not return an integer status code plus an output handle. */
+    smarttube_boot_log("[AVPLAYER] init begin callbacks=%d",with_file_callbacks);
     v->handle=init_fn(&data);
+    smarttube_boot_log("[AVPLAYER] init result handle=%p",(void *)v->handle);
     if(v->handle==0) {
         v->last_error=-1;
         snprintf(v->status,sizeof(v->status),
                  "AVPLAYER INIT RETURNED NULL (ALLOCATOR / INIT FAILURE)");
         return -1;
     }
+    smarttube_boot_log("[AVPLAYER] AddSource begin");
     rc=add_fn(v->handle,url);
+    smarttube_boot_log("[AVPLAYER] AddSource rc=%d",rc);
     v->add_source_error=rc;
     if(rc<0) {
         v->last_error=rc;
