@@ -519,8 +519,11 @@ int player_view_seek(player_view_t *v,int64_t delta) {
 uint64_t player_view_current_time(const player_view_t *v) { return v&&v->active&&v->current_time_fn?v->current_time_fn(v->handle):0; }
 const char *player_view_status(const player_view_t *v) { return v&&v->status[0]?v->status:"PLAYER NOT STARTED"; }
 void player_view_stop(player_view_t *v) {
-    if(!v)return;\n    avplayer_audio_stop(v);\n    if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
+    if(!v)return;
+    avplayer_audio_stop(v);
+    if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
     if(v->local_file) { (void)fclose((FILE *)v->local_file); v->local_file=NULL; }
     (void)smarttube_avplayer_http_close(&v->http_file);
-    v->handle=0; v->active=0; v->visible=0; v->paused=0;\n    free(v->last_video_rgba);v->last_video_rgba=NULL;v->last_video_rgba_bytes=0;
+    v->handle=0; v->active=0; v->visible=0; v->paused=0;
+    free(v->last_video_rgba);v->last_video_rgba=NULL;v->last_video_rgba_bytes=0;
 }
