@@ -87,7 +87,7 @@ assert 'const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default
 assert 'const char *descriptions[6]' in source
 assert 'g_setting_selected=(g_setting_selected+5)%6' in source
 assert 'g_setting_selected=(g_setting_selected+1)%6' in source
-assert '#include \\"google_oauth.h\\"' in source
+assert '#include "google_oauth.h"' in source
 assert 'smarttube_oauth_start();' in source
 assert 'smarttube_oauth_snapshot(&oauth)' in source
 assert 'start_update_check();' in source
