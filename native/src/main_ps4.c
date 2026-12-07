@@ -258,7 +258,7 @@ static void *update_download_worker(void *unused) {
                previous generic label hid whether the failure was HTTP,
                redirect, TLS, read, or local I/O. */
             snprintf(g_update_value,sizeof(g_update_value),"ERR 0x%08X",(uint32_t)rc);
-            fprintf(stderr,"[UPDATE] download failed rc=0x%08X initial_url=%s\\n",
+            fprintf(stderr,"[UPDATE] download failed rc=0x%08X initial_url=%s\n",
                     (uint32_t)rc,release.download_url);
         }
         scePthreadMutexUnlock(&g_thumb_mutex);
