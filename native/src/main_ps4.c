@@ -767,7 +767,12 @@ static int init_video(void) {
     g_video_mem_size = ((fs * FRAME_BUFFER_COUNT + FRAME_BUFFER_ALIGN - 1) / FRAME_BUFFER_ALIGN) * FRAME_BUFFER_ALIGN;
     rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video_mem_size, FRAME_BUFFER_ALIGN, 3, &g_video_mem_offset);
     startup_diag("VIDEO_MEMORY_ALLOC", rc);
-    if (rc < 0) { shutdown_video(); return rc; }
+    if (rc < 0) {
+        /* No allocation succeeded: do not release an uninitialized direct-memory offset. */
+        g_video_mem_size = 0;
+        shutdown_video();
+        return rc;
+    }
     rc = sceKernelMapDirectMemory(&g_video_mem, g_video_mem_size, 0x33, 0, g_video_mem_offset, FRAME_BUFFER_ALIGN);
     startup_diag("VIDEO_MEMORY_MAP", rc);
     if (rc < 0) { g_video_mem = NULL; shutdown_video(); return rc; }
@@ -916,7 +921,7 @@ static void fetch_feed(void) {
     (void)feed_format_status(&g_diag, g_status, sizeof(g_status));
     startup_diag("INITIAL_FEED", g_diag.code);
     thumbnail_queue_visible();
-    startup_diag("THUMBNAIL_QUEUE_START", g_thumb_thread_started ? 0 : -1);
+    startup_diag("THUMBNAIL_WORKER_STARTED", g_thumb_thread_started);
 }
 
 /* Compact 5x7 font glyphs: digits, letters, and the punctuation the status
