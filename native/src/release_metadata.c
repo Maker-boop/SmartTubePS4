@@ -221,10 +221,10 @@ int st_release_asset_url_allowed(const char *url) {
         "https://objects.githubusercontent.com/"
     };
     size_t i;
-    if (!url || strpbrk(url, "\\r\\n\\\\#") != NULL) return 0;
+    if (!url || strpbrk(url, "\r\n\\#") != NULL) return 0;
     for (i = 0; i < sizeof(hosts) / sizeof(hosts[0]); ++i) {
         size_t n = strlen(hosts[i]);
-        if (strncmp(url, hosts[i], n) == 0 && url[n] != '\\0') return 1;
+        if (strncmp(url, hosts[i], n) == 0 && url[n] != '\0') return 1;
     }
     return 0;
 }
