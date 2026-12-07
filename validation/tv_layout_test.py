@@ -105,12 +105,12 @@ assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
 assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
-settings_first_y = 238
-settings_row_step = 112
-settings_row_height = 76
+settings_first_y = 232
+settings_row_step = 110
+settings_row_height = 88
 settings_last_bottom = settings_first_y + 5 * settings_row_step + settings_row_height
-assert settings_last_bottom == 874
-assert settings_last_bottom < 928 < macro("TV_FOOTER_Y")
+assert settings_last_bottom == 870
+assert settings_last_bottom < 914 < macro("TV_FOOTER_Y")
 print("PS4 TV UI polish regression checks passed.")
 
 # Premium 1080p redesign checks: font assets, hierarchy, theme, hero, and unified footer.
@@ -120,8 +120,8 @@ assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
 assert "font_renderer_measure(chunk,px)>available" in source
-assert "rgb(15,17,21)" in source and "rgb(26,29,36)" in source
-assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
+assert "rgb(14,16,21)" in source and "rgb(24,28,36)" in source
+assert "rgb(255,78,69)" in source and "rgb(38,43,54)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "#define STB_TRUETYPE_IMPLEMENTATION" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "static const uint8_t font[44][5]" not in source
@@ -130,7 +130,7 @@ assert "stb_truetype.h" in Path("native/src/font_renderer.c").read_text(encoding
 assert 'assets/Roboto.ttf' in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "draw_round_rect(fb,main_x,982" in source
-assert "draw_round_rect(fb,main_x,yy,1412,76,16" in source
+assert "draw_round_rect(fb,main_x,yy,1412,88,16" in source
 assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
 assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
@@ -143,14 +143,14 @@ assert 'snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUT
 assert 'snprintf(v->channel,sizeof(v->channel),"%s",item->channel);' in main_source
 assert "clean_video_text" not in main_source
 assert "thumb_texture" in main_source and "draw_card_texture" in main_source
-assert "rgb(15,17,21)" in main_source and "rgb(26,29,36)" in main_source
+assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
 assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
 assert 'text_clipped(fb,main_x+22,yy+5,labels[k],4' in source
-assert 'text_clipped(fb,main_x+22,yy+49,descriptions[k],3' in source
-assert 'draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2' in source
+assert 'text_clipped(fb,main_x+22,yy+50,descriptions[k],3' in source
+assert 'draw_ellipsis(fb,main_x+1412-304,yy+31,values[k],2' in source
 update_worker_start = source.index("static void *update_check_worker")
 update_worker_end = source.index("static void start_update_check", update_worker_start)
 update_worker_source = source[update_worker_start:update_worker_end]
@@ -163,3 +163,19 @@ worker_source = main_source[worker_start:worker_end]
 decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
 assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
 print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
+
+# Settings cinema theme and PS4-local clock regressions
+assert '"Choose default playback resolution"' in source
+assert 'TimeTable local_dt;' in source
+assert 'sceRtcGetCurrentClockLocalTime(&local_dt)' in source
+assert '#include <orbis/Rtc.h>' in source
+assert '-lSceRtc' in Path("Makefile").read_text(encoding="utf-8")
+assert 'time(NULL)' not in source and 'localtime(&now)' not in source
+assert 'rgb(14,16,21)' in source and 'rgb(12,14,19)' in source
+assert 'rgb(38,43,54)' in source
+assert 'pill_fill=rgb(22,55,43)' in source
+assert 'pill_fill=rgb(62,46,24)' in source
+assert 'yy=232+k*110' in source
+assert 'yy+50,descriptions[k]' in source
+assert 'main_x,914,' in source
+print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
