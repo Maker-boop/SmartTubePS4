@@ -5,7 +5,6 @@
 #include <string.h>
 #include <strings.h>
 #include <orbis/Net.h>
-#include <orbis/_types/http.h>
 
 #include "feed.h"
 #include "innertube.h"
@@ -51,6 +50,14 @@ extern int32_t sceHttpsEnableOption(int32_t id, uint32_t flags);
 #define THUMBNAIL_HTTP_BODY_CAP (512u * 1024u)
 #define THUMBNAIL_HTTP_READ_CHUNK 4096u
 #define ORBIS_HTTP_VERSION_1_1 2
+
+/* OpenOrbis 0.5.1's bundled headers do not expose the content-length enum
+   from the newer upstream header tree. Keep the documented ABI values local. */
+enum {
+    ST_HTTP_CONTENTLEN_EXIST = 0,
+    ST_HTTP_CONTENTLEN_NOT_FOUND = 1,
+    ST_HTTP_CONTENTLEN_CHUNK_ENC = 2
+};
 #define NET_POOL_SIZE (16 * 1024)
 #define HTTP_POOL_SIZE (1024 * 1024)
 #define SSL_POOL_SIZE (1024 * 1024)
@@ -713,14 +720,14 @@ int32_t smarttube_release_asset_http_download(const char *url,
            Only compare the header length when the PS4 HTTP API says it is
            present. The verified stream reader still enforces exact byte
            count, rejects trailing bytes, and checks the release SHA-256. */
-        if (content_len_type == ORBIS_HTTP_CONTENTLEN_EXIST) {
+        if (content_len_type == ST_HTTP_CONTENTLEN_EXIST) {
             response_len = (uint64_t)response_len_native;
             if (response_len != expected_size) {
                 result = -1;
                 goto release_asset_done;
             }
-        } else if (content_len_type != ORBIS_HTTP_CONTENTLEN_NOT_FOUND &&
-                   content_len_type != ORBIS_HTTP_CONTENTLEN_CHUNK_ENC) {
+        } else if (content_len_type != ST_HTTP_CONTENTLEN_NOT_FOUND &&
+                   content_len_type != ST_HTTP_CONTENTLEN_CHUNK_ENC) {
             result = -1;
             goto release_asset_done;
         }
