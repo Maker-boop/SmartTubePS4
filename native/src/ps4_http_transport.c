@@ -743,3 +743,57 @@ oauth_post_done:
     if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
     return rc;
 }
+
+ 
+/* Authenticated read-only YouTube Data API GET. The URL is deliberately
+   restricted to channels?part=snippet&mine=true; redirects are disabled. */
+int32_t smarttube_youtube_api_http_get(const char *url,const char *bearer_token,
+                                      char *out,size_t out_cap,size_t *out_size,
+                                      int32_t *http_status)
+{
+    int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
+    size_t total=0,token_len;
+    char chunk[2048],auth[4200];
+    if(out_size)*out_size=0;
+    if(http_status)*http_status=0;
+    if(!url||!bearer_token||!out||out_cap<2||!out_size||!http_status)return -1;
+    if(strcmp(url,"https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true")!=0)return -1;
+    token_len=strlen(bearer_token);
+    if(token_len==0||token_len>4000)return -1;
+    {size_t i;for(i=0;i<token_len;i++){unsigned char ch=(unsigned char)bearer_token[i];
+      if(!((ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||
+           ch=='-'||ch=='_'||ch=='.'||ch=='~'||ch=='+||ch=='/'||ch=='='))return -1;}}
+    if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
+    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0){rc=template_id;goto youtube_api_done;}
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto youtube_api_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto youtube_api_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);if(rc<0)goto youtube_api_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,url,0);
+    if(conn_id<0){rc=conn_id;goto youtube_api_done;}
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0);
+    if(request_id<0){rc=request_id;goto youtube_api_done;}
+    rc=sceHttpAddRequestHeader(request_id,"Accept","application/json",0);if(rc<0)goto youtube_api_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto youtube_api_done;
+    (void)snprintf(auth,sizeof(auth),"Bearer %s",bearer_token);
+    rc=sceHttpAddRequestHeader(request_id,"Authorization",auth,0);memset(auth,0,sizeof(auth));
+    if(rc<0)goto youtube_api_done;
+    rc=sceHttpSendRequest(request_id,NULL,0);if(rc<0)goto youtube_api_done;
+    rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto youtube_api_done;
+    *http_status=status;
+    if(status!=200){rc=-status;goto youtube_api_done;}
+    for(;;){
+        int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
+        if(got<0){rc=got;goto youtube_api_done;}
+        if(got==0)break;
+        if((size_t)got>out_cap-1-total){rc=-1;goto youtube_api_done;}
+        memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
+    }
+    out[total]='\\0';*out_size=total;rc=0;
+youtube_api_done:
+    memset(auth,0,sizeof(auth));
+    if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
