@@ -76,7 +76,7 @@ jobs:
           grep -Fq 'player_view_poll_probe(&g_native_player)' native/src/main_ps4.c
           grep -Fq 'DECODED OUTPUT SUBMISSION DISABLED' native/src/main_ps4.c
           cc -std=c11 -Wall -Wextra -Werror -Inative/src -c validation/avplayer_frame_abi_test.c -o /tmp/avplayer_frame_abi_test.o
-      - name: Test GitHub release metadata validation
+      - name: Verify native YouTube playback source invariants\n        run: python3 validation/native_playback_source_test.py\n      - name: Test GitHub release metadata validation
         run: |
           set -euo pipefail
           cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/release_metadata.c validation/release_metadata_test.c -o /tmp/release_metadata_test
