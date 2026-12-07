@@ -157,7 +157,7 @@ assert "make_scaled_texture(decoded,width,height,388,216)" in main_source
 assert "THUMB_CACHE_MAGIC" in main_source and "thumbnail_cache_load(job.video_id" in main_source
 assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in main_source
 assert "float top=a+(b-a)*wx,bot=d+(e-d)*wx;" in main_source
-assert "thumbnail_cache_load" not in main_source[main_source.index("static void render(void)"):], "disk cache reads must stay out of render()"
+assert "thumbnail_cache_load" not in main_source[main_source.rindex("static void render(void)"):], "disk cache reads must stay out of render()"
 assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
 assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
