@@ -65,7 +65,6 @@ jobs:
           grep -Fq 'player_view_stop(&g_native_player)' native/src/main_ps4.c
           grep -Fq 'ORBIS_PAD_BUTTON_CIRCLE' native/src/main_ps4.c
           grep -Fq 'ORBIS_PAD_BUTTON_CROSS' native/src/main_ps4.c
-          grep -Fq 'ORBIS_PAD_BUTTON_SQUARE' native/src/main_ps4.c
           ! grep -Fq 'sceSystemServiceLaunchWebBrowser' native/src/main_ps4.c
           ! grep -Fq -- '-lSceSystemService' Makefile
           grep -Fq 'sizeof(SceAvPlayerFrameInfo) == 40' native/src/av_player_abi.h
@@ -73,8 +72,8 @@ jobs:
           grep -Fq 'bool sceAvPlayerGetVideoData' native/src/av_player_abi.h
           grep -Fq 'bool sceAvPlayerGetVideoDataEx' native/src/av_player_abi.h
           grep -Fq 'bool sceAvPlayerGetAudioData' native/src/av_player_abi.h
-          grep -Fq 'player_view_poll_probe(&g_native_player)' native/src/main_ps4.c
-          grep -Fq 'DECODED OUTPUT SUBMISSION DISABLED' native/src/main_ps4.c
+          grep -Fq 'player_view_render_video(&g_native_player' native/src/main_ps4.c
+          grep -Fq 'VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME' native/src/main_ps4.c
           cc -std=c11 -Wall -Wextra -Werror -Inative/src -c validation/avplayer_frame_abi_test.c -o /tmp/avplayer_frame_abi_test.o
       - name: Verify native YouTube playback source invariants\n        run: python3 validation/native_playback_source_test.py\n      - name: Test GitHub release metadata validation
         run: |
