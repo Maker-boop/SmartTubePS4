@@ -76,6 +76,8 @@ jobs:
           grep -Fq 'VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME' native/src/main_ps4.c
       - name: Verify native YouTube playback source invariants
         run: python3 validation/native_playback_source_test.py
+      - name: Verify CE-34878 crash hardening
+        run: python3 validation/crash_hardening_test.py
       - name: Test YouTube H.264/AAC stream resolver
         run: |
           cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/youtube_stream.c validation/youtube_stream_test.c -o /tmp/youtube_stream_test
