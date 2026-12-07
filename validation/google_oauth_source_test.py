@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Regression checks for Google TV limited-input OAuth wiring."""
+from pathlib import Path
+
+main = Path("native/src/main_ps4.c").read_text(encoding="utf-8")
+oauth = Path("native/src/google_oauth.c").read_text(encoding="utf-8")
+header = Path("native/src/google_oauth.h").read_text(encoding="utf-8")
+transport = Path("native/src/ps4_http_transport.c").read_text(encoding="utf-8")
+makefile = Path("Makefile").read_text(encoding="utf-8")
+workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
+
+assert '#include "google_oauth.h"' in main
+assert "smarttube_network_lock(void)" in main and "smarttube_network_unlock(void)" in main
+assert "smarttube_oauth_snapshot(&oauth)" in main
+assert 'oauth.state==3?"SIGNED IN"' in main
+assert "smarttube_oauth_start();" in main
+assert "/data/SmartTubePS4/oauth.json" in main
+assert "/mnt/usb0/oauth.json" in main
+assert 'Format: {\\"client_id' in main
+assert "verification_url" in main and "user_code" in main
+
+assert '"/data/SmartTubePS4/oauth.json"' in oauth
+assert '"/mnt/usb0/oauth.json"' in oauth
+assert '"/data/SmartTubePS4/token.json"' in oauth
+assert "OAUTH_CLIENT_ID" in oauth
+assert "https://oauth2.googleapis.com/device/code" in oauth
+assert "https://oauth2.googleapis.com/token" in oauth
+assert "https://www.googleapis.com/auth/youtube.readonly" in oauth
+for error in ("authorization_pending", "slow_down", "access_denied", "expired_token"):
+    assert error in oauth
+assert "chmod(TOK,0600)" in oauth
+assert "refresh_token" in oauth and "device_code" in oauth
+assert "smarttube_oauth_http_post" in oauth
+assert "$(BUILD_DIR)/google_oauth.o" in makefile
+assert "feature/google-device-oauth-config" in workflow
+assert "validation/google_oauth_source_test.py" in workflow
+assert "smarttube_oauth_http_post" in transport
+assert "https://oauth2.googleapis.com/device/code" in transport
+assert "https://oauth2.googleapis.com/token" in transport
+assert "SetAutoRedirect" in transport
+assert "ST_OAUTH_CODE_CAP" in header
+print("Google TV OAuth config import, device flow, token persistence, Settings UI, and build wiring checks passed.")
