@@ -909,9 +909,11 @@ static void oauth_qr_prepare(const st_oauth_snapshot_t *oauth) {
     else g_oauth_qr_payload[0]='\\0';
 }
 static void draw_oauth_qr(uint32_t *fb,int x,int y) {
-    int size,quiet=4,scale=3,px,py;
+    int size,quiet=4,scale=5,px,py;
     if(!g_oauth_qr_valid)return;
     size=qrcodegen_getSize(g_oauth_qr);
+    if((size+quiet*2)*scale>340)scale=340/(size+quiet*2);
+    if(scale<2)scale=2;
     /* Four-module quiet zone on a solid white backing for reliable camera focus. */
     fill(fb,x,y,(size+quiet*2)*scale,(size+quiet*2)*scale,rgb(255,255,255));
     for(py=0;py<size;py++)for(px=0;px<size;px++) {
