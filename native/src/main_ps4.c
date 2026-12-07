@@ -251,14 +251,23 @@ static void *update_download_worker(void *unused) {
     return NULL;
 }
 static void *update_check_worker(void *unused) {
-    char body[65536];
+    char *body;
     size_t body_size=0;
     int32_t http_status=0;
     st_release_metadata_t release;
     int rc,cmp;
     (void)unused;
+    body=(char *)malloc(65536u);
+    if(!body) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(g_update_value,sizeof(g_update_value),"NO MEMORY");
+        g_update_download_ready=0;
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return NULL;
+    }
     scePthreadMutexLock(&g_network_mutex);
-    rc=smarttube_release_metadata_http_get(body,sizeof(body),&body_size,&http_status);
+    rc=smarttube_release_metadata_http_get(body,65536u,&body_size,&http_status);
     scePthreadMutexUnlock(&g_network_mutex);
     if(rc==0 && st_release_metadata_parse(body,body_size,&release)) {
         cmp=st_release_version_compare(release.version,SMARTTUBE_APP_VERSION);
@@ -284,6 +293,7 @@ static void *update_check_worker(void *unused) {
         g_update_checking=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
     }
+    free(body);
     return NULL;
 }
 static void start_update_check(void) {
@@ -1019,8 +1029,8 @@ static void render(void) {
         if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
         scePthreadMutexUnlock(&g_thumb_mutex);
         int k;
-        text(fb,main_x,138,"Settings",3,rgb(245,248,255));
-        text(fb,main_x,188,"Tune the living-room experience",1,rgb(147,160,180));
+        text(fb,main_x,132,"Settings",4,rgb(245,248,255));
+        text(fb,main_x,190,"Tune the living-room experience",2,rgb(147,160,180));
         for(k=0;k<6;k++) {
             int yy=238+k*112;
             if(k==g_setting_selected) {
@@ -1029,17 +1039,19 @@ static void render(void) {
             }
             else draw_round_rect(fb,main_x,yy,1412,76,16,rgb(26,29,36));
             draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
-            text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
-            text(fb,main_x+22,yy+43,descriptions[k],1,rgb(147,160,180));
-            draw_pill(fb,main_x+1412-250,yy+20,206,38,
+            text(fb,main_x+22,yy+7,labels[k],3,rgb(242,245,251));
+            text_clipped(fb,main_x+22,yy+49,descriptions[k],2,
+                         rgb(147,160,180),main_x+1412-330);
+            draw_pill(fb,main_x+1412-320,yy+17,300,44,
                       k==g_setting_selected?rgb(41,51,70):rgb(22,27,38),rgb(52,64,84));
-            text(fb,main_x+1412-232,yy+29,values[k],1,
-                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241));
+            (void)draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2,
+                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241),
+                 main_x+1412-34);
         }
         if(g_setting_selected==3) {
-            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",1,rgb(147,160,180));
+            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",2,rgb(147,160,180));
         } else if(g_setting_selected==4) {
-            text(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",1,rgb(147,160,180));
+            text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
