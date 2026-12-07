@@ -529,7 +529,7 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=total_size;
     rc=0;
 done:
-    if(headers) { sceHttpFreeMemory(headers); headers=NULL; }
+    if(headers) { free(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
@@ -773,7 +773,7 @@ release_asset_done:
             fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\n",
                     (uint32_t)result, status, current_url);
         }
-        if (headers) { sceHttpFreeMemory(headers); headers = NULL; }
+        if (headers) { free(headers); headers = NULL; }
         if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
         if (conn_id >= 0) (void)sceHttpDeleteConnection(conn_id);
         if (template_id >= 0) (void)sceHttpDeleteTemplate(template_id);
