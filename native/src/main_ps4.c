@@ -514,12 +514,16 @@ static void *thumbnail_worker_main(void *unused) {
             int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
             int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
             if(decoded_ok!=0) {
+                static const char *fallback_quality[]={"hqdefault","mqdefault"};
                 char fallback_url[INNERTUBE_THUMBNAIL_CAP];
-                encoded_size=0;
-                (void)snprintf(fallback_url,sizeof(fallback_url),
-                    "https://i.ytimg.com/vi/%s/mqdefault.jpg",job.video_id);
-                if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
-                    decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                int quality;
+                for(quality=0;quality<2 && decoded_ok!=0;quality++) {
+                    encoded_size=0;
+                    (void)snprintf(fallback_url,sizeof(fallback_url),
+                        "https://i.ytimg.com/vi/%s/%s.jpg",job.video_id,fallback_quality[quality]);
+                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                        decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                }
             }
             if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
