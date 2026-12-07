@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <orbis/Net.h>
@@ -35,7 +36,6 @@ extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_
 extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
 extern int32_t sceHttpGetResponseContentLength(int32_t requestId, int32_t *result, size_t *contentLength);
 extern int32_t sceHttpGetAllResponseHeaders(int32_t requestId, char **header, size_t *headerSize);
-extern void sceHttpFreeMemory(void *memory);
 extern int32_t sceHttpCreateRequestWithURL(int32_t connId, int32_t method, const char *url, uint64_t contentLength);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
@@ -484,7 +484,7 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(range && total!=out_len) { rc=-1; goto done; }
     rc=(int32_t)total;
 done:
-    if(headers) { sceHttpFreeMemory(headers); headers=NULL; }
+    if(headers) { free(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
