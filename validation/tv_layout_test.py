@@ -5,6 +5,7 @@ import re
 import xml.etree.ElementTree as ET
 
 source = Path("native/src/main_ps4.c").read_text(encoding="utf-8")
+transport = Path("native/src/ps4_http_transport.c").read_text(encoding="utf-8")
 
 def macro(name):
     match = re.search(r"^#define " + re.escape(name) + r" (.+)$", source, re.M)
