@@ -107,4 +107,9 @@ assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
+worker_start = main_source.index("static void *thumbnail_worker_main")
+worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
+worker_source = main_source[worker_start:worker_end]
+decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
+assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
 print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
