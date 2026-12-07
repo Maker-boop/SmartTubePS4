@@ -152,6 +152,13 @@ assert "if(c>=0x80 || c<0x20 || c==0x7f) continue;" in main_source
 assert "if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';" in main_source
 assert "clean_video_text" not in main_source
 assert "thumb_texture" in main_source and "draw_card_texture" in main_source
+assert "hero_texture" in main_source and "draw_texture_sized(fb,x+2,y+2,art_w-4,h-4,hero_texture)" in main_source
+assert "make_scaled_texture(decoded,width,height,388,216)" in main_source
+assert "THUMB_CACHE_MAGIC" in main_source and "thumbnail_cache_load(job.video_id" in main_source
+assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in main_source
+assert "float top=a+(b-a)*wx,bot=d+(e-d)*wx;" in main_source
+assert "thumbnail_cache_load" in worker_source and "thumbnail_cache_save" in worker_source
+assert "thumbnail_cache_load" not in main_source[main_source.index("static void render(void)"):], "disk cache reads must stay out of render()"
 assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
 assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
