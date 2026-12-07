@@ -26,6 +26,9 @@ static OrbisPthreadMutex s_mutex;
 static int s_mutex_ready,s_thread_started;
 static volatile int s_cancel;
 static st_oauth_snapshot_t s_state={0,"SETUP REQUIRED","",""};
+static void state_set(int state,const char *msg,const char *url,const char *code);
+static int json_str(const char *j,const char *key,char *out,size_t cap);
+static int load_config(char *id,size_t ic,char *secret,size_t sc);
 
 static int oauth_mutex_ensure(void){
  if(s_mutex_ready)return 1;
