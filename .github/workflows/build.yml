@@ -1,4 +1,4 @@
-name: Build SmartTube PS4 v2.9.3 PKG
+name: Build SmartTube PS4 v2.10.0 PKG
 on:
   workflow_dispatch:
   pull_request:
