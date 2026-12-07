@@ -2,6 +2,7 @@
 """Static geometry and controller regression checks for the PS4 TV layout."""
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 
 source = Path("native/src/main_ps4.c").read_text(encoding="utf-8")
 
@@ -36,8 +37,19 @@ row_height = macro("TV_SIDEBAR_ROW_HEIGHT")
 assert row_start + 13 * row_step + row_height <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
 footer = macro("TV_FOOTER_Y")
 assert footer + 54 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
-shelf_bottom_meta = 600 + macro("TV_CARD_HEIGHT") + 76 + 18
+# Derive the second shelf's actual y-coordinate instead of relying on a stale constant.
+shelf_match = re.search(r"const int shelf_y\\[2\\]=\\{(\\d+),(\\d+)\\};", source)
+assert shelf_match, "missing two-row shelf geometry"
+shelf_y = [int(shelf_match.group(1)), int(shelf_match.group(2))]
+assert shelf_y[1] - shelf_y[0] >= macro("TV_CARD_HEIGHT") + 150, "shelves are too close for two-line titles and metadata"
+shelf_bottom_meta = shelf_y[1] + macro("TV_CARD_HEIGHT") + 76 + 18
 assert shelf_bottom_meta <= footer, "bottom card metadata collides with the footer"
+
+# The GP4 manifest must be valid XML; literal backslash-n escapes break packaging.
+manifest = ET.parse("pkg.gp4").getroot()
+asset_paths = {node.attrib.get("targ_path") for node in manifest.findall("./files/file")}
+assert "assets/Roboto.ttf" in asset_paths
+assert "assets/Roboto-OFL.txt" in asset_paths
 
 # The navigation must move in three-column rows, not the former four-column grid.
 assert "g_selected>=3) g_selected-=3" in source
