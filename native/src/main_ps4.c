@@ -412,7 +412,17 @@ static void draw_texture_sized(uint32_t *fb,int x,int y,int w,int h,const uint32
     for(row=0;row<h;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*w,(size_t)w*sizeof(uint32_t));
 }
 static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
-    draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
+    int dx,dy;
+    if(!fb||!texture)return;
+    for(dy=0;dy<TV_CARD_HEIGHT;dy++)for(dx=0;dx<TV_CARD_WIDTH;dx++) {
+        int cx=dx,cy=dy,outside=0,corner=16;
+        if(dx<corner&&dy<corner){cx=corner-1-dx;cy=corner-1-dy;}
+        else if(dx>=TV_CARD_WIDTH-corner&&dy<corner){cx=dx-(TV_CARD_WIDTH-corner);cy=corner-1-dy;}
+        else if(dx<corner&&dy>=TV_CARD_HEIGHT-corner){cx=corner-1-dx;cy=dy-(TV_CARD_HEIGHT-corner);}
+        else if(dx>=TV_CARD_WIDTH-corner&&dy>=TV_CARD_HEIGHT-corner){cx=dx-(TV_CARD_WIDTH-corner);cy=dy-(TV_CARD_HEIGHT-corner);}
+        if((dx<corner||dx>=TV_CARD_WIDTH-corner)&&(dy<corner||dy>=TV_CARD_HEIGHT-corner)&&cx*cx+cy*cy>=corner*corner)outside=1;
+        if(!outside)fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=texture[(size_t)dy*TV_CARD_WIDTH+(size_t)dx];
+    }
 }
 /* The selected card is enlarged from its worker-prepared texture.  Bilinear
    sampling keeps the 1.05x focus zoom smooth without doing disk or network I/O. */
@@ -440,8 +450,16 @@ static void draw_texture_bilinear(uint32_t *fb,int x,int y,int w,int h,
                 uint32_t channel=(uint32_t)(top+(bot-top)*wy+0.5f);
                 out|=channel<<(unsigned)shift;
             }
-            if(x+dx>=0&&y+dy>=0&&x+dx<SCREEN_W&&y+dy<SCREEN_H)
-                fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=out;
+            {
+                int corner=16,cx=dx,cy=dy,outside=0;
+                if(dx<corner&&dy<corner){cx=corner-1-dx;cy=corner-1-dy;}
+                else if(dx>=w-corner&&dy<corner){cx=dx-(w-corner);cy=corner-1-dy;}
+                else if(dx<corner&&dy>=h-corner){cx=corner-1-dx;cy=dy-(h-corner);}
+                else if(dx>=w-corner&&dy>=h-corner){cx=dx-(w-corner);cy=dy-(h-corner);}
+                if((dx<corner||dx>=w-corner)&&(dy<corner||dy>=h-corner)&&cx*cx+cy*cy>=corner*corner)outside=1;
+                if(!outside&&x+dx>=0&&y+dy>=0&&x+dx<SCREEN_W&&y+dy<SCREEN_H)
+                    fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=out;
+            }
         }
     }
 }
@@ -1032,6 +1050,19 @@ static void draw_pill(uint32_t *fb,int x,int y,int w,int h,uint32_t fill_color,
     draw_round_rect(fb,x,y,w,1,1,border_color);
     draw_round_rect(fb,x,y+h-1,w,1,1,border_color);
 }
+static void draw_translucent_round_rect(uint32_t *fb,int x,int y,int w,int h,int radius,
+                                        uint32_t color,int alpha) {
+    int dx,dy;
+    for(dy=0;dy<h;dy++)for(dx=0;dx<w;dx++) {
+        int cx=dx,cy=dy,outside=0;
+        if(dx<radius&&dy<radius){cx=radius-1-dx;cy=radius-1-dy;}
+        else if(dx>=w-radius&&dy<radius){cx=dx-(w-radius);cy=radius-1-dy;}
+        else if(dx<radius&&dy>=h-radius){cx=radius-1-dx;cy=dy-(h-radius);}
+        else if(dx>=w-radius&&dy>=h-radius){cx=dx-(w-radius);cy=dy-(h-radius);}
+        if((dx<radius||dx>=w-radius)&&(dy<radius||dy>=h-radius)&&cx*cx+cy*cy>=radius*radius)outside=1;
+        if(!outside)blend_pixel(fb,x+dx,y+dy,color,alpha);
+    }
+}
 static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     const int art_w=392;
     const char *views,*published;
@@ -1206,7 +1237,10 @@ static void render(void) {
                     int bx=ix+iw-bw-12,by=iy+ih-38;
                     if(strcmp(badge_text,"LIVE")==0) {
                         draw_pill(fb,bx,by,bw,28,rgb(255,0,51),rgb(255,0,51));
-                    } else draw_pill(fb,bx,by,bw,28,rgb(15,17,21),rgb(65,76,96));
+                    } else {
+                        draw_translucent_round_rect(fb,bx,by,bw,28,14,rgb(0,0,0),210);
+                        draw_round_rect(fb,bx,by,bw,1,1,rgb(38,42,52));
+                    }
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
                 /* Channel monogram avatar anchors the two-line title block. */
