@@ -1257,14 +1257,17 @@ static void render(void) {
                          rgb(248,250,252),main_x+1412-350);
             text_clipped(fb,main_x+22,yy+50,descriptions[k],3,
                          rgb(148,163,184),main_x+1412-350);
+            if(k==3 && profile.avatar_pixels && profile.avatar_width>0 && profile.avatar_height>0) {
+                draw_circle(fb,main_x+1048,yy+44,23,rgb(255,255,255));
+                draw_profile_avatar(fb,main_x+1048,yy+44,20,profile.avatar_pixels,
+                                    profile.avatar_width,profile.avatar_height);
+            }
             {
                 uint32_t pill_fill=rgb(32,37,47),pill_border=rgb(55,62,75),pill_text=rgb(221,229,241);
-                if(((k==0 || k==1) && strcmp(values[k],"ON")==0) ||
-                   (k==4 && strcmp(values[k],"UP TO DATE")==0)) {
-                    pill_fill=rgb(22,55,43);pill_border=rgb(40,112,79);pill_text=rgb(132,238,180);
-                } else if((k==3 && strcmp(values[k],"SETUP REQUIRED")==0) ||
-                          (k==4 && strncmp(values[k],"UPDATE v",8)==0)) {
-                    pill_fill=rgb(62,46,24);pill_border=rgb(133,91,35);pill_text=rgb(255,205,120);
+                if((k==0 || k==1) && strcmp(values[k],"ON")==0) {
+                    pill_fill=rgb(13,43,27);pill_border=rgb(34,197,94);pill_text=rgb(34,197,94);
+                } else if(k==3 && strcmp(values[k],"SETUP REQUIRED")==0) {
+                    pill_fill=rgb(62,46,24);pill_border=rgb(133,91,35);pill_text=rgb(245,158,11);
                 }
                 draw_pill(fb,main_x+1412-320,yy+22,300,44,pill_fill,pill_border);
                 (void)draw_ellipsis(fb,main_x+1412-304,yy+31,values[k],2,pill_text,main_x+1412-34);
