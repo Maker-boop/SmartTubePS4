@@ -54,9 +54,9 @@ assert "assets/Roboto-OFL.txt" in asset_paths
 assert "assets/test.mp4" not in asset_paths
 assert "test.mp4" not in Path("Makefile").read_text(encoding="utf-8")
 assert "test.mp4" not in Path(".github/workflows/build.yml").read_text(encoding="utf-8")
-assert "content_len_type == ORBIS_HTTP_CONTENTLEN_EXIST" in transport
-assert "ORBIS_HTTP_CONTENTLEN_NOT_FOUND" in transport
-assert "ORBIS_HTTP_CONTENTLEN_CHUNK_ENC" in transport
+assert "content_len_type == ST_HTTP_CONTENTLEN_EXIST" in transport
+assert "ST_HTTP_CONTENTLEN_NOT_FOUND" in transport
+assert "ST_HTTP_CONTENTLEN_CHUNK_ENC" in transport
 assert "st_update_download_verified(release_http_stream_read" in transport
 
 # The navigation must move in three-column rows, not the former four-column grid.
