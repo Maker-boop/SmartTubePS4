@@ -8,6 +8,7 @@
 #define ST_RELEASE_URL_CAP 1024
 #define ST_RELEASE_DIGEST_CAP 72
 #define ST_RELEASE_ASSET_NAME_CAP 128
+#define ST_RELEASE_MAX_ASSET_SIZE (512ULL * 1024ULL * 1024ULL)
 
 typedef struct st_release_metadata {
     char version[ST_RELEASE_VERSION_CAP];
