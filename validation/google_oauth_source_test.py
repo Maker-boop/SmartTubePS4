@@ -48,3 +48,7 @@ assert "SetAutoRedirect" in transport
 assert "ssl_stage_init()" in transport and "http_stage_init()" in transport
 assert "ST_OAUTH_CODE_CAP" in header
 print("Google TV OAuth config import, device flow, token persistence, Settings UI, and build wiring checks passed.")
+
+assert "int smarttube_oauth_restore(void)" in oauth
+assert "token_file_is_valid()" in oauth
+assert "smarttube_oauth_restore();" in main
