@@ -684,3 +684,58 @@ release_asset_done:
     }
     return result;
 }
+
+/* Bounded POST used only for Google's official device authorization/token
+   endpoints. No redirects are followed and the response is caller-owned. */
+int32_t smarttube_oauth_http_post(const char *url,const char *body,
+                                  char *out,size_t out_cap,size_t *out_size,
+                                  int32_t *http_status)
+{
+    int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
+    size_t total=0;
+    char chunk[2048];
+    if(out_size)*out_size=0;
+    if(http_status)*http_status=0;
+    if(!url||!body||!out||out_cap<2||!out_size||!http_status||g_http_id<0)
+        return -1;
+    if(strcmp(url,"https://oauth2.googleapis.com/device/code")!=0 &&
+       strcmp(url,"https://oauth2.googleapis.com/token")!=0) return -1;
+    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0){rc=template_id;goto oauth_post_done;}
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);
+    if(rc<0)goto oauth_post_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,url,0);
+    if(conn_id<0){rc=conn_id;goto oauth_post_done;}
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_POST,url,
+                                             (uint64_t)strlen(body));
+    if(request_id<0){rc=request_id;goto oauth_post_done;}
+    rc=sceHttpAddRequestHeader(request_id,"Accept","application/json",0);
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Content-Type",
+                               "application/x-www-form-urlencoded",0);
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpSendRequest(request_id,body,strlen(body));
+    if(rc<0)goto oauth_post_done;
+    rc=sceHttpGetStatusCode(request_id,&status);
+    if(rc<0)goto oauth_post_done;
+    *http_status=status;
+    for(;;){
+        int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
+        if(got<0){rc=got;goto oauth_post_done;}
+        if(got==0)break;
+        if((size_t)got>out_cap-1-total){rc=-1;goto oauth_post_done;}
+        memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
+    }
+    out[total]='\\0';*out_size=total;rc=0;
+oauth_post_done:
+    if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
