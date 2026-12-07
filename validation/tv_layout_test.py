@@ -125,7 +125,7 @@ assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
-assert "font_renderer_measure(chunk,px)>available" in source
+assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH" in source
 assert "rgb(14,16,21)" in source and "rgb(24,28,36)" in source
 assert "rgb(255,78,69)" in source and "rgb(38,43,54)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
