@@ -590,6 +590,7 @@ static void *thumbnail_worker_main(void *unused) {
             uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
             smarttube_boot_log("[THUMB] texture generation result card=%s hero=%s",texture?"ok":"failed",hero_texture?"ok":"failed");
             if(texture&&hero_texture)thumbnail_cache_save(job.video_id,texture,hero_texture);
+            smarttube_boot_log("[THUMB] publishing prepared textures id=%s",job.video_id);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
@@ -601,6 +602,7 @@ static void *thumbnail_worker_main(void *unused) {
             }
             free(texture); free(hero_texture);
             scePthreadMutexUnlock(&g_thumb_mutex);
+            smarttube_boot_log("[THUMB] texture publish complete id=%s",job.video_id);
             }
         }
         if(decoded) smarttube_thumbnail_free(decoded);
