@@ -693,19 +693,19 @@ static void sanitize_display_text(char *out,size_t cap,const char *in) {
     size_t n=0;
     int pending_space=0;
     if(!out||cap==0)return;
-    out[0]='\\0';
+    out[0]='\0';
     if(!in)return;
     while(*in && n+1<cap) {
         unsigned char c=(unsigned char)*in++;
         if(c>=0x80 || c<0x20 || c==0x7f) continue;
-        if(c==' ' || c=='\\t') { if(n)pending_space=1; continue; }
+        if(c==' ' || c=='\t') { if(n)pending_space=1; continue; }
         if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
         if(pending_space && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
         pending_space=0;
         out[n++]=(char)c;
     }
     while(n && out[n-1]==' ')--n;
-    out[n]='\\0';
+    out[n]='\0';
 }
 
 static void compact_stats(const char *src,char *out,size_t cap,int published);
