@@ -66,7 +66,7 @@ assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 21px Roboto size.
-assert "g_videos[idx].title,64,2,2" in source
+assert "g_videos[idx].title_lines[0]" in source and "g_videos[idx].title_lines[1]" in source
 assert "g_search_index>=8&&g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
@@ -80,7 +80,7 @@ assert "g_search_overlay" in source and "search_activate" in source
 assert 'text(fb,164,105,"SEARCH"' not in source
 assert 'text(fb,337,105,"PROFILE"' not in source
 assert "compact_stats" in source and "draw_ellipsis" in source
-assert "y+line*28" in source
+assert "layout_video_text(v);" in source and "font_renderer_measure(candidate,24)" in source
 assert "g_show_debug_hud" in source and "g_default_quality" in source
 # Account and updater settings must fit above the shared footer and be controller reachable.
 assert 'const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};' in source
@@ -177,6 +177,9 @@ worker_end = main_source.index("static int thumbnail_worker_start", worker_start
 worker_source = main_source[worker_start:worker_end]
 assert "thumbnail_cache_load(job.video_id" in worker_source
 assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in worker_source
+assert "compact_stats(v->views,v->views_compact" in source
+assert "item->views_compact" in source and "item->published_compact" in source
+assert "draw_wrapped_clipped" not in source, "title wrapping must be prepared before render()"
 decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
 assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
 print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
