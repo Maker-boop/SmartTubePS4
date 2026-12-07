@@ -696,8 +696,12 @@ int32_t smarttube_oauth_http_post(const char *url,const char *body,
     char chunk[2048];
     if(out_size)*out_size=0;
     if(http_status)*http_status=0;
-    if(!url||!body||!out||out_cap<2||!out_size||!http_status||g_http_id<0)
+    if(!url||!body||!out||out_cap<2||!out_size||!http_status)
         return -1;
+    if(g_http_id<0){
+        rc=ssl_stage_init();if(rc<0)return rc;
+        rc=http_stage_init();if(rc<0)return rc;
+    }
     if(strcmp(url,"https://oauth2.googleapis.com/device/code")!=0 &&
        strcmp(url,"https://oauth2.googleapis.com/token")!=0) return -1;
     template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
