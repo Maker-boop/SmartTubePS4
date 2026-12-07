@@ -10,6 +10,11 @@
 const feed_transport_t *smarttube_http_transport(void);
 void smarttube_http_transport_shutdown(void);
 
+/* Bounded HTTPS GET for the fixed official GitHub latest-release API endpoint.
+   Returns HTTP status separately; body is caller-owned and never exceeds cap. */
+int32_t smarttube_release_metadata_http_get(char *out, size_t out_cap,
+                                             size_t *out_size, int32_t *http_status);
+
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
                                      size_t out_cap, size_t *out_size);
