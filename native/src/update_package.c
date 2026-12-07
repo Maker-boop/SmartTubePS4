@@ -13,31 +13,44 @@ static int valid_digest(const char *digest) {
     return 1;
 }
 
-int st_update_verify_stream(st_update_stream_read_fn read_fn, void *context,
-                            uint64_t expected_size,
-                            const char expected_sha256[65]) {
+int st_update_download_verified(st_update_stream_read_fn read_fn,
+                                void *read_context,
+                                const st_update_sink_t *sink,
+                                uint64_t expected_size,
+                                const char expected_sha256[65],
+                                st_update_progress_fn progress_fn,
+                                void *progress_context) {
     smarttube_sha256_t hash;
     uint8_t buffer[4096], digest[32], extra;
     char hex[65];
     uint64_t total = 0;
-    if (!read_fn || expected_size == 0 || !valid_digest(expected_sha256))
+    int result = -1;
+    if (!read_fn || !sink || !sink->write || !sink->commit ||
+        expected_size == 0 || !valid_digest(expected_sha256))
         return -1;
     smarttube_sha256_init(&hash);
     while (total < expected_size) {
         size_t got = 0;
         size_t remaining = expected_size - total > sizeof(buffer)
                          ? sizeof(buffer) : (size_t)(expected_size - total);
-        if (read_fn(context, buffer, remaining, &got) != 0) return -1;
-        if (got == 0 || got > remaining) return 0;
+        if (read_fn(read_context, buffer, remaining, &got) != 0) goto abort;
+        if (got == 0 || got > remaining) { result = 0; goto abort; }
+        if (sink->write(sink->context, buffer, got) != 0) goto abort;
         smarttube_sha256_update(&hash, buffer, got);
         total += (uint64_t)got;
+        if (progress_fn) progress_fn(progress_context, total, expected_size);
     }
     {
         size_t got = 0;
-        if (read_fn(context, &extra, 1, &got) != 0) return -1;
-        if (got != 0) return 0;
+        if (read_fn(read_context, &extra, 1, &got) != 0) goto abort;
+        if (got != 0) { result = 0; goto abort; }
     }
     smarttube_sha256_final(&hash, digest);
     smarttube_sha256_hex(digest, hex);
-    return strcmp(hex, expected_sha256) == 0 ? 1 : 0;
+    if (strcmp(hex, expected_sha256) != 0) { result = 0; goto abort; }
+    if (sink->commit(sink->context) != 0) goto abort;
+    return 1;
+abort:
+    if (sink->abort) sink->abort(sink->context);
+    return result;
 }
