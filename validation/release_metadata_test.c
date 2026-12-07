@@ -23,6 +23,12 @@ int main(void) {
     assert(strcmp(m.version,"2.10.0")==0);
     assert(strcmp(m.asset_name,"SmartTubePS4-v2.10.0.pkg")==0);
     assert(m.asset_size==123456);
+    assert(st_release_version_compare("2.9.1","2.10.0")==-1);
+    assert(st_release_version_compare("2.10.0","2.9.1")==1);
+    assert(st_release_version_compare("2.10.0","2.10.0")==0);
+    assert(st_release_version_compare("2.10","2.10.0")==-2);
+    assert(st_release_version_compare("02.10.0","2.10.0")==-2);
+    assert(st_release_version_compare("4294967296.0.0","1.0.0")==-2);
     assert(!st_release_metadata_parse(bad_host,strlen(bad_host),&m));
     assert(!st_release_metadata_parse(bad_digest,strlen(bad_digest),&m));
     assert(!st_release_metadata_parse(bad_tag,strlen(bad_tag),&m));
