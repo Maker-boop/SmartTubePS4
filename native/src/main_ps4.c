@@ -24,6 +24,7 @@
 #include "release_metadata.h"
 #include "app_version.h"
 #include "google_oauth.h"
+#include "qrcodegen.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -80,6 +81,10 @@ static int g_keyboard_row, g_keyboard_col;
 static char g_search_text[128];
 static int g_setting_selected, g_safe_area_enabled=1, g_show_debug_hud=1, g_default_quality;
 static int g_oauth_page;
+static uint8_t g_oauth_qr_temp[qrcodegen_BUFFER_LEN_MAX];
+static uint8_t g_oauth_qr[qrcodegen_BUFFER_LEN_MAX];
+static char g_oauth_qr_payload[ST_OAUTH_URL_COMPLETE_CAP];
+static int g_oauth_qr_valid;
 static char g_custom_search[128];
 static thumbnail_queue_t g_thumb_queue;
 static OrbisPthreadMutex g_thumb_mutex;
@@ -893,6 +898,27 @@ static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
     text(fb,x-215,y+190,"2. SIGN IN TO YOUR YOUTUBE ACCOUNT",1,rgb(172,184,201));
     text(fb,x-215,y+222,"3. TRY AGAIN LATER",1,rgb(172,184,201));
 }
+static void oauth_qr_prepare(const st_oauth_snapshot_t *oauth) {
+    const char *payload=oauth->verification_url_complete[0]?
+        oauth->verification_url_complete:oauth->verification_url;
+    if(!payload[0]) { g_oauth_qr_valid=0;g_oauth_qr_payload[0]='\\0';return; }
+    if(g_oauth_qr_valid && strcmp(g_oauth_qr_payload,payload)==0)return;
+    g_oauth_qr_valid=qrcodegen_encodeText(payload,g_oauth_qr_temp,g_oauth_qr,
+        qrcodegen_Ecc_MEDIUM,qrcodegen_VERSION_MIN,20,qrcodegen_Mask_AUTO,true);
+    if(g_oauth_qr_valid)snprintf(g_oauth_qr_payload,sizeof(g_oauth_qr_payload),"%s",payload);
+    else g_oauth_qr_payload[0]='\\0';
+}
+static void draw_oauth_qr(uint32_t *fb,int x,int y) {
+    int size,quiet=4,scale=3,px,py;
+    if(!g_oauth_qr_valid)return;
+    size=qrcodegen_getSize(g_oauth_qr);
+    /* Four-module quiet zone on a solid white backing for reliable camera focus. */
+    fill(fb,x,y,(size+quiet*2)*scale,(size+quiet*2)*scale,rgb(255,255,255));
+    for(py=0;py<size;py++)for(px=0;px<size;px++) {
+        if(qrcodegen_getModule(g_oauth_qr,px,py))
+            fill(fb,x+(px+quiet)*scale,y+(py+quiet)*scale,scale,scale,rgb(5,7,10));
+    }
+}
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
@@ -1051,6 +1077,7 @@ static void render(void) {
         st_oauth_snapshot_t oauth;
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
+        oauth_qr_prepare(&oauth);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
         const char *values[6];
         /* Populate the update label before exposing it through the values
@@ -1116,6 +1143,7 @@ static void render(void) {
             text_clipped(fb,panel_x+48,402,oauth.verification_url,3,rgb(132,238,180),panel_x+panel_w-48);
             text(fb,panel_x+48,500,"2. ENTER THIS CODE",2,rgb(147,160,180));
             text(fb,panel_x+48,554,oauth.user_code,7,rgb(255,255,255));
+            draw_oauth_qr(fb,panel_x+790,390);
             text(fb,panel_x+48,680,"Keep this screen open while Google verifies your sign-in.",2,rgb(205,214,228));
         } else if(oauth.state==1) {
             text(fb,panel_x+48,390,"WAITING FOR GOOGLE",3,rgb(132,238,180));
