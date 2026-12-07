@@ -179,5 +179,7 @@ assert 'pill_fill=rgb(22,55,43)' in source
 assert 'pill_fill=rgb(62,46,24)' in source
 assert 'yy=232+k*110' in source
 assert 'yy+50,descriptions[k]' in source
-assert 'main_x,906,' in source
+assert 'main_x,876,1412,100' in source
+assert 'main_x+20,886,' in source
+assert 'oauth.user_code,5' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
