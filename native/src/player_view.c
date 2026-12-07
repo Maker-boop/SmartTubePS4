@@ -396,7 +396,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     }
     data.event_replacement.object=v;
     data.event_replacement.callback=avplayer_event_callback;
-    data.debug_level=1;
+    data.debug_level=3;
     data.num_output_video_framebuffers=3;
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
