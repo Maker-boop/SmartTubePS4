@@ -23,7 +23,9 @@ int32_t smarttube_release_asset_http_download(const char *url,
                                                const char expected_sha256[65],
                                                const st_update_sink_t *sink,
                                                st_update_progress_fn progress_fn,
-                                               void *progress_context);
+                                               void *progress_context,
+                                               char *failure_stage,
+                                               size_t failure_stage_cap);
 
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
