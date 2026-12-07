@@ -15,11 +15,11 @@ static int32_t (*const ref_resume)(SceAvPlayerHandle) = sceAvPlayerResume;
 __attribute__((used))
 static int32_t (*const ref_jump)(SceAvPlayerHandle, uint64_t) = sceAvPlayerJumpToTime;
 __attribute__((used))
-static int32_t (*const ref_video)(SceAvPlayerHandle, SceAvPlayerFrameInfo *) = sceAvPlayerGetVideoData;
+static bool (*const ref_video)(SceAvPlayerHandle, SceAvPlayerFrameInfo *) = sceAvPlayerGetVideoData;
 __attribute__((used))
-static int32_t (*const ref_video_ex)(SceAvPlayerHandle, SceAvPlayerFrameInfoEx *) = sceAvPlayerGetVideoDataEx;
+static bool (*const ref_video_ex)(SceAvPlayerHandle, SceAvPlayerFrameInfoEx *) = sceAvPlayerGetVideoDataEx;
 __attribute__((used))
-static int32_t (*const ref_audio)(SceAvPlayerHandle, SceAvPlayerFrameInfo *) = sceAvPlayerGetAudioData;
+static bool (*const ref_audio)(SceAvPlayerHandle, SceAvPlayerFrameInfo *) = sceAvPlayerGetAudioData;
 __attribute__((used))
 static int32_t (*const ref_stop)(SceAvPlayerHandle) = sceAvPlayerStop;
 __attribute__((used))
