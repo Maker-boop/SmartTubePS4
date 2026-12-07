@@ -91,6 +91,14 @@ assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
 assert 'start_update_check();' in source
 assert 'update_check_worker' in source
 assert 'CHECKING...' in source
+
+assert 'start_update_download();' in source
+assert 'update_download_worker' in source
+assert 'READY TO INSTALL' in source
+assert 'DOWNLOADING %u%%' in source
+assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"' in source
+assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"' in source
+assert 'smarttube_release_asset_http_download' in source
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 238
 settings_row_step = 112
