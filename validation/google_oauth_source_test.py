@@ -35,6 +35,10 @@ assert "qrcodegen.h" in main
 assert "static int g_oauth_page;" in main
 assert "else if(g_search_index==13 && !g_oauth_page)" in main
 assert "else if(g_oauth_page)" in main
+oauth_page = main.split("} else if(g_oauth_page) {", 1)[1].split("} else if(g_video_count==0)", 1)[0]
+assert "smarttube_oauth_snapshot(&oauth);" in oauth_page
+assert "oauth_qr_prepare(&oauth);" in oauth_page
+assert oauth_page.index("smarttube_oauth_snapshot(&oauth);") < oauth_page.index("oauth_qr_prepare(&oauth);")
 assert '"Google TV sign-in"' in main
 assert 'ENTER THIS CODE' in main
 assert "text(fb,panel_x+48,554,oauth.user_code,7" in main
