@@ -38,6 +38,16 @@ int main(void) {
     assert(!st_release_metadata_parse(bad_host,strlen(bad_host),&m));
     assert(!st_release_metadata_parse(bad_digest,strlen(bad_digest),&m));
     assert(!st_release_metadata_parse(bad_tag,strlen(bad_tag),&m));
+
+    assert(st_release_asset_url_allowed("https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/file.pkg"));
+    assert(st_release_asset_url_allowed("https://release-assets.githubusercontent.com/github-production-release-asset/123/file.pkg?token=abc"));
+    assert(st_release_asset_url_allowed("https://objects.githubusercontent.com/github-production-release-asset/123/file.pkg?token=abc"));
+    assert(!st_release_asset_url_allowed("http://release-assets.githubusercontent.com/file.pkg"));
+    assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com.evil.example/file.pkg"));
+    assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com@evil.example/file.pkg"));
+    assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com:443/file.pkg"));
+    assert(!st_release_asset_url_allowed("https://evil.example/file.pkg"));
+    assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com/file.pkg\\r\\nHost: evil"));
     puts("release metadata tests passed");
     return 0;
 }
