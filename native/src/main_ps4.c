@@ -1433,7 +1433,9 @@ static void render_native_player(void) {
     text(fb,100,615,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"ADD SOURCE RC:%d START RC:%s%d MODE:%s",g_native_player.add_source_error,g_native_player.start_called?"":"N/A ",g_native_player.start_called?g_native_player.start_error:0,g_native_player.direct_path_mode?"DIRECT /app0":"FILE CALLBACKS");
     text(fb,100,645,line,1,rgb(190,200,215));
-    text(fb,100,675,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
+    snprintf(line,sizeof(line),"EVENTS:%u LAST:%d SOURCE:%d READY:%s",g_native_player.event_count,g_native_player.event_last,g_native_player.event_source_last,g_native_player.event_ready?"YES":"NO");
+    text(fb,100,675,line,1,rgb(255,170,100));
+    text(fb,100,695,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
     text(fb,100,710,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
