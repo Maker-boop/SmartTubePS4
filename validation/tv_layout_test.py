@@ -145,8 +145,11 @@ print("Premium 1080p UI redesign checks passed.")
 # Cinema UI polish regressions
 main_source = source
 assert "const int shelf_y[2]={226,640};" in main_source
-assert 'snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
-assert 'snprintf(v->channel,sizeof(v->channel),"%s",item->channel);' in main_source
+assert 'sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
+assert 'sanitize_display_text(v->channel,sizeof(v->channel),item->channel);' in main_source
+assert "static void sanitize_display_text(" in main_source
+assert "if(c>=0x80 || c<0x20 || c==0x7f) continue;" in main_source
+assert "if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';" in main_source
 assert "clean_video_text" not in main_source
 assert "thumb_texture" in main_source and "draw_card_texture" in main_source
 assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
