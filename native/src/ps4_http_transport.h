@@ -44,4 +44,6 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
 uint64_t smarttube_avplayer_http_size(const smarttube_avplayer_http_file_t *file);
 int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file);
 
+int32_t smarttube_oauth_http_post(const char *url,const char *body,char *out,size_t out_cap,size_t *out_size,int32_t *http_status);
+
 #endif

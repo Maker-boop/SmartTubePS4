@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache ]
+    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config ]
     paths:
       - "Makefile"
       - "pkg.gp4"
@@ -11,6 +11,7 @@ on:
       - "sce_sys/**"
       - ".github/workflows/build.yml"
       - "assets/**"
+      - "validation/**"
 permissions:
   contents: read
 jobs:
@@ -130,6 +131,8 @@ jobs:
           /tmp/update_package_test
       - name: Compile standalone anti-aliased font renderer
         run: cc -std=c11 -Wall -Wextra -Werror -Inative/src -c native/src/font_renderer.c -o /tmp/font_renderer.o
+      - name: Verify Google TV device OAuth configuration and Settings wiring
+        run: python3 validation/google_oauth_source_test.py
       - name: Verify PS4 1080p TV layout geometry and controls
         run: python3 validation/tv_layout_test.py
       - name: Build with OpenOrbis toolchain container

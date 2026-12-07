@@ -23,6 +23,7 @@
 #include "font_renderer.h"
 #include "release_metadata.h"
 #include "app_version.h"
+#include "google_oauth.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -85,6 +86,9 @@ static OrbisPthread g_thumb_thread;
 static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static OrbisPthreadMutex g_network_mutex;
 static int g_network_mutex_ready;
+
+void smarttube_network_lock(void) { if(g_network_mutex_ready) (void)scePthreadMutexLock(&g_network_mutex); }
+void smarttube_network_unlock(void) { if(g_network_mutex_ready) (void)scePthreadMutexUnlock(&g_network_mutex); }
 static OrbisPthread g_update_thread;
 static int g_update_thread_started, g_update_checking, g_update_download_ready;
 static char g_update_value[64] = "PRESS X TO CHECK";
@@ -1037,9 +1041,13 @@ static void render(void) {
         const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};
         const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Choose default playback resolution","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
         char update_value[64];
+        st_oauth_snapshot_t oauth;
+        const char *oauth_value;
+        smarttube_oauth_snapshot(&oauth);
+        oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
         const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
                                g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
-                               "SETUP REQUIRED",update_value,SMARTTUBE_APP_VERSION_TAG};
+                               oauth_value,update_value,SMARTTUBE_APP_VERSION_TAG};
         scePthreadMutexLock(&g_thumb_mutex);
         snprintf(update_value,sizeof(update_value),"%s",g_update_value);
         if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
@@ -1076,7 +1084,23 @@ static void render(void) {
             }
         }
         if(g_setting_selected==3) {
-            text(fb,main_x,914,"Google device authorization is the planned sign-in method.",2,rgb(147,160,180));
+            /* Dedicated activation banner sits between the last Settings row and
+               the fixed controller legend; keep the code clear of the footer. */
+            draw_round_rect(fb,main_x,876,1412,100,16,rgb(17,21,30));
+            draw_round_rect(fb,main_x,876,1412,1,1,rgb(55,65,82));
+            if(oauth.state==0) {
+                text(fb,main_x+20,886,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(205,214,228));
+                text(fb,main_x+20,914,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
+                text(fb,main_x+20,944,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
+            } else if(oauth.state==2) {
+                text(fb,main_x+20,884,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
+                text_clipped(fb,main_x+20,908,oauth.verification_url,2,rgb(132,238,180),main_x+1390);
+                text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
+                text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
+                text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
+            } else {
+                text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
+            }
         } else if(g_setting_selected==4) {
             text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
         }
@@ -1264,8 +1288,11 @@ int main(int argc,char **argv) {
                 if(g_setting_selected==0)g_safe_area_enabled=!g_safe_area_enabled;
                 else if(g_setting_selected==1)g_show_debug_hud=!g_show_debug_hud;
                 else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
-                else if(g_setting_selected==3)
-                    snprintf(g_player_status,sizeof(g_player_status),"GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID");
+                else if(g_setting_selected==3) {
+                    (void)smarttube_oauth_start();
+                    { st_oauth_snapshot_t oauth; smarttube_oauth_snapshot(&oauth);
+                      snprintf(g_player_status,sizeof(g_player_status),"%s",oauth.message); }
+                }
                 else if(g_setting_selected==4) {
                     int download_ready;
                     scePthreadMutexLock(&g_thumb_mutex);
@@ -1324,6 +1351,7 @@ int main(int argc,char **argv) {
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
     shutdown_video();

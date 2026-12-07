@@ -87,7 +87,9 @@ assert 'const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default
 assert 'const char *descriptions[6]' in source
 assert 'g_setting_selected=(g_setting_selected+5)%6' in source
 assert 'g_setting_selected=(g_setting_selected+1)%6' in source
-assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
+assert '#include "google_oauth.h"' in source
+assert 'smarttube_oauth_start();' in source
+assert 'smarttube_oauth_snapshot(&oauth)' in source
 assert 'start_update_check();' in source
 assert 'update_check_worker' in source
 assert 'body=(char *)malloc(65536u);' in source
@@ -177,5 +179,7 @@ assert 'pill_fill=rgb(22,55,43)' in source
 assert 'pill_fill=rgb(62,46,24)' in source
 assert 'yy=232+k*110' in source
 assert 'yy+50,descriptions[k]' in source
-assert 'main_x,914,' in source
+assert 'main_x,876,1412,100' in source
+assert 'main_x+20,886,' in source
+assert 'oauth.user_code,5' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")

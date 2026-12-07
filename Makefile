@@ -8,13 +8,16 @@ BIN_DIR := $(TOOLCHAIN)/bin/linux
 BUILD_DIR := build
 FSELF := $(firstword $(wildcard .tools/create-fself) $(wildcard $(TOOLCHAIN)/bin/linux/create-fself))
 MODULE_SRC := $(firstword $(wildcard $(TOOLCHAIN)/bin/data/modules) $(wildcard $(TOOLCHAIN)/src/modules) $(wildcard $(TOOLCHAIN)/samples/hello_world/sce_module))
-OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o $(BUILD_DIR)/font_renderer.o $(BUILD_DIR)/release_metadata.o $(BUILD_DIR)/sha256.o $(BUILD_DIR)/update_package.o
+OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o $(BUILD_DIR)/font_renderer.o $(BUILD_DIR)/release_metadata.o $(BUILD_DIR)/sha256.o $(BUILD_DIR)/update_package.o $(BUILD_DIR)/google_oauth.o
 ELF := $(BUILD_DIR)/smarttube_ps4.elf
 CC := clang
 LD := ld.lld
 LIBS := -lc -lkernel -lSceSysmodule -lSceUserService -lSceVideoOut -lScePad -lSceAudioOut -lSceImeDialog -lSceNet -lSceSsl -lSceHttp -lSceRtc -lm
 AVPLAYER_LIBS := -lSceAvPlayer
 CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
+ifneq ($(strip $(OAUTH_CLIENT_ID)),)
+CFLAGS += -DOAUTH_CLIENT_ID=\"$(OAUTH_CLIENT_ID)\"
+endif
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 .PHONY: all clean prepare avplayer-sdk-check
 all: avplayer-sdk-check $(CONTENT_ID).pkg
