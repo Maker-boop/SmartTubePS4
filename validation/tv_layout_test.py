@@ -111,6 +111,8 @@ assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4/update.pkg"' in source
 assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
 assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
+assert 'sceHttpsEnableOption(template_id, 0xA5u)' in transport
+assert '0x08u | 0x10u' not in transport, "do not force PS4 TLS certificate-date checks on the GitHub release CDN"
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 232
 settings_row_step = 110

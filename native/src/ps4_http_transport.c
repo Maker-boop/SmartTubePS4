@@ -635,8 +635,12 @@ int32_t smarttube_release_asset_http_download(const char *url,
         /* Keep certificate verification enabled and explicitly request SNI.
            OpenOrbis templates default to SNI on some firmware revisions, but
            enabling it here makes the GitHub CDN host name unambiguous. */
-        rc = sceHttpsEnableOption(template_id,
-                0x01u | 0x04u | 0x08u | 0x10u | 0x20u | 0x80u); /* verify server, name, dates, CA, SNI */
+        /* Keep the PS4's standard verified HTTPS policy: verify the server,
+           hostname, trusted CA and SNI. Do not force certificate validity-date
+           checks here; some PS4 firmware/RTC configurations reject GitHub's
+           release CDN despite a valid verified chain. The default 0xA5 policy
+           retains peer, name, CA and SNI verification. */
+        rc = sceHttpsEnableOption(template_id, 0xA5u);
         if (rc < 0) { result = rc; goto release_asset_done; }
         /* Redirects are handled manually below so every HTTPS destination is
            checked against the strict release-asset host allowlist. */
