@@ -35,6 +35,7 @@ extern int32_t sceHttpSendRequest(int32_t requestId, const void *postData, size_
 extern int32_t sceHttpGetStatusCode(int32_t requestId, int32_t *statusCode);
 extern int32_t sceHttpGetResponseContentLength(int32_t requestId, int32_t *result, size_t *contentLength);
 extern int32_t sceHttpGetAllResponseHeaders(int32_t requestId, char **header, size_t *headerSize);
+extern void sceHttpFreeMemory(void *memory);
 extern int32_t sceHttpCreateRequestWithURL(int32_t connId, int32_t method, const char *url, uint64_t contentLength);
 extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
@@ -361,29 +362,39 @@ release_done:
    handles, follows redirects, and sends an explicit byte range for reads.
    Use SceHttp from the OpenOrbis SDK: libcurl is not part of this PS4 build. */
 
-static int header_content_range_total(const char *headers,uint64_t *total)
-{
+static int parse_u64_field(const char **cursor,const char *end,uint64_t *value) {
+    uint64_t n=0;
+    const char *p=*cursor;
+    int digits=0;
+    while(p<end && *p>='0' && *p<='9') {
+        uint32_t d=(uint32_t)(*p-'0');
+        if(n>(UINT64_MAX-d)/10u)return -1;
+        n=n*10u+d;p++;digits=1;
+    }
+    if(!digits)return -1;
+    *cursor=p;*value=n;return 0;
+}
+static int header_content_range(const char *headers,uint64_t *first,
+                                uint64_t *last,uint64_t *total) {
     const char *p=headers;
-    if(!headers || !total) return -1;
+    if(!headers||!first||!last||!total)return -1;
     while(*p) {
         const char *line=p,*colon;
-        while(*p && *p!='\r' && *p!='\n') p++;
+        while(*p && *p!='\r' && *p!='\n')p++;
         colon=memchr(line,':',(size_t)(p-line));
         if(colon && (size_t)(colon-line)==13 &&
            strncasecmp(line,"Content-Range",13)==0) {
-            const char *v=memchr(colon+1,'/',(size_t)(p-(colon+1)));
-            uint64_t x=0; int digits=0;
-            if(!v) return -1;
-            v++;
-            while(v<p && *v>='0'&&*v<='9') {
-                uint32_t d=(uint32_t)(*v-'0');
-                if(x>(UINT64_MAX-d)/10u) return -1;
-                x=x*10u+d; digits=1; v++;
-            }
-            if(digits) { *total=x; return 0; }
-            return -1;
+            const char *v=colon+1;
+            uint64_t a,b,c;
+            while(v<p && (*v==' '||*v=='\t'))v++;
+            if((size_t)(p-v)<5 || strncasecmp(v,"bytes",5)!=0)return -1;
+            v+=5;while(v<p && (*v==' '||*v=='\t'))v++;
+            if(parse_u64_field(&v,p,&a)<0 || v>=p || *v++!='-' ||
+               parse_u64_field(&v,p,&b)<0 || v>=p || *v++!='/' ||
+               parse_u64_field(&v,p,&c)<0 || c==0 || a>b || b>=c)return -1;
+            *first=a;*last=b;*total=c;return 0;
         }
-        while(*p=='\r'||*p=='\n') p++;
+        while(*p=='\r'||*p=='\n')p++;
     }
     return -1;
 }
@@ -432,7 +443,17 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status);
     if(rc<0) goto done;
-    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+    if(status==206 && range) {
+        uint64_t got_first=0,got_last=0,got_total=0;
+        unsigned long long want_first=0,want_last=0;
+        rc=sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+        if(rc<0 || !headers ||
+           header_content_range(headers,&got_first,&got_last,&got_total)<0 ||
+           sscanf(range,"bytes=%llu-%llu",&want_first,&want_last)!=2 ||
+           got_first!=(uint64_t)want_first || got_last!=(uint64_t)want_last) {
+            rc=-1;goto done;
+        }
+    }
 
     if(method==ORBIS_METHOD_HEAD) {
         if(status<200 || status>=300) { rc=-status; goto done; }
@@ -462,6 +483,7 @@ static int32_t avplayer_http_request(const char *url,int method,
     }
     rc=(int32_t)total;
 done:
+    if(headers) { sceHttpFreeMemory(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
@@ -494,7 +516,9 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
     (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
     if(status==206) {
-        if(header_content_range_total(headers,&total_size)<0) { rc=-1; goto done; }
+        uint64_t first=0,last=0;
+        if(header_content_range(headers,&first,&last,&total_size)<0 ||
+           first!=0 || last!=0) { rc=-1; goto done; }
         rc=sceHttpReadData(request_id,&probe,1);
         if(rc!=1) { if(rc>=0) rc=-1; goto done; }
     } else if(status==200) {
@@ -506,6 +530,7 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=total_size;
     rc=0;
 done:
+    if(headers) { sceHttpFreeMemory(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
@@ -748,6 +773,7 @@ release_asset_done:
             fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\n",
                     (uint32_t)result, status, current_url);
         }
+        if (headers) { sceHttpFreeMemory(headers); headers = NULL; }
         if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
         if (conn_id >= 0) (void)sceHttpDeleteConnection(conn_id);
         if (template_id >= 0) (void)sceHttpDeleteTemplate(template_id);
