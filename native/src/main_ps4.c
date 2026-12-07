@@ -1,5 +1,6 @@
 /* SmartTubePS4 native UI and feed client. */
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -424,8 +425,10 @@ static int thumbnail_cache_path(const char *video_id,char *path,size_t cap) {
         if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
              (c>='0'&&c<='9')||c=='_'||c=='-'))return 0;
     }
-    return snprintf(path,cap,"/data/SmartTubePS4/thumb_%s.bin",video_id)>0 &&
-           strlen(path)<cap;
+    {
+        int written=snprintf(path,cap,"/data/SmartTubePS4/thumb_%s.bin",video_id);
+        return written>0 && (size_t)written<cap;
+    }
 }
 static int thumbnail_cache_load(const char *video_id,uint32_t **card,uint32_t **hero) {
     char path[96]; FILE *file; thumb_cache_header_t header;
