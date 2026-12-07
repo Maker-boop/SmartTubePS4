@@ -1501,23 +1501,42 @@ int main(int argc,char **argv) {
     uint32_t prev=0;
     (void)argc; (void)argv;
     setvbuf(stdout,NULL,_IONBF,0);
+    startup_diag_open();
+    startup_diag("PROCESS_START", 0);
     init_user();
     init_controller();
-    if(scePthreadMutexInit(&g_network_mutex,NULL,"stb_http")!=0) {
-        shutdown_controller();
-        return 1;
+    {
+        int32_t rc = scePthreadMutexInit(&g_network_mutex,NULL,"stb_http");
+        startup_diag("NETWORK_MUTEX_INIT", rc);
+        if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
     }
     g_network_mutex_ready=1;
-    (void)smarttube_oauth_restore();
-    if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
-        fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
-        shutdown_controller();
-        (void)scePthreadMutexDestroy(&g_network_mutex);
-        g_network_mutex_ready=0;
-        return 2;
+    startup_diag("OAUTH_RESTORE", smarttube_oauth_restore());
+    {
+        int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
+        startup_diag("FONT_INIT", rc);
+        if(rc!=0) {
+            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\\n");
+            shutdown_controller();
+            (void)scePthreadMutexDestroy(&g_network_mutex);
+            g_network_mutex_ready=0;
+            startup_diag_close();
+            return 2;
+        }
     }
-    if(init_video()!=0) { font_renderer_shutdown(); shutdown_controller(); shutdown_video(); (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; return 1; }
+    {
+        int32_t rc = init_video();
+        startup_diag("VIDEO_INIT", rc);
+        if(rc!=0) {
+            font_renderer_shutdown(); shutdown_controller(); shutdown_video();
+            (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0;
+            startup_diag_close();
+            return 1;
+        }
+    }
+    startup_diag("PRE_FEED", 0);
     fetch_feed();
+    startup_diag("PRE_MAIN_LOOP", 0);
     while(running) {
         OrbisPadData d;
         uint32_t buttons=0, pressed, nav_pressed;
