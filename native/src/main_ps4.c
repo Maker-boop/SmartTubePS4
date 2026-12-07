@@ -370,13 +370,19 @@ static uint32_t *make_scaled_texture(const uint8_t *rgba,int sw,int sh,int dw,in
     if(!out)return NULL;
     for(y=0;y<dh;y++) {
         float fy=((float)y+0.5f)*(float)sh/(float)dh-0.5f;
-        int y0=(int)fy; float wy=fy-(float)y0;
-        if(y0<0){y0=0;wy=0.0f;} if(y0>=sh-1){y0=sh-1;wy=0.0f;}
+        int y0; float wy;
+        if(fy<0.0f)fy=0.0f;
+        if(fy>(float)(sh-1))fy=(float)(sh-1);
+        y0=(int)fy; wy=fy-(float)y0;
+        if(y0>=sh-1){y0=sh-1;wy=0.0f;}
         for(x=0;x<dw;x++) {
             float fx=((float)x+0.5f)*(float)sw/(float)dw-0.5f;
-            int x0=(int)fx; float wx=fx-(float)x0;
-            int x1,y1,c; uint32_t channels[3];
-            if(x0<0){x0=0;wx=0.0f;} if(x0>=sw-1){x0=sw-1;wx=0.0f;}
+            int x0,x1,y1,c; float wx;
+            uint32_t channels[3];
+            if(fx<0.0f)fx=0.0f;
+            if(fx>(float)(sw-1))fx=(float)(sw-1);
+            x0=(int)fx; wx=fx-(float)x0;
+            if(x0>=sw-1)wx=0.0f;
             x1=x0+1<sw?x0+1:x0; y1=y0+1<sh?y0+1:y0;
             for(c=0;c<3;c++) {
                 float a=(float)rgba[((size_t)y0*sw+x0)*4u+(size_t)c];
@@ -403,6 +409,62 @@ static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) 
     draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
 }
 
+#define THUMB_CACHE_MAGIC "STBTHM1"
+#define THUMB_CACHE_CARD_BYTES ((size_t)TV_CARD_WIDTH*(size_t)TV_CARD_HEIGHT*sizeof(uint32_t))
+#define THUMB_CACHE_HERO_BYTES ((size_t)388u*216u*sizeof(uint32_t))
+typedef struct thumb_cache_header {
+    char magic[8];
+    uint32_t card_width,card_height,hero_width,hero_height;
+} thumb_cache_header_t;
+static int thumbnail_cache_path(const char *video_id,char *path,size_t cap) {
+    size_t i;
+    if(!video_id||!path)return 0;
+    for(i=0;video_id[i];i++) {
+        unsigned char c=(unsigned char)video_id[i];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+             (c>='0'&&c<='9')||c=='_'||c=='-'))return 0;
+    }
+    return snprintf(path,cap,"/data/SmartTubePS4/thumb_%s.bin",video_id)>0 &&
+           strlen(path)<cap;
+}
+static int thumbnail_cache_load(const char *video_id,uint32_t **card,uint32_t **hero) {
+    char path[96]; FILE *file; thumb_cache_header_t header;
+    uint32_t *card_pixels=NULL,*hero_pixels=NULL;
+    *card=NULL;*hero=NULL;
+    if(!thumbnail_cache_path(video_id,path,sizeof(path)))return 0;
+    file=fopen(path,"rb");if(!file)return 0;
+    if(fread(&header,1,sizeof(header),file)!=sizeof(header)||
+       memcmp(header.magic,THUMB_CACHE_MAGIC,7)!=0||
+       header.card_width!=TV_CARD_WIDTH||header.card_height!=TV_CARD_HEIGHT||
+       header.hero_width!=388u||header.hero_height!=216u)goto fail;
+    card_pixels=(uint32_t *)malloc(THUMB_CACHE_CARD_BYTES);
+    hero_pixels=(uint32_t *)malloc(THUMB_CACHE_HERO_BYTES);
+    if(!card_pixels||!hero_pixels||
+       fread(card_pixels,1,THUMB_CACHE_CARD_BYTES,file)!=THUMB_CACHE_CARD_BYTES||
+       fread(hero_pixels,1,THUMB_CACHE_HERO_BYTES,file)!=THUMB_CACHE_HERO_BYTES)
+        goto fail;
+    fclose(file);*card=card_pixels;*hero=hero_pixels;return 1;
+fail:
+    fclose(file);free(card_pixels);free(hero_pixels);return 0;
+}
+static void thumbnail_cache_save(const char *video_id,const uint32_t *card,const uint32_t *hero) {
+    char path[96],temp[112]; FILE *file; thumb_cache_header_t header;
+    if(!card||!hero||!thumbnail_cache_path(video_id,path,sizeof(path)))return;
+    (void)mkdir("/data/SmartTubePS4",0700);
+    if(snprintf(temp,sizeof(temp),"%s.tmp",path)<=0)return;
+    memset(&header,0,sizeof(header));memcpy(header.magic,THUMB_CACHE_MAGIC,7);
+    header.card_width=TV_CARD_WIDTH;header.card_height=TV_CARD_HEIGHT;
+    header.hero_width=388u;header.hero_height=216u;
+    file=fopen(temp,"wb");if(!file)return;
+    if(fwrite(&header,1,sizeof(header),file)!=sizeof(header)||
+       fwrite(card,1,THUMB_CACHE_CARD_BYTES,file)!=THUMB_CACHE_CARD_BYTES||
+       fwrite(hero,1,THUMB_CACHE_HERO_BYTES,file)!=THUMB_CACHE_HERO_BYTES||
+       fflush(file)!=0) {
+        fclose(file);remove(temp);return;
+    }
+    if(fclose(file)!=0){remove(temp);return;}
+    if(rename(temp,path)!=0)remove(temp);
+}
 static int thumbnail_fetch_locked(const char *url,uint8_t *encoded,size_t cap,size_t *size) {
     int rc;
     scePthreadMutexLock(&g_network_mutex);
@@ -423,6 +485,22 @@ static void *thumbnail_worker_main(void *unused) {
         have_job=thumbnail_queue_pop(&g_thumb_queue,&job);
         scePthreadMutexUnlock(&g_thumb_mutex);
         if(!have_job) { (void)sceKernelUsleep(12000); continue; }
+        {
+            uint32_t *cached_card=NULL,*cached_hero=NULL;
+            if(thumbnail_cache_load(job.video_id,&cached_card,&cached_hero)) {
+                scePthreadMutexLock(&g_thumb_mutex);
+                for(i=0;i<g_video_count;i++) {
+                    if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_texture) {
+                        g_videos[i].thumb_texture=cached_card;cached_card=NULL;
+                        if(i==0){g_videos[i].hero_texture=cached_hero;cached_hero=NULL;}
+                        break;
+                    }
+                }
+                scePthreadMutexUnlock(&g_thumb_mutex);
+                free(cached_card);free(cached_hero);
+                continue;
+            }
+        }
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
         if(encoded) {
             int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
@@ -439,6 +517,7 @@ static void *thumbnail_worker_main(void *unused) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
             uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
+            if(texture&&hero_texture)thumbnail_cache_save(job.video_id,texture,hero_texture);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
@@ -481,7 +560,7 @@ static void thumbnail_queue_visible(void) {
     g_thumb_page=page;
     for(i=first;i<g_video_count && i<first+THUMBNAIL_VISIBLE_COUNT;i++) {
         char url[INNERTUBE_THUMBNAIL_CAP];
-        if(g_videos[i].thumb_pixels) continue;
+        if(g_videos[i].thumb_pixels || g_videos[i].thumb_texture) continue;
         (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/maxresdefault.jpg",g_videos[i].id);
         (void)thumbnail_queue_push(&g_thumb_queue,g_videos[i].id,url);
     }
