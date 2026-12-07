@@ -565,7 +565,9 @@ static void *thumbnail_worker_main(void *unused) {
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
         if(encoded) {
             int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
+            smarttube_boot_log("[THUMB] primary decode begin id=%s fetched=%d bytes=%u",job.video_id,fetched,(unsigned)encoded_size);
             int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
+            smarttube_boot_log("[THUMB] primary decode rc=%d size=%dx%d",decoded_ok,decoded_ok==0?width:0,decoded_ok==0?height:0);
             if(decoded_ok!=0) {
                 static const char *fallback_quality[]={"hqdefault","mqdefault"};
                 char fallback_url[INNERTUBE_THUMBNAIL_CAP];
@@ -574,8 +576,11 @@ static void *thumbnail_worker_main(void *unused) {
                     encoded_size=0;
                     (void)snprintf(fallback_url,sizeof(fallback_url),
                         "https://i.ytimg.com/vi/%s/%s.jpg",job.video_id,fallback_quality[quality]);
-                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0) {
+                        smarttube_boot_log("[THUMB] fallback decode begin quality=%s bytes=%u",fallback_quality[quality],(unsigned)encoded_size);
                         decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                        smarttube_boot_log("[THUMB] fallback decode rc=%d",decoded_ok);
+                    }
                 }
             }
             if(decoded_ok==0) {
@@ -1126,10 +1131,15 @@ static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
     text(fb,x-215,y+222,"3. TRY AGAIN LATER",1,rgb(148,163,184));
 }
 static void render(void) {
+    static int last_logged_page=-1;
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
     st_profile_snapshot_t current_profile;
     smarttube_profile_snapshot(&current_profile);
+    if(last_logged_page!=g_search_index) {
+        smarttube_boot_log("[UI] entering page index=%d (%s)",g_search_index,g_search_index==13?"SETTINGS":"HOME/FEED");
+        last_logged_page=g_search_index;
+    }
     const int sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72;
     const int card_w=TV_CARD_WIDTH,thumb_h=TV_CARD_HEIGHT;
     const int main_x=sidebar_w+TV_SAFE_HORIZONTAL-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
