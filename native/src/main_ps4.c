@@ -1051,13 +1051,20 @@ static void render(void) {
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
-        const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
-                               g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
-                               oauth_value,update_value,SMARTTUBE_APP_VERSION_TAG};
+        const char *values[6];
+        /* Populate the update label before exposing it through the values
+           array.  The old order stored an uninitialized stack buffer pointer
+           in values[4], making the Settings badge unreliable. */
         scePthreadMutexLock(&g_thumb_mutex);
         snprintf(update_value,sizeof(update_value),"%s",g_update_value);
         if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
         scePthreadMutexUnlock(&g_thumb_mutex);
+        values[0]=g_safe_area_enabled?"ON":"OFF";
+        values[1]=g_show_debug_hud?"ON":"OFF";
+        values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p");
+        values[3]=oauth_value;
+        values[4]=update_value;
+        values[5]=SMARTTUBE_APP_VERSION_TAG;
         int k;
         text(fb,main_x,132,"Settings",4,rgb(245,248,255));
         text(fb,main_x,190,"Tune the living-room experience",2,rgb(147,160,180));
