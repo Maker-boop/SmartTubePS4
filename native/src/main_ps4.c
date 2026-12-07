@@ -230,6 +230,42 @@ static void *update_download_worker(void *unused) {
     scePthreadMutexUnlock(&g_thumb_mutex);
     return NULL;
 }
+static void *update_check_worker(void *unused) {
+    char body[65536];
+    size_t body_size=0;
+    int32_t http_status=0;
+    st_release_metadata_t release;
+    int rc,cmp;
+    (void)unused;
+    scePthreadMutexLock(&g_network_mutex);
+    rc=smarttube_release_metadata_http_get(body,sizeof(body),&body_size,&http_status);
+    scePthreadMutexUnlock(&g_network_mutex);
+    if(rc==0 && st_release_metadata_parse(body,body_size,&release)) {
+        cmp=st_release_version_compare(release.version,SMARTTUBE_APP_VERSION);
+        scePthreadMutexLock(&g_thumb_mutex);
+        if(cmp>0) {
+            g_update_release=release;
+            g_update_download_ready=1;
+            snprintf(g_update_value,sizeof(g_update_value),"UPDATE v%s",release.version);
+        } else if(cmp==0) {
+            g_update_download_ready=0;
+            snprintf(g_update_value,sizeof(g_update_value),"UP TO DATE");
+        } else {
+            g_update_download_ready=0;
+            snprintf(g_update_value,sizeof(g_update_value),"VERSION CHECK ERROR");
+        }
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    } else {
+        scePthreadMutexLock(&g_thumb_mutex);
+        if(http_status) snprintf(g_update_value,sizeof(g_update_value),"HTTP %d ERROR",http_status);
+        else snprintf(g_update_value,sizeof(g_update_value),"CHECK FAILED");
+        g_update_download_ready=0;
+        g_update_checking=0;
+        scePthreadMutexUnlock(&g_thumb_mutex);
+    }
+    return NULL;
+}
 static void start_update_check(void) {
     if(!g_thumb_mutex_ready || !g_network_mutex_ready) {
         snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER INIT FAILED");
@@ -1172,7 +1208,11 @@ int main(int argc,char **argv) {
                 else if(g_setting_selected==3)
                     snprintf(g_player_status,sizeof(g_player_status),"GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID");
                 else if(g_setting_selected==4) {
-                    if(g_update_download_ready) start_update_download();
+                    int download_ready;
+                    scePthreadMutexLock(&g_thumb_mutex);
+                    download_ready=g_update_download_ready;
+                    scePthreadMutexUnlock(&g_thumb_mutex);
+                    if(download_ready) start_update_download();
                     else start_update_check();
                 }
             }
