@@ -43,13 +43,38 @@ static int json_str(const char *j,const char *key,char *out,size_t cap){
 }
 static int json_int(const char *j,const char *key,int def){char k[96];const char *p;snprintf(k,sizeof(k),"\"%s\"",key);p=strstr(j,k);if(!p||(p=strchr(p,':'))==NULL)return def;return atoi(p+1);}
 static int load_config(char *id,size_t ic,char *secret,size_t sc){
- FILE *f;char b[2048];size_t n;
+ FILE *f=NULL;char b[2048];size_t n=0;
+ id[0]=0;secret[0]=0;
  f=fopen(CFG,"rb");
- if(!f){FILE *in=fopen(USB_CFG,"rb");if(in){(void)mkdir("/data/SmartTubePS4",0700);f=fopen(CFG,"wb");if(f){n=fread(b,1,sizeof(b),in);if(n&&n<sizeof(b)&&fwrite(b,1,n,f)==n){fflush(f);fclose(f);f=NULL;(void)chmod(CFG,0600);}else{fclose(f);f=NULL;remove(CFG);}}fclose(in);} }
- if(!f)f=fopen(CFG,"rb");
- if(f){n=fread(b,1,sizeof(b)-1,f);if(ferror(f)){fclose(f);return 0;}fclose(f);b[n]=0;
-  if(!json_str(b,"client_id",id,ic)||!id[0])return 0;secret[0]=0;(void)json_str(b,"client_secret",secret,sc);return 1;}
- snprintf(id,ic,"%s",OAUTH_CLIENT_ID);secret[0]=0;return id[0]!=0;
+ if(!f){
+  FILE *in=fopen(USB_CFG,"rb");
+  if(in){
+   (void)mkdir("/data/SmartTubePS4",0700);
+   f=fopen(CFG,"wb");
+   if(f){
+    n=fread(b,1,sizeof(b),in);
+    if(n>0&&n<sizeof(b)&&fwrite(b,1,n,f)==n&&fflush(f)==0){
+     fclose(f);f=NULL;(void)chmod(CFG,0600);
+    }else{fclose(f);f=NULL;remove(CFG);}
+   }
+   fclose(in);
+  }
+  f=fopen(CFG,"rb");
+ }
+ if(f){
+  n=fread(b,1,sizeof(b)-1,f);
+  if(ferror(f)){fclose(f);f=NULL;}
+  else {fclose(f);f=NULL;b[n]=0;
+   if(json_str(b,"client_id",id,ic)&&id[0]){
+    (void)json_str(b,"client_secret",secret,sc);
+    memset(b,0,sizeof(b));return 1;
+   }
+  }
+ }
+ memset(b,0,sizeof(b));
+ snprintf(id,ic,"%s",OAUTH_CLIENT_ID);
+ secret[0]=0;
+ return id[0]!=0;
 }
 static int enc(char *out,size_t cap,const char *in){static const char h[]="0123456789ABCDEF";size_t n=0;while(*in){unsigned char c=(unsigned char)*in++;if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~'){if(n+1>=cap)return 0;out[n++]=c;}else{if(n+3>=cap)return 0;out[n++]='%';out[n++]=h[c>>4];out[n++]=h[c&15];}}out[n]=0;return 1;}
 static int pair(char *form,size_t cap,const char *k,const char *v){char e[2048];size_t n=strlen(form);int w;if(!enc(e,sizeof(e),v))return 0;w=snprintf(form+n,cap-n,"%s%s=%s",n?"&":"",k,e);return w>0&&(size_t)w<cap-n;}
@@ -86,7 +111,11 @@ end:memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));memset(device,0,size
 }
 int smarttube_oauth_start(void){
  char id[512],secret[512];if(!s_mutex_ready){if(scePthreadMutexInit(&s_mutex,NULL,"stb_oauth")!=0)return -1;s_mutex_ready=1;}
- if(s_thread_started){(void)scePthreadJoin(s_thread,NULL);s_thread_started=0;}
+ if(s_thread_started){
+  st_oauth_snapshot_t current;smarttube_oauth_snapshot(&current);
+  if(current.state==1||current.state==2)return 0;
+  (void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
+ }
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return 0;}
  memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));state_set(1,"CONTACTING GOOGLE","","");
  if(scePthreadCreate(&s_thread,NULL,worker,NULL,"stb_oauth")!=0){state_set(-1,"OAUTH THREAD START FAILED","","");return -1;}s_thread_started=1;return 0;
