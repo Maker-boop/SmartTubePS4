@@ -21,6 +21,7 @@
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
 #include "player_view.h"
+#include "youtube_stream.h"
 #include "font_renderer.h"
 #include "release_metadata.h"
 #include "app_version.h"
@@ -835,19 +836,28 @@ static int add_video(const innertube_video_t *item) {
     layout_video_text(v);
     return 1;
 }
-/* Cross opens the packaged, known-good local H.264/AAC test clip in
-   the native AvPlayer view. The selected card and scroll state stay in the
-   grid globals, so Circle returns to the exact browse position. */
+/* Resolve the selected card to a real YouTube progressive H.264/AAC
+   URL. No local test-media path is ever passed to AvPlayer. */
 static int launch_selected_video(void) {
     int rc;
-    if (g_selected < 0 || g_selected >= g_video_count) {
-        snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
+    char stream_url[4096],reason[112];
+    if(g_selected<0||g_selected>=g_video_count) {
+        snprintf(g_player_status,sizeof(g_player_status),"NO VIDEO SELECTED");
         return -1;
     }
-    snprintf(g_player_status, sizeof(g_player_status), "OPENING LOCAL NATIVE TEST CLIP");
-    rc = player_view_start(&g_native_player, "/app0/assets/test.mp4");
-    if (rc != 0) {
-        snprintf(g_player_status, sizeof(g_player_status), "PLAYER INIT FAILED - HUD FALLBACK");
+    snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE STREAM...");
+    smarttube_network_lock();
+    rc=youtube_stream_resolve(g_videos[g_selected].id,stream_url,sizeof(stream_url),
+                              reason,sizeof(reason));
+    smarttube_network_unlock();
+    if(rc!=0) {
+        snprintf(g_player_status,sizeof(g_player_status),"STREAM RESOLVE FAILED: %.96s",reason);
+        return rc;
+    }
+    snprintf(g_player_status,sizeof(g_player_status),"OPENING H264/AAC STREAM");
+    rc=player_view_start(&g_native_player,stream_url);
+    if(rc!=0) {
+        snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
     }
     return rc;
 }
