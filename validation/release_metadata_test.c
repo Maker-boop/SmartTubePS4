@@ -17,7 +17,7 @@ int main(void) {
       "{\"tag_name\":\"v2.10.0\",\"assets\":[{\"name\":\"SmartTubePS4-v2.10.0.pkg\","
       "\"browser_download_url\":\"https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/SmartTubePS4-v2.10.0.pkg\","
       "\"digest\":\"sha256:bad\",\"size\":123456}]}";
-    const char *bad_tag = "{\\\"tag_name\\\":\\\"v2.1\\\",\\\"assets\\\":[]}";
+    const char *bad_tag = "{\"tag_name\":\"v2.1\",\"assets\":[]}";
     st_release_metadata_t m;
     assert(st_release_metadata_parse(good,strlen(good),&m));
     assert(strcmp(m.version,"2.10.0")==0);
@@ -25,7 +25,7 @@ int main(void) {
     assert(m.asset_size==123456);
     assert(!st_release_metadata_parse(bad_host,strlen(bad_host),&m));
     assert(!st_release_metadata_parse(bad_digest,strlen(bad_digest),&m));
-    assert(!st_release_metadata_parse("{\"tag_name\":\"v2.1\",\"assets\":[]}",34,&m));
+    assert(!st_release_metadata_parse(bad_tag,strlen(bad_tag),&m));
     puts("release metadata tests passed");
     return 0;
 }
