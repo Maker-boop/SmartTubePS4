@@ -77,6 +77,10 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -Inative/src -c validation/avplayer_frame_abi_test.c -o /tmp/avplayer_frame_abi_test.o
       - name: Verify native YouTube playback source invariants
         run: python3 validation/native_playback_source_test.py
+      - name: Test YouTube H.264/AAC stream resolver
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/youtube_stream.c validation/youtube_stream_test.c -o /tmp/youtube_stream_test
+          /tmp/youtube_stream_test
       - name: Test GitHub release metadata validation
         run: |
           set -euo pipefail
