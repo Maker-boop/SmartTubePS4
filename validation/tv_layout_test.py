@@ -59,7 +59,8 @@ assert "g_selected%3<2" in source
 
 # Search is reachable with Triangle even from the player sub-view.
 assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
-assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
+assert "if((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && !g_oauth_page && g_search_index!=13) {" in source
+assert "if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
 
 # Preserve the existing Cross selected-card and Square direct-test launch hooks.
 assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
