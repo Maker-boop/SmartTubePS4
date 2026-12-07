@@ -1,6 +1,7 @@
 #include "player_view.h"
 #include "ps4_http_transport.h"
 #include <orbis/libkernel.h>
+#include <orbis/AudioOut.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/types.h>
@@ -128,6 +129,185 @@ done:
     return size;
 }
 
+#define AUDIO_GRAIN_FRAMES 256u
+#define AUDIO_OUTPUT_RATE 48000u
+#define AUDIO_OUTPUT_CHANNELS 2u
+#define AUDIO_INIT_ALREADY 0x8026000Eu
+
+static int16_t clamp_s16(int32_t v) {
+    if(v>32767)return 32767;
+    if(v< -32768)return -32768;
+    return (int16_t)v;
+}
+static void *avplayer_audio_worker(void *arg) {
+    player_view_t *v=(player_view_t *)arg;
+    int16_t out[AUDIO_GRAIN_FRAMES*AUDIO_OUTPUT_CHANNELS];
+    while(v && v->audio_running) {
+        SceAvPlayerFrameInfo frame;
+        uint32_t channels,rate,input_frames,output_frames,base;
+        const int16_t *input;
+        memset(&frame,0,sizeof(frame));
+        if(!v->get_audio_data_fn || !v->get_audio_data_fn(v->handle,&frame) ||
+           !frame.pData || frame.details.audio.size<4u) {
+            sceKernelUsleep(1000);
+            continue;
+        }
+        v->audio_probe_calls++;
+        v->audio_probe_frames++;
+        channels=frame.details.audio.channel_count;
+        rate=frame.details.audio.sample_rate;
+        v->probe_audio_channels=channels;
+        v->probe_audio_sample_rate=rate;
+        v->probe_audio_size=frame.details.audio.size;
+        if(channels==0||channels>8||rate<8000||rate>96000) {
+            v->audio_error=-2;
+            continue;
+        }
+        input=(const int16_t *)frame.pData;
+        input_frames=frame.details.audio.size/(channels*sizeof(int16_t));
+        if(input_frames==0||input_frames>8192u) { v->audio_error=-3; continue; }
+        output_frames=(uint32_t)(((uint64_t)input_frames*AUDIO_OUTPUT_RATE+rate/2u)/rate);
+        if(output_frames==0||output_frames>12288u) { v->audio_error=-4; continue; }
+        for(base=0;base<output_frames;base+=AUDIO_GRAIN_FRAMES) {
+            uint32_t i;
+            memset(out,0,sizeof(out));
+            for(i=0;i<AUDIO_GRAIN_FRAMES && base+i<output_frames;i++) {
+                uint64_t pos=(uint64_t)(base+i)*rate;
+                uint32_t a=(uint32_t)(pos/AUDIO_OUTPUT_RATE);
+                uint32_t frac=(uint32_t)(pos%AUDIO_OUTPUT_RATE);
+                uint32_t b=a+1<input_frames?a+1:a;
+                uint32_t l0=(uint32_t)(a*channels);
+                uint32_t l1=(uint32_t)(b*channels);
+                int32_t left0=input[l0],left1=input[l1];
+                int32_t right0=channels==1?left0:input[l0+1];
+                int32_t right1=channels==1?left1:input[l1+1];
+                int32_t left=(int32_t)(((int64_t)left0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)left1*frac)/AUDIO_OUTPUT_RATE);
+                int32_t right=(int32_t)(((int64_t)right0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)right1*frac)/AUDIO_OUTPUT_RATE);
+                out[i*2]=clamp_s16(left);
+                out[i*2+1]=clamp_s16(right);
+            }
+            if(v->audio_running && v->audio_output_handle>=0) {
+                int rc=sceAudioOutOutput(v->audio_output_handle,out);
+                if(rc<0) { v->audio_error=rc; v->audio_running=0; break; }
+                v->audio_output_frames+=AUDIO_GRAIN_FRAMES;
+            }
+        }
+    }
+    return NULL;
+}
+static void avplayer_audio_start(player_view_t *v) {
+    int32_t rc;
+    if(!v||!v->get_audio_data_fn)return;
+    rc=sceAudioOutInit();
+    if(rc<0 && (uint32_t)rc!=AUDIO_INIT_ALREADY) { v->audio_error=rc; return; }
+    v->audio_output_handle=sceAudioOutOpen(0xff,ORBIS_AUDIO_OUT_PORT_TYPE_MAIN,0,
+                                           AUDIO_GRAIN_FRAMES,AUDIO_OUTPUT_RATE,
+                                           ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
+    if(v->audio_output_handle<0) { v->audio_error=v->audio_output_handle; return; }
+    v->audio_running=1;
+    rc=scePthreadCreate(&v->audio_thread,NULL,avplayer_audio_worker,v,"stb_av_audio");
+    if(rc!=0) {
+        v->audio_running=0;
+        v->audio_error=rc;
+        (void)sceAudioOutClose(v->audio_output_handle);
+        v->audio_output_handle=-1;
+        return;
+    }
+    v->audio_thread_started=1;
+}
+static void avplayer_audio_stop(player_view_t *v) {
+    if(!v)return;
+    v->audio_running=0;
+    if(v->audio_thread_started) {
+        (void)scePthreadJoin(v->audio_thread,NULL);
+        v->audio_thread_started=0;
+    }
+    if(v->audio_output_handle>=0) {
+        (void)sceAudioOutClose(v->audio_output_handle);
+        v->audio_output_handle=-1;
+    }
+}
+static uint8_t clamp_u8(int value) {
+    if(value<0)return 0;
+    if(value>255)return 255;
+    return (uint8_t)value;
+}
+static int nv12_to_argb(const uint8_t *src,const SceAvPlayerVideoEx *v,
+                        uint32_t *dst,int dw,int dh) {
+    uint32_t width=v->width,height=v->height,pitch=v->pitch;
+    uint32_t crop_l=v->crop_left,crop_r=v->crop_right;
+    uint32_t crop_t=v->crop_top,crop_b=v->crop_bottom;
+    uint32_t visible_w,visible_h,aligned_h,y,x;
+    uint64_t uv_offset;
+    if(!src||!v||!dst||dw<=0||dh<=0||width==0||height==0||
+       width>4096||height>4096||pitch<width||pitch>16384||
+       v->luma_bit_depth!=8||v->chroma_bit_depth!=8)return -1;
+    if(crop_l+crop_r>=width||crop_t+crop_b>=height)return -1;
+    visible_w=width-crop_l-crop_r; visible_h=height-crop_t-crop_b;
+    aligned_h=(height+15u)&~15u;
+    uv_offset=(uint64_t)pitch*aligned_h;
+    if(uv_offset>UINT32_MAX || uv_offset+(uint64_t)pitch*((aligned_h+1u)/2u)>SIZE_MAX)return -1;
+    for(y=0;y<(uint32_t)dh;y++) {
+        uint32_t sy=crop_t+(uint32_t)(((uint64_t)y*visible_h)/(uint32_t)dh);
+        const uint8_t *yp=src+(size_t)sy*pitch;
+        const uint8_t *uvp=src+(size_t)uv_offset+(size_t)(sy/2u)*pitch;
+        for(x=0;x<(uint32_t)dw;x++) {
+            uint32_t sx=crop_l+(uint32_t)(((uint64_t)x*visible_w)/(uint32_t)dw);
+            int yy=yp[sx],u=uvp[sx&~1u]-128,vv=uvp[(sx&~1u)+1u]-128;
+            int rr,gg,bb;
+            if(v->full_range) {
+                rr=yy+(359*vv+128)/256;
+                gg=yy-(88*u+183*vv+128)/256;
+                bb=yy+(454*u+128)/256;
+            } else {
+                int cc=yy-16;if(cc<0)cc=0;
+                rr=(298*cc+409*vv+128)>>8;
+                gg=(298*cc-100*u-208*vv+128)>>8;
+                bb=(298*cc+516*u+128)>>8;
+            }
+            dst[(size_t)y*(size_t)dw+x]=0x80000000u|
+                ((uint32_t)clamp_u8(rr)<<16)|
+                ((uint32_t)clamp_u8(gg)<<8)|clamp_u8(bb);
+        }
+    }
+    return 0;
+}
+int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int height) {
+    int got=0;
+    if(!v||!v->handle||!rgba||width<=0||height<=0)return 0;
+    if(v->get_video_data_ex_fn) {
+        SceAvPlayerFrameInfoEx frame;
+        memset(&frame,0,sizeof(frame));
+        v->video_ex_probe_calls++;
+        if(v->get_video_data_ex_fn(v->handle,&frame)) {
+            const SceAvPlayerVideoEx *video=&frame.details.video;
+            size_t bytes=(size_t)width*(size_t)height*sizeof(uint32_t);
+            v->video_ex_probe_frames++;
+            v->probe_width=video->width;v->probe_height=video->height;
+            v->probe_pitch=video->pitch;v->probe_video_timestamp=frame.timeStamp;
+            v->probe_luma_bit_depth=video->luma_bit_depth;
+            v->probe_chroma_bit_depth=video->chroma_bit_depth;
+            if(!v->last_video_rgba||v->last_video_rgba_bytes!=bytes) {
+                free(v->last_video_rgba);
+                v->last_video_rgba=(uint32_t *)malloc(bytes);
+                v->last_video_rgba_bytes=v->last_video_rgba?bytes:0;
+            }
+            if(!v->last_video_rgba||nv12_to_argb(frame.pData,video,v->last_video_rgba,width,height)<0) {
+                v->video_output_error=-1;
+            } else {
+                v->video_output_error=0;v->last_video_width=(uint32_t)width;
+                v->last_video_height=(uint32_t)height;got=1;
+            }
+        }
+    }
+    if(v->last_video_rgba && v->last_video_rgba_bytes==(size_t)width*(size_t)height*sizeof(uint32_t)) {
+        memcpy(rgba,v->last_video_rgba,v->last_video_rgba_bytes);
+        return 1;
+    }
+    (void)got;
+    return 0;
+}
+
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
@@ -231,7 +411,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
         return rc;
     }
-    v->active=1; snprintf(v->status,sizeof(v->status),"READY - SOURCE STARTED; OUTPUT NOT WIRED"); return 0;
+    v->active=1;\n    avplayer_audio_start(v);\n    if(v->audio_error) snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",v->audio_error);\n    else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");\n    return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
@@ -292,17 +472,6 @@ void player_view_poll_probe(player_view_t *v) {
             }
         }
     }
-    if(v->get_audio_data_fn) {
-        SceAvPlayerFrameInfo frame;
-        memset(&frame,0,sizeof(frame));
-        v->audio_probe_calls++;
-        if(v->get_audio_data_fn(v->handle,&frame)) {
-            v->audio_probe_frames++;
-            v->probe_audio_channels=frame.details.audio.channel_count;
-            v->probe_audio_sample_rate=frame.details.audio.sample_rate;
-            v->probe_audio_size=frame.details.audio.size;
-        }
-    }
 }
 int player_view_toggle_pause(player_view_t *v) {
     int rc; if(!v||!v->active)return -1;
@@ -319,8 +488,8 @@ int player_view_seek(player_view_t *v,int64_t delta) {
 uint64_t player_view_current_time(const player_view_t *v) { return v&&v->active&&v->current_time_fn?v->current_time_fn(v->handle):0; }
 const char *player_view_status(const player_view_t *v) { return v&&v->status[0]?v->status:"PLAYER NOT STARTED"; }
 void player_view_stop(player_view_t *v) {
-    if(!v)return; if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
+    if(!v)return;\n    avplayer_audio_stop(v);\n    if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
     if(v->local_file) { (void)fclose((FILE *)v->local_file); v->local_file=NULL; }
     (void)smarttube_avplayer_http_close(&v->http_file);
-    v->handle=0; v->active=0; v->visible=0; v->paused=0;
+    v->handle=0; v->active=0; v->visible=0; v->paused=0;\n    free(v->last_video_rgba);v->last_video_rgba=NULL;v->last_video_rgba_bytes=0;
 }
