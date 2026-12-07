@@ -205,7 +205,7 @@ assert 'main_x+20,886,' in source
 assert 'oauth.user_code,5' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
 
-assert "0x01u | 0x04u | 0x08u | 0x10u | 0x20u | 0x80u" in transport
+assert "sceHttpsEnableOption(template_id, 0xA5u)" in transport
 assert "for (hop = 0; hop < 4; ++hop)" in transport
 assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
