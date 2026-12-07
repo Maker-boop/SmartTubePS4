@@ -90,6 +90,9 @@ assert 'g_setting_selected=(g_setting_selected+1)%6' in source
 assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
 assert 'start_update_check();' in source
 assert 'update_check_worker' in source
+assert 'body=(char *)malloc(65536u);' in source
+assert 'smarttube_release_metadata_http_get(body,65536u,&body_size,&http_status);' in source
+assert 'free(body);' in source
 assert 'CHECKING...' in source
 
 assert 'start_update_download();' in source
@@ -145,6 +148,9 @@ assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
+assert 'text(fb,main_x+22,yy+7,labels[k],3' in source
+assert 'text_clipped(fb,main_x+22,yy+49,descriptions[k],2' in source
+assert 'draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2' in source
 worker_start = main_source.index("static void *thumbnail_worker_main")
 worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
 worker_source = main_source[worker_start:worker_end]
