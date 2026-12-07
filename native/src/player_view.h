@@ -33,7 +33,7 @@ typedef struct player_view {
     volatile uintptr_t event_data_last;
     OrbisPthread audio_thread;
     volatile int audio_running;
-    int audio_thread_started, audio_output_handle, audio_error;
+    int audio_thread_started, audio_output_handle, audio_output_opened, audio_error;
     uint32_t audio_output_frames;
     uint32_t *last_video_rgba;
     size_t last_video_rgba_bytes;
