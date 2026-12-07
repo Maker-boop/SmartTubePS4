@@ -16,7 +16,9 @@
     <file targ_path="sce_sys/icon0.png" orig_path="sce_sys/icon0.png" />
     <file targ_path="sce_module/libc.prx" orig_path="sce_module/libc.prx" />
     <file targ_path="sce_module/libSceFios2.prx" orig_path="sce_module/libSceFios2.prx" />
-    <file targ_path="assets/test.mp4" orig_path="assets/test.mp4" />\n    <file targ_path="assets/Roboto.ttf" orig_path="assets/Roboto.ttf" />\n    <file targ_path="assets/Roboto-OFL.txt" orig_path="assets/Roboto-OFL.txt" />
+    <file targ_path="assets/test.mp4" orig_path="assets/test.mp4" />
+    <file targ_path="assets/Roboto.ttf" orig_path="assets/Roboto.ttf" />
+    <file targ_path="assets/Roboto-OFL.txt" orig_path="assets/Roboto-OFL.txt" />
   </files>
   <rootdir>
     <dir targ_name="sce_sys" />
