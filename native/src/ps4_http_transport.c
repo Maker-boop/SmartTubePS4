@@ -337,7 +337,7 @@ int32_t smarttube_release_metadata_http_get(char *out, size_t out_cap,
         total+=(size_t)got;
     }
     if(total==0) { rc=-3; goto release_done; }
-    out[total]='\\0';
+    out[total]='\0';
     *out_size=total;
     rc=0;
 release_done:
