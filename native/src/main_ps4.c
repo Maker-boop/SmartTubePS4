@@ -1516,7 +1516,10 @@ int main(int argc,char **argv) {
         if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
     }
     g_network_mutex_ready=1;
-    startup_diag("OAUTH_RESTORE", smarttube_oauth_restore());
+    {
+        int32_t oauth_rc = smarttube_oauth_restore();
+        startup_diag("OAUTH_RESTORE", oauth_rc);
+    }
     {
         int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
         startup_diag("FONT_INIT", rc);
