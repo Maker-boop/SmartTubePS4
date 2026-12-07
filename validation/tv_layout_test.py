@@ -88,7 +88,10 @@ assert 'const char *descriptions[6]' in source
 assert 'g_setting_selected=(g_setting_selected+5)%6' in source
 assert 'g_setting_selected=(g_setting_selected+1)%6' in source
 assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
-assert 'UPDATE CHECKER IS NOT READY YET' in source
+assert 'start_update_check();' in source
+assert 'update_check_worker' in source
+assert 'CHECKING...' in source
+assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 238
 settings_row_step = 112
 settings_row_height = 76
