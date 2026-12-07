@@ -40,6 +40,7 @@ extern int32_t sceHttpReadData(int32_t requestId, void *data, uint32_t size);
 extern int32_t sceHttpSetConnectTimeOut(int32_t id, uint32_t usec);
 extern int32_t sceHttpSetRecvTimeOut(int32_t id, uint32_t usec);
 extern int32_t sceHttpSetAutoRedirect(int32_t id, int32_t enabled);
+extern int32_t sceHttpsEnableOption(int32_t id, uint32_t flags);
 
 #define ORBIS_METHOD_GET 0
 #define ORBIS_METHOD_POST 1
@@ -579,6 +580,7 @@ void smarttube_http_transport_shutdown(void)
 
 typedef struct release_http_stream {
     int32_t request_id;
+    int32_t last_error;
 } release_http_stream_t;
 
 static int release_http_stream_read(void *context, uint8_t *buffer,
@@ -588,7 +590,7 @@ static int release_http_stream_read(void *context, uint8_t *buffer,
     if (!stream || stream->request_id < 0 || !buffer || !read_size ||
         capacity == 0 || capacity > 4096u) return -1;
     got = sceHttpReadData(stream->request_id, buffer, (uint32_t)capacity);
-    if (got < 0) return -1;
+    if (got < 0) { stream->last_error = got; return -1; }
     if ((size_t)got > capacity) return -1;
     *read_size = (size_t)got;
     return 0;
@@ -612,10 +614,11 @@ int32_t smarttube_release_asset_http_download(const char *url,
     result = http_stage_init();
     if (result < 0) return result;
 
-    for (hop = 0; hop < 2; ++hop) {
+    for (hop = 0; hop < 4; ++hop) {
         int32_t template_id = -1, conn_id = -1, request_id = -1;
         int32_t rc = -1, status = 0, content_len_type = 0;
-        size_t response_len = 0, header_size = 0;
+        size_t response_len_native = 0, header_size = 0;
+        uint64_t response_len = 0;
         char *headers = NULL;
         release_http_stream_t stream;
         if (hop > 0 && !st_release_asset_url_allowed(current_url)) {
@@ -629,6 +632,14 @@ int32_t smarttube_release_asset_http_download(const char *url,
         if (rc < 0) { result = rc; goto release_asset_done; }
         rc = sceHttpSetRecvTimeOut(template_id, AVPLAYER_HTTP_TIMEOUT_US);
         if (rc < 0) { result = rc; goto release_asset_done; }
+        /* Keep certificate verification enabled and explicitly request SNI.
+           OpenOrbis templates default to SNI on some firmware revisions, but
+           enabling it here makes the GitHub CDN host name unambiguous. */
+        rc = sceHttpsEnableOption(template_id,
+                0x01u | 0x04u | 0x08u | 0x10u | 0x20u | 0x80u); /* verify server, name, dates, CA, SNI */
+        if (rc < 0) { result = rc; goto release_asset_done; }
+        /* Redirects are handled manually below so every HTTPS destination is
+           checked against the strict release-asset host allowlist. */
         rc = sceHttpSetAutoRedirect(template_id, 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
         conn_id = sceHttpCreateConnectionWithURL(template_id, current_url, 0);
@@ -651,32 +662,45 @@ int32_t smarttube_release_asset_http_download(const char *url,
             status == 307 || status == 308) {
             char redirect[ST_RELEASE_URL_CAP];
             rc = sceHttpGetAllResponseHeaders(request_id, &headers, &header_size);
-            if (rc < 0 || !headers ||
-                !st_release_redirect_location(headers, header_size,
+            if (rc < 0) { result = rc; goto release_asset_done; }
+            if (!headers || !st_release_redirect_location(headers, header_size,
                                                redirect, sizeof(redirect))) {
                 result = -1;
                 goto release_asset_done;
             }
-            if (hop != 0) { result = -1; goto release_asset_done; }
+            if (hop >= 3) { result = -1; goto release_asset_done; }
+            fprintf(stderr, "[UPDATE HTTP] redirect %d status=%d from=%s to=%s\n",
+                    hop + 1, status, current_url, redirect);
             strcpy(current_url, redirect);
             result = 0;
             goto release_asset_done;
         }
         if (status != 200) { result = -status; goto release_asset_done; }
         rc = sceHttpGetResponseContentLength(request_id, &content_len_type,
-                                              &response_len);
-        if (rc < 0 || (uint64_t)response_len != expected_size) {
+                                              &response_len_native);
+        response_len = (uint64_t)response_len_native;
+        if (rc < 0) {
+            result = rc;
+            goto release_asset_done;
+        }
+        if (response_len != expected_size) {
             result = -1;
             goto release_asset_done;
         }
         stream.request_id = request_id;
+        stream.last_error = 0;
         result = st_update_download_verified(release_http_stream_read, &stream,
                                              sink, expected_size,
                                              expected_sha256, progress_fn,
                                              progress_context);
+        if (result < 0 && stream.last_error < 0) result = stream.last_error;
         goto release_asset_done;
 
 release_asset_done:
+        if (result < 0) {
+            fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\n",
+                    (uint32_t)result, status, current_url);
+        }
         if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
         if (conn_id >= 0) (void)sceHttpDeleteConnection(conn_id);
         if (template_id >= 0) (void)sceHttpDeleteTemplate(template_id);
@@ -810,7 +834,7 @@ int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,si
     if(!url||!out||out_cap<4||!out_size)return -1;
     if(strncmp(url,"https://yt3.ggpht.com/",22)==0||
        strncmp(url,"https://yt3.googleusercontent.com/",34)==0)allowed=1;
-    if(!allowed||strchr(url,'\\r')||strchr(url,'\\n'))return -1;
+    if(!allowed||strchr(url,'\r')||strchr(url,'\n'))return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
     template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto avatar_done;}

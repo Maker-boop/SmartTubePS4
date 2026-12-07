@@ -164,8 +164,8 @@ typedef struct update_file_sink {
     int committed;
 } update_file_sink_t;
 
-#define UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"
-#define UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"
+#define UPDATE_TEMP_PATH "/data/SmartTubePS4/update.pkg.part"
+#define UPDATE_FINAL_PATH "/data/SmartTubePS4/update.pkg"
 
 static int update_file_write(void *context,const uint8_t *data,size_t size) {
     static const uint8_t pkg_magic[4]={0x7f,0x43,0x4e,0x54};
@@ -223,6 +223,7 @@ static void *update_download_worker(void *unused) {
     release=g_update_release;
     scePthreadMutexUnlock(&g_thumb_mutex);
     memset(&file_sink,0,sizeof(file_sink));
+    (void)mkdir("/data/SmartTubePS4",0700);
     file_sink.file=fopen(UPDATE_TEMP_PATH,"wb");
     if(!file_sink.file) {
         scePthreadMutexLock(&g_thumb_mutex);
@@ -256,7 +257,9 @@ static void *update_download_worker(void *unused) {
             /* Preserve the transport/OS return code on the TV screen.  The
                previous generic label hid whether the failure was HTTP,
                redirect, TLS, read, or local I/O. */
-            snprintf(g_update_value,sizeof(g_update_value),"DOWNLOAD ERR %d",rc);
+            snprintf(g_update_value,sizeof(g_update_value),"ERR 0x%08X",(uint32_t)rc);
+            fprintf(stderr,"[UPDATE] download failed rc=0x%08X initial_url=%s\n",
+                    (uint32_t)rc,release.download_url);
         }
         scePthreadMutexUnlock(&g_thumb_mutex);
     }
@@ -1385,6 +1388,7 @@ int main(int argc,char **argv) {
         return 1;
     }
     g_network_mutex_ready=1;
+    (void)smarttube_oauth_restore();
     if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
         fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
         shutdown_controller();

@@ -220,7 +220,8 @@ int st_release_asset_url_allowed(const char *url) {
     static const char *const hosts[] = {
         "https://github.com/",
         "https://release-assets.githubusercontent.com/",
-        "https://objects.githubusercontent.com/"
+        "https://objects.githubusercontent.com/",
+        "https://githubusercontent.com/"
     };
     size_t i;
     if (!url || strpbrk(url, "\r\n\\#") != NULL) return 0;

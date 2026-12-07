@@ -48,6 +48,7 @@ int main(void) {
     assert(st_release_asset_url_allowed("https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/file.pkg"));
     assert(st_release_asset_url_allowed("https://release-assets.githubusercontent.com/github-production-release-asset/123/file.pkg?token=abc"));
     assert(st_release_asset_url_allowed("https://objects.githubusercontent.com/github-production-release-asset/123/file.pkg?token=abc"));
+    assert(st_release_asset_url_allowed("https://githubusercontent.com/downloads/file.pkg?token=abc"));
     assert(!st_release_asset_url_allowed("http://release-assets.githubusercontent.com/file.pkg"));
     assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com.evil.example/file.pkg"));
     assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com@evil.example/file.pkg"));
@@ -61,6 +62,7 @@ int main(void) {
         char location[1024];
         assert(st_release_redirect_location(headers,sizeof(headers)-1,location,sizeof(location)));
         assert(strcmp(location,"https://release-assets.githubusercontent.com/file.pkg?sig=x")==0);
+        assert(st_release_redirect_location("HTTP/1.1 302 Found\r\nLocation: https://githubusercontent.com/downloads/file.pkg?token=x\r\n", sizeof("HTTP/1.1 302 Found\r\nLocation: https://githubusercontent.com/downloads/file.pkg?token=x\r\n")-1, location, sizeof(location)));
         {
             const char bad_headers[] =
                 "HTTP/1.1 302 Found\r\nLocation: https://evil.example/file.pkg\r\n\r\n";

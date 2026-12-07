@@ -26,6 +26,41 @@ static OrbisPthreadMutex s_mutex;
 static int s_mutex_ready,s_thread_started;
 static volatile int s_cancel;
 static st_oauth_snapshot_t s_state={0,"SETUP REQUIRED","",""};
+static void state_set(int state,const char *msg,const char *url,const char *code);
+static int json_str(const char *j,const char *key,char *out,size_t cap);
+static int load_config(char *id,size_t ic,char *secret,size_t sc);
+
+static int oauth_mutex_ensure(void){
+ if(s_mutex_ready)return 1;
+ if(scePthreadMutexInit(&s_mutex,NULL,"stb_oauth")!=0)return 0;
+ s_mutex_ready=1;return 1;
+}
+static int token_file_is_valid(void){
+ char b[8192],a[4096],r[4096];FILE *f=fopen(TOK,"rb");size_t n;
+ if(!f)return 0;
+ (void)chmod(TOK,0600);n=fread(b,1,sizeof(b)-1,f);
+ if(ferror(f)){fclose(f);memset(b,0,sizeof(b));return 0;}
+ fclose(f);b[n]=0;
+ if(!json_str(b,"access_token",a,sizeof(a))||!a[0]||
+    !json_str(b,"refresh_token",r,sizeof(r))||!r[0]){
+  memset(b,0,sizeof(b));memset(a,0,sizeof(a));memset(r,0,sizeof(r));return 0;
+ }
+ memset(b,0,sizeof(b));memset(a,0,sizeof(a));memset(r,0,sizeof(r));return 1;
+}
+int smarttube_oauth_restore(void){
+ char id[512],secret[512];int have_config;
+ if(!oauth_mutex_ensure())return -1;
+ (void)mkdir("/data/SmartTubePS4",0700);
+ (void)chmod("/data/SmartTubePS4",0700);
+ have_config=load_config(id,sizeof(id),secret,sizeof(secret));
+ memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));
+ if(token_file_is_valid()){
+  state_set(3,"SIGNED IN","","");
+  return 1;
+ }
+ state_set(0,have_config?"SETUP REQUIRED":"UPLOAD /data/SmartTubePS4/oauth.json","","");
+ return 0;
+}
 static void state_set(int state,const char *msg,const char *url,const char *code){
  if(s_mutex_ready)scePthreadMutexLock(&s_mutex);
  s_state.state=state;snprintf(s_state.message,sizeof(s_state.message),"%s",msg?msg:"");
@@ -122,12 +157,13 @@ static void *worker(void *unused){
 end:memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));memset(device,0,sizeof(device));memset(form,0,sizeof(form));memset(resp,0,RESP_CAP);free(resp);return NULL;
 }
 int smarttube_oauth_start(void){
- char id[512],secret[512];if(!s_mutex_ready){if(scePthreadMutexInit(&s_mutex,NULL,"stb_oauth")!=0)return -1;s_mutex_ready=1;}
+ char id[512],secret[512];if(!oauth_mutex_ensure())return -1;
  if(s_thread_started){
   st_oauth_snapshot_t current;smarttube_oauth_snapshot(&current);
   if(current.state==1||current.state==2)return 0;
   (void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
  }
+ if(token_file_is_valid()) { state_set(3,"SIGNED IN","",""); return 0; }
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return 0;}
  memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));s_cancel=0;state_set(1,"CONTACTING GOOGLE","","");
  if(scePthreadCreate(&s_thread,NULL,worker,NULL,"stb_oauth")!=0){state_set(-1,"OAUTH THREAD START FAILED","","");return -1;}s_thread_started=1;return 0;
