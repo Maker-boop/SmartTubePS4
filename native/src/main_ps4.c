@@ -1657,9 +1657,7 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CROSS && g_video_count>0)
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
-                /* Square is a direct test shortcut; Cross uses the selected card
-                   but both exercise the same packaged MP4 source. */
-                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+                snprintf(g_player_status,sizeof(g_player_status),"TEST PLAYER SHORTCUT DISABLED");
             }
         }
 
