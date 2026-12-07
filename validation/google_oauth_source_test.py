@@ -36,6 +36,8 @@ assert "smarttube_oauth_shutdown" in oauth
 assert "s_cancel" in oauth
 assert "snprintf(id,ic,\"%s\",OAUTH_CLIENT_ID)" in oauth
 assert "$(BUILD_DIR)/google_oauth.o" in makefile
+assert "OAUTH_CLIENT_ID" in makefile
+assert "chmod(CFG,0600)" in oauth
 assert "feature/google-device-oauth-config" in workflow
 assert "validation/google_oauth_source_test.py" in workflow
 assert "smarttube_oauth_http_post" in transport
