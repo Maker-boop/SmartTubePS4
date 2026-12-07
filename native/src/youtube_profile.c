@@ -3,24 +3,34 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <sys/stat.h>
 #include <orbis/libkernel.h>
 #include "youtube_profile.h"
 #include "google_oauth.h"
 #include "ps4_http_transport.h"
+#include "thumbnail_decode.h"
 #define YT_CHANNEL_URL "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
 #define YT_PROFILE_RESPONSE_CAP 65536u
+#define YT_AVATAR_ENCODED_CAP (512u * 1024u)
+#define YT_AVATAR_CACHE "/data/SmartTubePS4/avatar.jpg"
+#define YT_AVATAR_TEMP "/data/SmartTubePS4/avatar.jpg.tmp"
 extern void smarttube_network_lock(void);
 extern void smarttube_network_unlock(void);
 static OrbisPthread s_thread;
 static OrbisPthreadMutex s_mutex;
 static int s_mutex_ready,s_thread_started;
 static volatile int s_cancel;
-static st_profile_snapshot_t s_profile={0,""};
+static st_profile_snapshot_t s_profile={0,"",NULL,0,0};
+static uint8_t *s_avatar_pixels;
+static int s_avatar_width,s_avatar_height;
 static void profile_set(int state,const char *name){
     if(s_mutex_ready)(void)scePthreadMutexLock(&s_mutex);
     s_profile.state=state;
     if(name)snprintf(s_profile.channel_name,sizeof(s_profile.channel_name),"%s",name);
     if(state<0)s_profile.channel_name[0]=0;
+    s_profile.avatar_pixels=s_avatar_pixels;
+    s_profile.avatar_width=s_avatar_width;
+    s_profile.avatar_height=s_avatar_height;
     if(s_mutex_ready)(void)scePthreadMutexUnlock(&s_mutex);
 }
 void smarttube_profile_snapshot(st_profile_snapshot_t *out){
@@ -41,8 +51,7 @@ static int json_string_value(const char *json,const char *key,char *out,size_t c
         if(ch=='\\'){
             ch=(unsigned char)*p++;
             if(ch=='"'||ch=='\\'||ch=='/'){}
-            else if(ch=='n')ch=' ';
-            else if(ch=='r'||ch=='t')ch=' ';
+            else if(ch=='n'||ch=='r'||ch=='t')ch=' ';
             else return 0;
         }
         if(ch<0x20||n+1>=cap)return 0;
@@ -51,10 +60,41 @@ static int json_string_value(const char *json,const char *key,char *out,size_t c
     if(*p!='"'||n==0)return 0;
     out[n]=0;return 1;
 }
+static int load_cached_avatar(uint8_t **pixels,int *width,int *height){
+    FILE *f=fopen(YT_AVATAR_CACHE,"rb");long len;uint8_t *data;int rc;
+    if(!f)return -1;
+    if(fseek(f,0,SEEK_END)!=0||(len=ftell(f))<=0||len>(long)YT_AVATAR_ENCODED_CAP){fclose(f);return -1;}
+    rewind(f);data=(uint8_t *)malloc((size_t)len);if(!data){fclose(f);return -1;}
+    if(fread(data,1,(size_t)len,f)!=(size_t)len){fclose(f);free(data);return -1;}
+    fclose(f);rc=smarttube_thumbnail_decode_jpeg(data,(size_t)len,pixels,width,height);
+    memset(data,0,(size_t)len);free(data);return rc;
+}
+static int fetch_avatar(const char *url,uint8_t **pixels,int *width,int *height){
+    uint8_t *encoded;size_t size=0;FILE *f;int rc;
+    if(load_cached_avatar(pixels,width,height)==0)return 0;
+    encoded=(uint8_t *)malloc(YT_AVATAR_ENCODED_CAP);if(!encoded)return -1;
+    smarttube_network_lock();
+    rc=smarttube_avatar_http_get(url,encoded,YT_AVATAR_ENCODED_CAP,&size);
+    smarttube_network_unlock();
+    if(rc==0&&size>0){
+        (void)mkdir("/data/SmartTubePS4",0700);
+        f=fopen(YT_AVATAR_TEMP,"wb");
+        if(f){
+            if(fwrite(encoded,1,size,f)==size&&fflush(f)==0){
+                fclose(f);f=NULL;(void)rename(YT_AVATAR_TEMP,YT_AVATAR_CACHE);
+            }
+            if(f)fclose(f);
+            else (void)remove(YT_AVATAR_TEMP);
+        }
+        rc=smarttube_thumbnail_decode_jpeg(encoded,size,pixels,width,height);
+    }
+    memset(encoded,0,YT_AVATAR_ENCODED_CAP);free(encoded);return rc;
+}
 static void *profile_worker(void *unused){
-    char token[4096],*response=NULL,name[ST_PROFILE_NAME_CAP];
+    char token[4096],*response=NULL,name[ST_PROFILE_NAME_CAP],avatar_url[2048];
+    uint8_t *avatar_pixels=NULL;int avatar_width=0,avatar_height=0;
     size_t response_size=0;int32_t status=0,rc;
-    (void)unused;memset(token,0,sizeof(token));name[0]=0;
+    (void)unused;memset(token,0,sizeof(token));name[0]=0;avatar_url[0]=0;
     response=(char *)malloc(YT_PROFILE_RESPONSE_CAP);
     if(!response){profile_set(-1,NULL);return NULL;}
     if(s_cancel||smarttube_oauth_access_token(token,sizeof(token))!=0)goto failed;
@@ -66,11 +106,26 @@ static void *profile_worker(void *unused){
     if(rc||status!=200||response_size==0)goto failed;
     response[response_size]=0;
     if(!json_string_value(response,"title",name,sizeof(name)))goto failed;
+    {
+        const char *quality=strstr(response,"\"high\"");
+        if(!quality)quality=strstr(response,"\"medium\"");
+        if(!quality)quality=strstr(response,"\"default\"");
+        if(quality)(void)json_string_value(quality,"url",avatar_url,sizeof(avatar_url));
+    }
+    if(avatar_url[0]&&fetch_avatar(avatar_url,&avatar_pixels,&avatar_width,&avatar_height)==0){
+        if(s_avatar_pixels){
+            memset(s_avatar_pixels,0,(size_t)s_avatar_width*(size_t)s_avatar_height*4u);
+            smarttube_thumbnail_free(s_avatar_pixels);
+        }
+        s_avatar_pixels=avatar_pixels;s_avatar_width=avatar_width;s_avatar_height=avatar_height;
+        avatar_pixels=NULL;
+    }
     profile_set(2,name);
     goto done;
 failed:
     profile_set(-1,NULL);
 done:
+    if(avatar_pixels)smarttube_thumbnail_free(avatar_pixels);
     memset(token,0,sizeof(token));memset(response,0,YT_PROFILE_RESPONSE_CAP);
     free(response);return NULL;
 }
@@ -91,6 +146,12 @@ int smarttube_profile_start(void){
     s_thread_started=1;return 0;
 }
 void smarttube_profile_shutdown(void){
-    if(!s_thread_started)return;
-    s_cancel=1;(void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
+    if(s_thread_started){
+        s_cancel=1;(void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
+    }
+    if(s_avatar_pixels){
+        memset(s_avatar_pixels,0,(size_t)s_avatar_width*(size_t)s_avatar_height*4u);
+        smarttube_thumbnail_free(s_avatar_pixels);s_avatar_pixels=NULL;
+        s_avatar_width=s_avatar_height=0;
+    }
 }
