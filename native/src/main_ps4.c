@@ -1142,7 +1142,7 @@ static void render(void) {
     text(fb,main_x+348,1000,"SEARCH",1,rgb(205,214,228));
     /* OAuth instructions already live in the dedicated Settings banner.  Do not
        echo that same message into the controller footer where it crowds the legend. */
-    if(g_player_status[0] && !(g_search_index==13 && g_setting_selected==3))
+    if(g_player_status[0] && g_search_index!=13)
         text_clipped(fb,main_x+620,1000,g_player_status,1,rgb(255,190,120),1760);
 }
 static void render_native_player(void) {
