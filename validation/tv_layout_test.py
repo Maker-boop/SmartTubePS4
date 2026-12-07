@@ -38,7 +38,7 @@ assert row_start + 13 * row_step + row_height <= macro("SCREEN_H") - macro("TV_S
 footer = macro("TV_FOOTER_Y")
 assert footer + 54 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
 # Derive the second shelf's actual y-coordinate instead of relying on a stale constant.
-shelf_match = re.search(r"const int shelf_y\\[2\\]=\\{(\\d+),(\\d+)\\};", source)
+shelf_match = re.search(r"const int shelf_y\[2\]=\{(\d+),(\d+)\};", source)
 assert shelf_match, "missing two-row shelf geometry"
 shelf_y = [int(shelf_match.group(1)), int(shelf_match.group(2))]
 assert shelf_y[1] - shelf_y[0] >= macro("TV_CARD_HEIGHT") + 150, "shelves are too close for two-line titles and metadata"
