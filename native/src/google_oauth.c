@@ -63,6 +63,7 @@ static int load_config(char *id,size_t ic,char *secret,size_t sc){
   f=fopen(CFG,"rb");
  }
  if(f){
+  (void)chmod(CFG,0600);
   n=fread(b,1,sizeof(b)-1,f);
   if(ferror(f)){fclose(f);f=NULL;}
   else {fclose(f);f=NULL;b[n]=0;
