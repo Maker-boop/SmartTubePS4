@@ -157,7 +157,6 @@ assert "make_scaled_texture(decoded,width,height,388,216)" in main_source
 assert "THUMB_CACHE_MAGIC" in main_source and "thumbnail_cache_load(job.video_id" in main_source
 assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in main_source
 assert "float top=a+(b-a)*wx,bot=d+(e-d)*wx;" in main_source
-assert "thumbnail_cache_load" in worker_source and "thumbnail_cache_save" in worker_source
 assert "thumbnail_cache_load" not in main_source[main_source.index("static void render(void)"):], "disk cache reads must stay out of render()"
 assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
 assert "kw=88,gap=9" in main_source
@@ -176,6 +175,8 @@ assert 'char body[65536]' not in update_worker_source
 worker_start = main_source.index("static void *thumbnail_worker_main")
 worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
 worker_source = main_source[worker_start:worker_end]
+assert "thumbnail_cache_load(job.video_id" in worker_source
+assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in worker_source
 decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
 assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
 print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
