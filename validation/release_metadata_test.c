@@ -18,9 +18,15 @@ int main(void) {
       "\"browser_download_url\":\"https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/SmartTubePS4-v2.10.0.pkg\","
       "\"digest\":\"sha256:bad\",\"size\":123456}]}";
     const char *bad_tag = "{\"tag_name\":\"v2.1\",\"assets\":[]}";
+    const char *nested =
+      "{\"tag_name\":\"v2.10.0\",\"draft\":false,\"assets\":[{\"uploader\":{\"login\":\"release-bot\"},"
+      "\"labels\":[{\"name\":\"pkg\"}],\"name\":\"SmartTubePS4-v2.10.0.pkg\","
+      "\"browser_download_url\":\"https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/SmartTubePS4-v2.10.0.pkg\","
+      "\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"size\":123456}]}";
     st_release_metadata_t m;
     assert(st_release_metadata_parse(good,strlen(good),&m));
     assert(strcmp(m.version,"2.10.0")==0);
+    assert(st_release_metadata_parse(nested,strlen(nested),&m));
     assert(strcmp(m.asset_name,"SmartTubePS4-v2.10.0.pkg")==0);
     assert(m.asset_size==123456);
     assert(st_release_version_compare("2.9.1","2.10.0")==-1);
