@@ -25,4 +25,7 @@ int st_release_metadata_parse(const char *json, size_t json_len,
 /* Returns -1 when a<b, 0 when equal, 1 when a>b, or -2 for invalid input. */
 int st_release_version_compare(const char *a, const char *b);
 
+/* Validates HTTPS URLs for the one GitHub release asset and its known CDN hosts. */
+int st_release_asset_url_allowed(const char *url);
+
 #endif
