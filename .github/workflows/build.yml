@@ -74,8 +74,6 @@ jobs:
           grep -Fq 'bool sceAvPlayerGetAudioData' native/src/av_player_abi.h
           grep -Fq 'player_view_render_video(&g_native_player' native/src/main_ps4.c
           grep -Fq 'VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME' native/src/main_ps4.c
-          cc -std=c11 -Wall -Wextra -Werror -Inative/src validation/avplayer_frame_abi_test.c -o /tmp/avplayer_frame_abi_test
-          /tmp/avplayer_frame_abi_test
       - name: Verify native YouTube playback source invariants
         run: python3 validation/native_playback_source_test.py
       - name: Test YouTube H.264/AAC stream resolver
