@@ -1450,7 +1450,7 @@ static void render_native_player(void) {
     text(fb,100,710,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
     text(fb,100,740,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"VIDEO TS:%llu MS PITCH:%u PLANE CANDIDATE:%llu",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset);
+    snprintf(line,sizeof(line),"VIDEO TS:%llu MS PITCH:%u PLANE CANDIDATE:%llu OUT RC:%d",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset,g_native_player.video_output_error);
     text(fb,100,770,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO BITS:LUMA %u CHROMA %u PDATA[0..15]:",g_native_player.probe_luma_bit_depth,g_native_player.probe_chroma_bit_depth);
     text(fb,100,800,line,1,rgb(190,200,215));
@@ -1465,7 +1465,9 @@ static void render_native_player(void) {
     text(fb,100,860,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",g_native_player.probe_audio_channels,g_native_player.probe_audio_sample_rate,g_native_player.probe_audio_size);
     text(fb,100,890,line,1,rgb(190,200,215));
-    fill(fb,90,920,1740,2,rgb(55,75,100));
+    snprintf(line,sizeof(line),"AUDIO OUT RC:%d GRAINS:%u",g_native_player.audio_error,g_native_player.audio_output_frames);
+    text(fb,100,915,line,1,rgb(190,200,215));
+    fill(fb,90,940,1740,2,rgb(55,75,100));
     text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
     text(fb,520,970,"TRIANGLE SEARCH",1,rgb(220,230,245));
     text(fb,1120,970,"L1 R1 SEEK",1,rgb(220,230,245));
