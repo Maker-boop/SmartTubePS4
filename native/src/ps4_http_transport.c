@@ -668,7 +668,7 @@ int32_t smarttube_release_asset_http_download(const char *url,
                 goto release_asset_done;
             }
             if (hop >= 3) { result = -1; goto release_asset_done; }
-            fprintf(stderr, "[UPDATE HTTP] redirect %d status=%d from=%s to=%s\\n",
+            fprintf(stderr, "[UPDATE HTTP] redirect %d status=%d from=%s to=%s\n",
                     hop + 1, status, current_url, redirect);
             strcpy(current_url, redirect);
             result = 0;
@@ -693,7 +693,7 @@ int32_t smarttube_release_asset_http_download(const char *url,
 
 release_asset_done:
         if (result < 0) {
-            fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\\n",
+            fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\n",
                     (uint32_t)result, status, current_url);
         }
         if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
@@ -829,7 +829,7 @@ int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,si
     if(!url||!out||out_cap<4||!out_size)return -1;
     if(strncmp(url,"https://yt3.ggpht.com/",22)==0||
        strncmp(url,"https://yt3.googleusercontent.com/",34)==0)allowed=1;
-    if(!allowed||strchr(url,'\\r')||strchr(url,'\\n'))return -1;
+    if(!allowed||strchr(url,'\r')||strchr(url,'\n'))return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
     template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto avatar_done;}
