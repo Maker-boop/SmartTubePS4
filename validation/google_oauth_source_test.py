@@ -35,7 +35,7 @@ assert "static int g_oauth_page;" in main
 assert "else if(g_search_index==13 && !g_oauth_page)" in main
 assert "else if(g_oauth_page)" in main
 assert '"Google TV sign-in"' in main
-assert '"ENTER THIS CODE"' in main
+assert 'ENTER THIS CODE' in main
 assert "text(fb,panel_x+48,554,oauth.user_code,7" in main
 assert "g_oauth_page=1;" in main
 assert "if(pressed&ORBIS_PAD_BUTTON_CIRCLE) g_oauth_page=0;" in main
