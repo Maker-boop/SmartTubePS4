@@ -211,3 +211,20 @@ int st_release_metadata_parse(const char *json,size_t json_len,
     }
     return found;
 }
+
+/* GitHub release assets may redirect to their official content CDN. Keep this
+   allowlist exact: no userinfo, custom ports, suffix tricks, or plain HTTP. */
+int st_release_asset_url_allowed(const char *url) {
+    static const char *const hosts[] = {
+        "https://github.com/",
+        "https://release-assets.githubusercontent.com/",
+        "https://objects.githubusercontent.com/"
+    };
+    size_t i;
+    if (!url || strpbrk(url, "\\r\\n\\\\#") != NULL) return 0;
+    for (i = 0; i < sizeof(hosts) / sizeof(hosts[0]); ++i) {
+        size_t n = strlen(hosts[i]);
+        if (strncmp(url, hosts[i], n) == 0 && url[n] != '\\0') return 1;
+    }
+    return 0;
+}
