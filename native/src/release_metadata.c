@@ -21,16 +21,23 @@ static const char *string_end(const char *p,const char *end) {
     return NULL;
 }
 static const char *value_end(const char *p,const char *end) {
-    int depth=0; char close=0;
+    char stack[64];
+    size_t depth=0;
     p=ws(p,end);
     if(p>=end) return NULL;
     if(*p=='"') return string_end(p,end);
     if(*p=='{'||*p=='[') {
-        char open=*p; close=open=='{'?'}':']'; depth=1; ++p;
+        stack[depth++]=(*p=='{'?'}':']');
+        ++p;
         while(p<end) {
             if(*p=='"') { p=string_end(p,end); if(!p)return NULL; continue; }
-            if(*p==open) ++depth;
-            else if(*p==close && --depth==0) return p+1;
+            if(*p=='{'||*p=='[') {
+                if(depth>=sizeof(stack)) return NULL;
+                stack[depth++]=(*p=='{'?'}':']');
+            } else if(*p=='}'||*p==']') {
+                if(depth==0||*p!=stack[depth-1]) return NULL;
+                if(--depth==0) return p+1;
+            }
             ++p;
         }
         return NULL;
