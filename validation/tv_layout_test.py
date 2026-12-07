@@ -101,12 +101,12 @@ assert 'start_update_download();' in source
 assert 'update_download_worker' in source
 assert 'READY TO INSTALL' in source
 assert 'DOWNLOADING %u%%' in source
-assert 'DOWNLOAD ERR %d' in source, "updater must expose the transport error code instead of a generic failure"
+assert 'ERR 0x%08X' in source, "updater must expose the transport error code instead of a generic failure"
 settings_render = source[source.index('char update_value[64];'):source.index('text(fb,main_x,132,"Settings"', source.index('char update_value[64];'))]
 assert settings_render.index('snprintf(update_value') < settings_render.index('values[4]=update_value'), "Settings must initialize updater status before publishing the values array"
 assert 'values[4]=update_value;' in settings_render
-assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"' in source
-assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"' in source
+assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4/update.pkg.part"' in source
+assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4/update.pkg"' in source
 assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
 assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
@@ -201,3 +201,9 @@ assert 'main_x,876,1412,100' in source
 assert 'main_x+20,886,' in source
 assert 'oauth.user_code,5' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
+
+assert "sceHttpsEnableOption(template_id, 0x80u" in transport
+assert "for (hop = 0; hop < 4; ++hop)" in transport
+assert "response_len = (uint64_t)response_len_native" in transport
+assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
+assert "stream->last_error = got" in transport
