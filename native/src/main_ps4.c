@@ -893,61 +893,6 @@ static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,in
         if(i){draw_circle(fb,cursor+5,y+7,2,c);cursor+=14;}
         w=draw_ellipsis(fb,cursor,y,parts[i],1,c,right);cursor+=w;if(cursor>=right)break;}
 }
-static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
-                                 int max_chars,int max_lines,int scale,
-                                 uint32_t color,int clip_right) {
-    const char *p=s;
-    int line=0,px=ui_font_size(scale),available=clip_right-x;
-    if(!p || available<=0)return;
-    while(*p && line<max_lines) {
-        char chunk[128];
-        int n=0,last_space=-1;
-        while(p[n] && p[n]!='\n' && n<max_chars && n<(int)sizeof(chunk)-5) {
-            chunk[n]=p[n];
-            chunk[n+1]='\0';
-            if(font_renderer_measure(chunk,px)>available) {
-                if(last_space>0)n=last_space;
-                break;
-            }
-            if(p[n]==' ')last_space=n;
-            ++n;
-        }
-        if(p[n] && p[n]!='\n' && n>=max_chars && last_space>0)n=last_space;
-        if(n<=0 && *p)n=1;
-        while(n>0 && p[n-1]==' ')--n;
-        if(n<=0) {
-            if(*p=='\n')++p;
-            else if(*p)++p;
-            continue;
-        }
-        if(line==max_lines-1 && p[n] && p[n]!='\n') {
-            while(n>0) {
-                size_t len;
-                memcpy(chunk,p,(size_t)n);
-                chunk[n]='\0';
-                len=strlen(chunk);
-                if(len+3<sizeof(chunk))strcat(chunk,"...");
-                if(font_renderer_measure(chunk,px)<=available)break;
-                if(last_space>0 && n>last_space)n=last_space;
-                else --n;
-            }
-            if(n>0) {
-                memcpy(chunk,p,(size_t)n);
-                chunk[n]='\0';
-                strcat(chunk,"...");
-                text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
-            }
-            break;
-        }
-        memcpy(chunk,p,(size_t)n);
-        chunk[n]='\0';
-        text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
-        p+=n;
-        while(*p==' ')++p;
-        if(*p=='\n')++p;
-        ++line;
-    }
-}
 static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
     int x,y;
     for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
