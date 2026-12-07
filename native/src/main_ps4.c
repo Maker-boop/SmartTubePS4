@@ -98,13 +98,13 @@ static void startup_diag_open(void) {
     g_startup_log = fopen("/data/SmartTubePS4/startup.log", "wb");
     if (g_startup_log) {
         (void)chmod("/data/SmartTubePS4/startup.log", 0600);
-        fputs("SmartTubePS4 startup diagnostics\\n", g_startup_log);
+        fputs("SmartTubePS4 startup diagnostics\n", g_startup_log);
         fflush(g_startup_log);
     }
 }
 static void startup_diag(const char *stage, int32_t rc) {
     if (g_startup_log) {
-        fprintf(g_startup_log, "%s rc=%ld\\n", stage ? stage : "UNKNOWN", (long)rc);
+        fprintf(g_startup_log, "%s rc=%ld\n", stage ? stage : "UNKNOWN", (long)rc);
         fflush(g_startup_log);
     }
 }
@@ -1516,7 +1516,7 @@ int main(int argc,char **argv) {
         int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
         startup_diag("FONT_INIT", rc);
         if(rc!=0) {
-            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\\n");
+            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
             shutdown_controller();
             (void)scePthreadMutexDestroy(&g_network_mutex);
             g_network_mutex_ready=0;
