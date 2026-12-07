@@ -1423,7 +1423,7 @@ static void render_native_player(void) {
     if(!g_show_debug_hud){fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));text(fb,100,100,"SMARTTUBE PLAYER",3,rgb(255,255,255));text(fb,100,190,player_view_status(&g_native_player),2,rgb(245,220,140));text(fb,100,970,"CROSS PAUSE/RESUME     CIRCLE BACK",2,rgb(220,230,245));return;}
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
     fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
-    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(255,255,255));
+    text(fb,90,72,"SMARTTUBE VIDEO PLAYER",3,rgb(255,255,255));
     fill(fb,90,150,1740,2,rgb(55,75,100));
     text(fb,100,210,"LIBSCEAVPLAYER MODULE STATUS",2,rgb(110,190,255));
     text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
@@ -1445,7 +1445,7 @@ static void render_native_player(void) {
     text(fb,100,645,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"EVENTS:%u LAST:%d SOURCE:%d READY:%s",g_native_player.event_count,g_native_player.event_last,g_native_player.event_source_last,g_native_player.event_ready?"YES":"NO");
     text(fb,100,675,line,1,rgb(255,170,100));
-    text(fb,100,695,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
+    text(fb,100,695,"VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME",1,rgb(255,170,100));
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
     text(fb,100,710,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
