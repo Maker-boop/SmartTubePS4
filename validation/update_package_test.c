@@ -13,6 +13,8 @@ typedef struct memory_sink {
     size_t size;
     int committed;
     int aborted;
+    int fail_write;
+    int fail_commit;
 } memory_sink_t;
 
 static int memory_read(void *context, unsigned char *buffer,
@@ -27,13 +29,15 @@ static int memory_read(void *context, unsigned char *buffer,
 }
 static int memory_write(void *context, const unsigned char *data, size_t size) {
     memory_sink_t *s = (memory_sink_t *)context;
-    if (size > sizeof(s->data) - s->size) return -1;
+    if (s->fail_write || size > sizeof(s->data) - s->size) return -1;
     memcpy(s->data + s->size, data, size);
     s->size += size;
     return 0;
 }
 static int memory_commit(void *context) {
-    ((memory_sink_t *)context)->committed = 1;
+    memory_sink_t *s = (memory_sink_t *)context;
+    if (s->fail_commit) return -1;
+    s->committed = 1;
     return 0;
 }
 static void memory_abort(void *context) {
@@ -42,7 +46,7 @@ static void memory_abort(void *context) {
 static void run_case(const unsigned char *data, size_t data_size,
                      uint64_t expected_size, const char *digest, int expected) {
     memory_stream_t stream = {data, data_size, 0};
-    memory_sink_t output = {{0}, 0, 0, 0};
+    memory_sink_t output = {{0}, 0, 0, 0, 0, 0};
     st_update_sink_t sink = {memory_write, memory_commit, memory_abort, &output};
     int rc = st_update_download_verified(memory_read, &stream, &sink,
                                          expected_size, digest, NULL, NULL);
@@ -64,6 +68,22 @@ int main(void) {
     run_case(abc, 3, 2, abc_sha, 0); /* extra byte */
     run_case(abc, 3, 3,
         "0000000000000000000000000000000000000000000000000000000000000000", 0);
+    {
+        memory_stream_t stream = {abc, 3, 0};
+        memory_sink_t output = {{0}, 0, 0, 0, 1, 0};
+        st_update_sink_t sink = {memory_write, memory_commit, memory_abort, &output};
+        assert(st_update_download_verified(memory_read, &stream, &sink, 3,
+                                           abc_sha, NULL, NULL) == -1);
+        assert(output.aborted == 1 && output.committed == 0);
+    }
+    {
+        memory_stream_t stream = {abc, 3, 0};
+        memory_sink_t output = {{0}, 0, 0, 0, 0, 1};
+        st_update_sink_t sink = {memory_write, memory_commit, memory_abort, &output};
+        assert(st_update_download_verified(memory_read, &stream, &sink, 3,
+                                           abc_sha, NULL, NULL) == -1);
+        assert(output.aborted == 1 && output.committed == 0);
+    }
     puts("verified update download pipeline tests passed");
     return 0;
 }
