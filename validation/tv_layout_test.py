@@ -71,7 +71,7 @@ assert "g_videos[idx].title_lines[0]" in source and "g_videos[idx].title_lines[1
 assert "g_search_index>=8&&g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
-assert "draw_nav_icon(fb,68,yy+13,col,fg)" in source
+assert "draw_nav_icon(fb,icon_x,yy+13,col,fg)" in source
 print("PS4 1080p safe-area, three-column geometry, metadata, empty state, navigation, and player-hook checks passed.")
 
 # UI polish regressions
@@ -126,9 +126,9 @@ assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
-assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH" in source
-assert "rgb(14,16,21)" in source and "rgb(24,28,36)" in source
-assert "rgb(255,78,69)" in source and "rgb(38,43,54)" in source
+assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52" in source
+assert "rgb(11,13,17)" in source and "rgb(24,26,32)" in source
+assert "rgb(255,0,51)" in source and "rgb(38,42,52)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "#define STB_TRUETYPE_IMPLEMENTATION" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "static const uint8_t font[44][5]" not in source
@@ -145,7 +145,7 @@ print("Premium 1080p UI redesign checks passed.")
 
 # Cinema UI polish regressions
 main_source = source
-assert "const int shelf_y[2]={226,640};" in main_source
+assert "const int shelf_y[2]={226,620};" in main_source
 assert 'sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
 assert 'sanitize_display_text(v->channel,sizeof(v->channel),item->channel);' in main_source
 assert "static void sanitize_display_text(" in main_source
@@ -159,9 +159,9 @@ assert "THUMB_CACHE_MAGIC" in main_source and "thumbnail_cache_load(job.video_id
 assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in main_source
 assert "float top=a+(b-a)*wx,bot=d+(e-d)*wx;" in main_source
 assert "thumbnail_cache_load" not in main_source[main_source.rindex("static void render(void)"):], "disk cache reads must stay out of render()"
-assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
+assert "rgb(11,13,17)" in main_source and "rgb(24,26,32)" in main_source
 assert "kw=88,gap=9" in main_source
-assert "selected?rgb(245,248,255)" in main_source
+assert "selected?rgb(45,49,58)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
 assert 'text_clipped(fb,main_x+22,yy+5,labels[k],4' in source
@@ -192,9 +192,9 @@ assert 'sceRtcGetCurrentClockLocalTime(&local_dt)' in source
 assert '#include <orbis/Rtc.h>' in source
 assert '-lSceRtc' in Path("Makefile").read_text(encoding="utf-8")
 assert 'time(NULL)' not in source and 'localtime(&now)' not in source
-assert 'rgb(14,16,21)' in source and 'rgb(12,14,19)' in source
-assert 'rgb(38,43,54)' in source
-assert 'pill_fill=rgb(22,55,43)' in source
+assert 'rgb(11,13,17)' in source and 'rgb(11,13,17)' in source
+assert 'rgb(38,42,52)' in source
+assert 'pill_fill=rgb(13,43,27)' in source
 assert 'pill_fill=rgb(62,46,24)' in source
 assert 'yy=232+k*110' in source
 assert 'yy+50,descriptions[k]' in source
@@ -208,3 +208,30 @@ assert "for (hop = 0; hop < 4; ++hop)" in transport
 assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
 assert "stream->last_error = got" in transport
+
+# v2.10.0 neutral cinema theme and collapsible 10-foot navigation.
+assert "#define TV_SIDEBAR_ROW_START 250" in source
+assert "#define TV_SIDEBAR_ROW_STEP 54" in source
+assert "sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72" in source
+assert "if(g_focus_sidebar)text(fb,112,yy+14,g_nav_labels[col],2,fg)" in source
+assert "draw_pill(fb,1190,52,240,54" in source
+assert "rgb(11,13,17)" in source and "rgb(24,26,32)" in source and "rgb(38,42,52)" in source
+assert "rgb(148,163,184)" in source and "rgb(255,0,51)" in source
+assert "pill_border=rgb(34,197,94)" in source
+assert "pill_text=rgb(245,158,11)" in source
+assert "draw_profile_avatar(fb,main_x+1048,yy+44,20" in source
+assert 'SMARTTUBE_APP_VERSION "2.10.0"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
+assert "VERSION := 2.10.0" in Path("Makefile").read_text(encoding="utf-8")
+
+assert "draw_circle(fb,x+19,y+thumb_h+44,19" in source
+assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source
+assert "draw_texture_bilinear(fb,ix+1,iy+1,iw-2,ih-2" in source
+assert "rows_to_draw=hero?1:2;" in source
+assert "hero?420:shelf_y[row]" in source
+
+assert "draw_translucent_round_rect(fb,bx,by,bw,28,14,rgb(0,0,0),210)" in source
+assert "cx*cx+cy*cy>=corner*corner" in source[source.index("static void draw_card_texture"):source.index("static void draw_texture_bilinear")]
+assert "draw_texture_bilinear" in source and "font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52" in source
+
+assert "sanitize_display_text(clean_profile_name,sizeof(clean_profile_name),profile.channel_name)" in source
+assert 'SIGNED IN AS %.72s",clean_profile_name' in source

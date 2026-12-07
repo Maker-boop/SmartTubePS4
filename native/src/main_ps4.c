@@ -38,8 +38,8 @@
 #define TV_CARD_X0 (TV_SIDEBAR_WIDTH + TV_SAFE_HORIZONTAL)
 #define TV_CARD_X1 (TV_CARD_X0 + TV_CARD_WIDTH + TV_CARD_GAP)
 #define TV_CARD_X2 (TV_CARD_X1 + TV_CARD_WIDTH + TV_CARD_GAP)
-#define TV_SIDEBAR_ROW_START 188
-#define TV_SIDEBAR_ROW_STEP 56
+#define TV_SIDEBAR_ROW_START 250
+#define TV_SIDEBAR_ROW_STEP 54
 #define TV_SIDEBAR_ROW_HEIGHT 50
 #define TV_FOOTER_Y 982
 #if (TV_CARD_X2 + TV_CARD_WIDTH) > (SCREEN_W - TV_SAFE_HORIZONTAL)
@@ -412,7 +412,56 @@ static void draw_texture_sized(uint32_t *fb,int x,int y,int w,int h,const uint32
     for(row=0;row<h;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*w,(size_t)w*sizeof(uint32_t));
 }
 static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
-    draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
+    int dx,dy;
+    if(!fb||!texture)return;
+    for(dy=0;dy<TV_CARD_HEIGHT;dy++)for(dx=0;dx<TV_CARD_WIDTH;dx++) {
+        int cx=dx,cy=dy,outside=0,corner=16;
+        if(dx<corner&&dy<corner){cx=corner-1-dx;cy=corner-1-dy;}
+        else if(dx>=TV_CARD_WIDTH-corner&&dy<corner){cx=dx-(TV_CARD_WIDTH-corner);cy=corner-1-dy;}
+        else if(dx<corner&&dy>=TV_CARD_HEIGHT-corner){cx=corner-1-dx;cy=dy-(TV_CARD_HEIGHT-corner);}
+        else if(dx>=TV_CARD_WIDTH-corner&&dy>=TV_CARD_HEIGHT-corner){cx=dx-(TV_CARD_WIDTH-corner);cy=dy-(TV_CARD_HEIGHT-corner);}
+        if((dx<corner||dx>=TV_CARD_WIDTH-corner)&&(dy<corner||dy>=TV_CARD_HEIGHT-corner)&&cx*cx+cy*cy>=corner*corner)outside=1;
+        if(!outside)fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=texture[(size_t)dy*TV_CARD_WIDTH+(size_t)dx];
+    }
+}
+/* The selected card is enlarged from its worker-prepared texture.  Bilinear
+   sampling keeps the 1.05x focus zoom smooth without doing disk or network I/O. */
+static void draw_texture_bilinear(uint32_t *fb,int x,int y,int w,int h,
+                                  const uint32_t *src,int sw,int sh) {
+    int dx,dy;
+    if(!fb||!src||w<=0||h<=0||sw<=0||sh<=0)return;
+    for(dy=0;dy<h;dy++) {
+        float fy=((float)dy+0.5f)*(float)sh/(float)h-0.5f;
+        int y0,y1;float wy;
+        if(fy<0.0f)fy=0.0f;if(fy>(float)(sh-1))fy=(float)(sh-1);
+        y0=(int)fy;y1=y0+1<sh?y0+1:y0;wy=fy-(float)y0;
+        for(dx=0;dx<w;dx++) {
+            float fx=((float)dx+0.5f)*(float)sw/(float)w-0.5f;
+            int x0,x1,c;float wx;uint32_t out=OPAQUE;
+            if(fx<0.0f)fx=0.0f;if(fx>(float)(sw-1))fx=(float)(sw-1);
+            x0=(int)fx;x1=x0+1<sw?x0+1:x0;wx=fx-(float)x0;
+            for(c=0;c<3;c++) {
+                int shift=16-c*8;
+                float a=(float)((src[(size_t)y0*sw+x0]>>shift)&255u);
+                float b=(float)((src[(size_t)y0*sw+x1]>>shift)&255u);
+                float d=(float)((src[(size_t)y1*sw+x0]>>shift)&255u);
+                float e=(float)((src[(size_t)y1*sw+x1]>>shift)&255u);
+                float top=a+(b-a)*wx,bot=d+(e-d)*wx;
+                uint32_t channel=(uint32_t)(top+(bot-top)*wy+0.5f);
+                out|=channel<<(unsigned)shift;
+            }
+            {
+                int corner=16,cx=dx,cy=dy,outside=0;
+                if(dx<corner&&dy<corner){cx=corner-1-dx;cy=corner-1-dy;}
+                else if(dx>=w-corner&&dy<corner){cx=dx-(w-corner);cy=corner-1-dy;}
+                else if(dx<corner&&dy>=h-corner){cx=corner-1-dx;cy=dy-(h-corner);}
+                else if(dx>=w-corner&&dy>=h-corner){cx=dx-(w-corner);cy=dy-(h-corner);}
+                if((dx<corner||dx>=w-corner)&&(dy<corner||dy>=h-corner)&&cx*cx+cy*cy>=corner*corner)outside=1;
+                if(!outside&&x+dx>=0&&y+dy>=0&&x+dx<SCREEN_W&&y+dy<SCREEN_H)
+                    fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=out;
+            }
+        }
+    }
 }
 
 #define THUMB_CACHE_MAGIC "STBTHM1"
@@ -514,12 +563,16 @@ static void *thumbnail_worker_main(void *unused) {
             int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
             int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
             if(decoded_ok!=0) {
+                static const char *fallback_quality[]={"hqdefault","mqdefault"};
                 char fallback_url[INNERTUBE_THUMBNAIL_CAP];
-                encoded_size=0;
-                (void)snprintf(fallback_url,sizeof(fallback_url),
-                    "https://i.ytimg.com/vi/%s/mqdefault.jpg",job.video_id);
-                if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
-                    decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                int quality;
+                for(quality=0;quality<2 && decoded_ok!=0;quality++) {
+                    encoded_size=0;
+                    (void)snprintf(fallback_url,sizeof(fallback_url),
+                        "https://i.ytimg.com/vi/%s/%s.jpg",job.video_id,fallback_quality[quality]);
+                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                        decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                }
             }
             if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
@@ -721,7 +774,7 @@ static void layout_video_text(VideoItem *v) {
         candidate[0]='\0';
         while(p[n] && n<64 && n<(int)sizeof(candidate)-5) {
             candidate[n]=p[n];candidate[n+1]='\0';
-            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH) {
+            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52) {
                 if(last_space>0)n=last_space;
                 break;
             }
@@ -892,7 +945,7 @@ static void compact_stats(const char *src,char *out,size_t cap,int published) {
     }
 }
 static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,int right) {
-    const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(150,150,150);
+    const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(148,163,184);
     parts[0]=item->channel;parts[1]=item->views_compact;parts[2]=item->published_compact;
     for(i=0;i<3;i++){if(!parts[i][0]||cursor>=right)continue;
         if(i){draw_circle(fb,cursor+5,y+7,2,c);cursor+=14;}
@@ -936,11 +989,11 @@ static void draw_nav_icon(uint32_t *fb,int x,int y,int index,uint32_t color) {
         case 0: fill(fb,x+3,y+8,18,13,color); fill(fb,x,y+5,24,3,color); break;
         case 1: draw_play_mark(fb,x+12,y+12,color); break;
         case 2: draw_circle(fb,x+12,y+9,7,color); fill(fb,x+4,y+17,16,3,color); break;
-        case 3: fill(fb,x+2,y+3,20,17,color); fill(fb,x+10,y,4,23,rgb(211,47,47)); break;
-        case 4: draw_circle(fb,x+12,y+11,9,color); draw_circle(fb,x+12,y+11,4,rgb(211,47,47)); break;
-        case 5: fill(fb,x+2,y+3,20,17,color); fill(fb,x+8,y+7,8,9,rgb(211,47,47)); break;
-        case 6: fill(fb,x+2,y+2,20,20,color); fill(fb,x+6,y+6,12,2,rgb(211,47,47)); fill(fb,x+6,y+11,12,2,rgb(211,47,47)); break;
-        case 7: draw_circle(fb,x+12,y+11,9,color); fill(fb,x+10,y+2,4,18,rgb(211,47,47)); break;
+        case 3: fill(fb,x+2,y+3,20,17,color); fill(fb,x+10,y,4,23,rgb(255,0,51)); break;
+        case 4: draw_circle(fb,x+12,y+11,9,color); draw_circle(fb,x+12,y+11,4,rgb(255,0,51)); break;
+        case 5: fill(fb,x+2,y+3,20,17,color); fill(fb,x+8,y+7,8,9,rgb(255,0,51)); break;
+        case 6: fill(fb,x+2,y+2,20,20,color); fill(fb,x+6,y+6,12,2,rgb(255,0,51)); fill(fb,x+6,y+11,12,2,rgb(255,0,51)); break;
+        case 7: draw_circle(fb,x+12,y+11,9,color); fill(fb,x+10,y+2,4,18,rgb(255,0,51)); break;
         case 8: draw_circle(fb,x+6,y+8,4,color); draw_circle(fb,x+18,y+8,4,color); fill(fb,x+2,y+15,20,5,color); break;
         case 9: fill(fb,x+2,y+3,20,17,color); fill(fb,x+5,y+7,14,2,rgb(38,38,38)); fill(fb,x+5,y+12,14,2,rgb(38,38,38)); break;
         case 10: draw_circle(fb,x+12,y+11,10,color); fill(fb,x+11,y+4,2,8,rgb(38,38,38)); fill(fb,x+12,y+11,7,2,rgb(38,38,38)); break;
@@ -997,100 +1050,108 @@ static void draw_pill(uint32_t *fb,int x,int y,int w,int h,uint32_t fill_color,
     draw_round_rect(fb,x,y,w,1,1,border_color);
     draw_round_rect(fb,x,y+h-1,w,1,1,border_color);
 }
+static void draw_translucent_round_rect(uint32_t *fb,int x,int y,int w,int h,int radius,
+                                        uint32_t color,int alpha) {
+    int dx,dy;
+    for(dy=0;dy<h;dy++)for(dx=0;dx<w;dx++) {
+        int cx=dx,cy=dy,outside=0;
+        if(dx<radius&&dy<radius){cx=radius-1-dx;cy=radius-1-dy;}
+        else if(dx>=w-radius&&dy<radius){cx=dx-(w-radius);cy=radius-1-dy;}
+        else if(dx<radius&&dy>=h-radius){cx=radius-1-dx;cy=dy-(h-radius);}
+        else if(dx>=w-radius&&dy>=h-radius){cx=dx-(w-radius);cy=dy-(h-radius);}
+        if((dx<radius||dx>=w-radius)&&(dy<radius||dy>=h-radius)&&cx*cx+cy*cy>=radius*radius)outside=1;
+        if(!outside)blend_pixel(fb,x+dx,y+dy,color,alpha);
+    }
+}
 static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     const int art_w=392;
     const char *views,*published;
     int i;
-    draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(38,43,54));
-    draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,28,36));
+    draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,0,51):rgb(38,42,52));
+    draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,26,32));
     if(g_video_count>0) {
         const uint32_t *hero_texture=NULL;
         if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
         hero_texture=g_videos[0].hero_texture;
         if(g_thumb_mutex_ready)scePthreadMutexUnlock(&g_thumb_mutex);
         if(hero_texture)draw_texture_sized(fb,x+2,y+2,art_w-4,h-4,hero_texture);
-        else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
-    } else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
+        else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(24,26,32));
+    } else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(24,26,32));
     for(i=0;i<190;i++) {
         int alpha=(i*210)/190;
         int yy;
-        for(yy=0;yy<h-4;yy++)blend_pixel(fb,x+art_w-2+i,y+2+yy,rgb(18,22,29),alpha);
+        for(yy=0;yy<h-4;yy++)blend_pixel(fb,x+art_w-2+i,y+2+yy,rgb(24,26,32),alpha);
     }
-    draw_pill(fb,x+art_w+42,y+24,126,30,rgb(24,28,36),rgb(54,65,84));
-    text(fb,x+art_w+58,y+30,"FEATURED",1,rgb(255,112,104));
+    draw_pill(fb,x+art_w+42,y+24,126,30,rgb(24,26,32),rgb(38,42,52));
+    text(fb,x+art_w+58,y+30,"FEATURED",1,rgb(255,0,51));
     if(g_video_count>0) {
-        draw_ellipsis(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,255),x+w-28);
+        draw_ellipsis(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,252),x+w-28);
         views=g_videos[0].views_compact;
         published=g_videos[0].published_compact;
-        draw_pill(fb,x+art_w+42,y+130,190,34,rgb(24,28,36),rgb(48,59,77));
-        text_clipped(fb,x+art_w+56,y+138,g_videos[0].channel,1,rgb(225,231,241),x+w-24);
-        draw_pill(fb,x+art_w+244,y+130,170,34,rgb(24,28,36),rgb(48,59,77));
-        text(fb,x+art_w+258,y+138,views,1,rgb(190,201,218));
-        draw_pill(fb,x+art_w+430,y+130,144,34,rgb(24,28,36),rgb(48,59,77));
-        text(fb,x+art_w+444,y+138,published,1,rgb(190,201,218));
-        draw_pill(fb,x+art_w+42,y+176,184,36,rgb(255,78,69),rgb(255,118,108));
+        draw_pill(fb,x+art_w+42,y+130,190,34,rgb(24,26,32),rgb(38,42,52));
+        text_clipped(fb,x+art_w+56,y+138,g_videos[0].channel,1,rgb(148,163,184),x+w-24);
+        draw_pill(fb,x+art_w+244,y+130,170,34,rgb(24,26,32),rgb(38,42,52));
+        text(fb,x+art_w+258,y+138,views,1,rgb(148,163,184));
+        draw_pill(fb,x+art_w+430,y+130,144,34,rgb(24,26,32),rgb(38,42,52));
+        text(fb,x+art_w+444,y+138,published,1,rgb(148,163,184));
+        draw_pill(fb,x+art_w+42,y+176,184,36,rgb(255,0,51),rgb(255,0,51));
         text(fb,x+art_w+72,y+184,"WATCH NOW",1,rgb(255,255,255));
     } else {
-        text(fb,x+art_w+42,y+72,"YOUR NEXT FAVORITE",3,rgb(248,250,255));
-        text(fb,x+art_w+42,y+128,"Featured videos appear here",1,rgb(170,181,199));
+        text(fb,x+art_w+42,y+72,"YOUR NEXT FAVORITE",3,rgb(248,250,252));
+        text(fb,x+art_w+42,y+128,"Featured videos appear here",1,rgb(148,163,184));
     }
 }
 static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
-    draw_circle(fb,x,y,78,rgb(24,34,49));
-    draw_circle(fb,x,y,60,rgb(31,43,61));
-    draw_cloud(fb,x,y,rgb(163,177,198));
-    text(fb,x-190,y+100,title,3,rgb(245,247,252));
-    text(fb,x-215,y+158,"1. CHECK YOUR INTERNET CONNECTION",1,rgb(172,184,201));
-    text(fb,x-215,y+190,"2. SIGN IN TO YOUR YOUTUBE ACCOUNT",1,rgb(172,184,201));
-    text(fb,x-215,y+222,"3. TRY AGAIN LATER",1,rgb(172,184,201));
+    draw_circle(fb,x,y,78,rgb(24,26,32));
+    draw_circle(fb,x,y,60,rgb(38,42,52));
+    draw_cloud(fb,x,y,rgb(148,163,184));
+    text(fb,x-190,y+100,title,3,rgb(248,250,252));
+    text(fb,x-215,y+158,"1. CHECK YOUR INTERNET CONNECTION",1,rgb(148,163,184));
+    text(fb,x-215,y+190,"2. SIGN IN TO YOUR YOUTUBE ACCOUNT",1,rgb(148,163,184));
+    text(fb,x-215,y+222,"3. TRY AGAIN LATER",1,rgb(148,163,184));
 }
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
     st_profile_snapshot_t current_profile;
     smarttube_profile_snapshot(&current_profile);
+    const int sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72;
     const int card_w=TV_CARD_WIDTH,thumb_h=TV_CARD_HEIGHT;
-    const int main_x=TV_CARD_X0-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
+    const int main_x=sidebar_w+TV_SAFE_HORIZONTAL-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
     const int card_x[3]={main_x,main_x+TV_CARD_WIDTH+TV_CARD_GAP,
                          main_x+2*(TV_CARD_WIDTH+TV_CARD_GAP)};
-    const int shelf_y[2]={226,640};
+    const int shelf_y[2]={226,620};
     if(!fb)return;
-    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(14,16,21));
-    fill(fb,0,0,TV_SIDEBAR_WIDTH,SCREEN_H,rgb(12,14,19));
-    fill(fb,TV_SIDEBAR_WIDTH-1,0,1,SCREEN_H,rgb(38,43,54));
+    fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(11,13,17));
+    fill(fb,0,0,sidebar_w,SCREEN_H,rgb(11,13,17));
+    fill(fb,sidebar_w-1,0,1,SCREEN_H,rgb(38,42,52));
 
-    /* Compact 56px circular Search and Profile actions. */
-    draw_circle(fb,116,112,30,rgb(31,38,51));
-    draw_circle(fb,116,112,28,rgb(18,22,29));
-    if(g_focus_sidebar&&g_search_focus)draw_circle(fb,116,112,31,rgb(255,78,69));
-    draw_circle(fb,109,105,10,rgb(236,241,249));
-    draw_circle(fb,109,105,6,rgb(18,22,29));
-    fill(fb,116,113,13,3,rgb(236,241,249));
-    draw_circle(fb,292,112,30,rgb(31,38,51));
-    draw_circle(fb,292,112,28,rgb(18,22,29));
-    if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0) {
-        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
-                            current_profile.avatar_width,current_profile.avatar_height);
-        draw_circle(fb,292,112,28,rgb(255,78,69));
-        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
-                            current_profile.avatar_width,current_profile.avatar_height);
-    } else {
-        draw_circle(fb,292,102,9,rgb(236,241,249));
-        draw_round_rect(fb,276,113,32,16,8,rgb(236,241,249));
-        draw_round_rect(fb,281,116,22,10,5,rgb(18,22,29));
+    /* Compact icon rail; expand while D-pad focus is inside navigation. */
+    draw_circle(fb,36,88,27,rgb(24,26,32));
+    if(g_focus_sidebar&&g_search_focus)draw_circle(fb,36,88,30,rgb(255,255,255));
+    draw_circle(fb,30,82,9,rgb(248,250,252));
+    draw_circle(fb,30,82,5,rgb(24,26,32));
+    fill(fb,36,89,12,3,rgb(248,250,252));
+    draw_circle(fb,36,166,29,rgb(38,42,52));
+    if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0)
+        draw_profile_avatar(fb,36,166,25,current_profile.avatar_pixels,current_profile.avatar_width,current_profile.avatar_height);
+    else { draw_circle(fb,36,157,9,rgb(248,250,252)); draw_round_rect(fb,20,168,32,16,8,rgb(248,250,252)); }
+    if(g_focus_sidebar) {
+        text(fb,90,147,"SMARTTUBE",2,rgb(248,250,252));
+        text(fb,90,176,"YOUTUBE TV",1,rgb(148,163,184));
     }
-
     for(col=0;col<14;col++) {
         int yy=TV_SIDEBAR_ROW_START+col*TV_SIDEBAR_ROW_STEP;
-        uint32_t fg=(col==g_sidebar_selected)?rgb(248,250,255):rgb(158,170,189);
+        uint32_t fg=(col==g_sidebar_selected)?rgb(248,250,252):rgb(148,163,184);
+        int icon_x=g_focus_sidebar?68:24;
         if(col==g_sidebar_selected) {
-            draw_round_rect(fb,14,yy-5,352,TV_SIDEBAR_ROW_HEIGHT+10,18,rgb(245,248,255));
-            draw_round_rect(fb,18,yy-1,344,TV_SIDEBAR_ROW_HEIGHT+2,16,rgb(24,28,36));
-            draw_round_rect(fb,18,yy+8,4,34,2,rgb(255,78,69));
-            fg=rgb(248,250,255);
+            draw_round_rect(fb,g_focus_sidebar?14:7,yy-5,g_focus_sidebar?352:58,TV_SIDEBAR_ROW_HEIGHT+10,18,rgb(255,255,255));
+            draw_round_rect(fb,g_focus_sidebar?18:10,yy-1,g_focus_sidebar?344:52,TV_SIDEBAR_ROW_HEIGHT+2,16,rgb(24,26,32));
+            draw_round_rect(fb,g_focus_sidebar?18:10,yy+8,4,34,2,rgb(255,0,51));
+            fg=rgb(248,250,252);
         }
-        draw_nav_icon(fb,68,yy+13,col,fg);
-        text(fb,112,yy+14,g_nav_labels[col],2,fg);
+        draw_nav_icon(fb,icon_x,yy+13,col,fg);
+        if(g_focus_sidebar)text(fb,112,yy+14,g_nav_labels[col],2,fg);
     }
     {
         static const char *weekday[7]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
@@ -1115,14 +1176,16 @@ static void render(void) {
             (void)snprintf(date_text,sizeof(date_text),"%s, %s %u",
                 weekday[wday],month[local_dt.month-1],(unsigned)local_dt.day);
         }
-        text(fb,1510,47,date_text,1,rgb(147,160,180));
-        text(fb,1510,75,clock_text,2,rgb(242,245,251));
-        draw_round_rect(fb,1780,48,72,64,18,rgb(255,78,69));
+        draw_pill(fb,1190,52,240,54,rgb(24,26,32),rgb(38,42,52));
+        text(fb,1222,66,"SEARCH",2,rgb(248,250,252));
+        text(fb,1510,47,date_text,1,rgb(148,163,184));
+        text(fb,1510,75,clock_text,2,rgb(248,250,252));
+        draw_round_rect(fb,1780,48,72,64,18,rgb(255,0,51));
         if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0)
             draw_profile_avatar(fb,1816,80,27,current_profile.avatar_pixels,
                                 current_profile.avatar_width,current_profile.avatar_height);
         else {
-            draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
+            draw_round_rect(fb,1782,50,68,30,15,rgb(255,0,51));
             text(fb,1801,62,"S",3,rgb(255,255,255));
         }
     }
@@ -1135,34 +1198,37 @@ static void render(void) {
         for(row=0;row<rows_to_draw;row++) {
             int shelf_first=hero?1+row*3:first+row*3;
             const char *shelf_title="MORE TO EXPLORE";
-            int sy=hero?(row==0?420:850):shelf_y[row];
+            int sy=hero?420:shelf_y[row];
             if(row==0)shelf_title=(g_search_index==0)?"YOUR NEXT WATCH":"RECOMMENDED";
             else if(g_search_index==2||g_search_index==9)shelf_title="FOR THE FAMILY";
             else if(g_search_index==5)shelf_title="GAMING";
             else if(g_search_index==7)shelf_title="MUSIC";
             else if(g_search_index==3)shelf_title="SPORTS";
             else if(g_search_index==4)shelf_title="LIVE";
-            text(fb,card_x[0],sy-52,shelf_title,2,rgb(241,245,252));
+            text(fb,card_x[0],sy-40,shelf_title,2,rgb(248,250,252));
             for(col=0;col<3;col++) {
                 int idx=shelf_first+col,x=card_x[col],y=sy;
                 int selected=(idx==g_selected&&!g_focus_sidebar);
                 int ix=selected?x-6:x,iy=selected?y-4:y;
                 int iw=selected?card_w+12:card_w,ih=selected?thumb_h+8:thumb_h;
-                uint32_t border=selected?rgb(255,78,69):rgb(38,43,54);
+                uint32_t border=selected?rgb(255,255,255):rgb(38,42,52);
                 if(idx>=g_video_count)continue;
-                draw_round_rect(fb,ix-5,iy-5,iw+10,ih+10,20,selected?rgb(245,248,255):rgb(38,43,54));
-                draw_round_rect(fb,ix-2,iy-2,iw+4,ih+4,18,border);
-                draw_round_rect(fb,ix,iy,iw,ih,16,rgb(24,28,36));
+                if(selected) { ix=x-11; iy=y-6; iw=card_w+22; ih=thumb_h+12; }
+                draw_round_rect(fb,ix-5,iy-5,iw+10,ih+10,20,selected?rgb(45,49,58):rgb(38,42,52));
+                draw_round_rect(fb,ix-3,iy-3,iw+6,ih+6,18,border);
+                draw_round_rect(fb,ix,iy,iw,ih,16,rgb(24,26,32));
                 {
                     const uint8_t *thumb=NULL;const uint32_t *texture=NULL;int tw=0,th=0;
                     if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
                     thumb=g_videos[idx].thumb_pixels;tw=g_videos[idx].thumb_w;th=g_videos[idx].thumb_h; texture=g_videos[idx].thumb_texture;
                     if(g_thumb_mutex_ready)scePthreadMutexUnlock(&g_thumb_mutex);
-                    if(texture)draw_card_texture(fb,ix+(iw-TV_CARD_WIDTH)/2,iy+(ih-TV_CARD_HEIGHT)/2,texture);
-                    else if(thumb)draw_thumbnail_scaled(fb,ix+1,iy+1,iw-2,ih-2,thumb,tw,th);
+                    if(texture) {
+                        if(selected)draw_texture_bilinear(fb,ix+1,iy+1,iw-2,ih-2,texture,TV_CARD_WIDTH,TV_CARD_HEIGHT);
+                        else draw_card_texture(fb,ix+(iw-TV_CARD_WIDTH)/2,iy+(ih-TV_CARD_HEIGHT)/2,texture);
+                    } else if(thumb)draw_thumbnail_scaled(fb,ix+1,iy+1,iw-2,ih-2,thumb,tw,th);
                     else {
-                        draw_round_rect(fb,ix+1,iy+1,iw-2,ih-2,15,rgb(28,35,48));
-                        draw_play_mark(fb,x+card_w/2,y+thumb_h/2,rgb(255,78,69));
+                        draw_round_rect(fb,ix+1,iy+1,iw-2,ih-2,15,rgb(24,26,32));
+                        draw_play_mark(fb,x+card_w/2,y+thumb_h/2,rgb(255,0,51));
                     }
                 }
                 if(g_videos[idx].duration[0]||g_search_index==4) {
@@ -1170,14 +1236,25 @@ static void render(void) {
                     int len=(int)strlen(badge_text),bw=len*9+24;
                     int bx=ix+iw-bw-12,by=iy+ih-38;
                     if(strcmp(badge_text,"LIVE")==0) {
-                        draw_pill(fb,bx,by,bw,28,rgb(255,78,69),rgb(255,125,116));
-                    } else draw_pill(fb,bx,by,bw,28,rgb(15,17,21),rgb(65,76,96));
+                        draw_pill(fb,bx,by,bw,28,rgb(255,0,51),rgb(255,0,51));
+                    } else {
+                        draw_translucent_round_rect(fb,bx,by,bw,28,14,rgb(0,0,0),210);
+                        draw_round_rect(fb,bx,by,bw,1,1,rgb(38,42,52));
+                    }
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
-                text_clipped(fb,x,y+thumb_h+16,g_videos[idx].title_lines[0],2,
-                             rgb(242,245,251),x+card_w);
-                text_clipped(fb,x,y+thumb_h+44,g_videos[idx].title_lines[1],2,
-                             rgb(242,245,251),x+card_w);
+                /* Channel monogram avatar anchors the two-line title block. */
+                draw_circle(fb,x+19,y+thumb_h+44,19,rgb(38,42,52));
+                draw_circle(fb,x+19,y+thumb_h+44,16,rgb(24,26,32));
+                if(g_videos[idx].channel[0]) {
+                    char channel_initial[2]={g_videos[idx].channel[0],0};
+                    int initial_width=font_renderer_measure(channel_initial,24);
+                    text(fb,x+19-initial_width/2,y+thumb_h+33,channel_initial,2,rgb(248,250,252));
+                } else draw_circle(fb,x+19,y+thumb_h+44,5,rgb(255,0,51));
+                text_clipped(fb,x+48,y+thumb_h+16,g_videos[idx].title_lines[0],2,
+                             rgb(248,250,252),x+card_w);
+                text_clipped(fb,x+48,y+thumb_h+44,g_videos[idx].title_lines[1],2,
+                             rgb(248,250,252),x+card_w);
                 if(g_videos[idx].channel[0]||g_videos[idx].views[0]||g_videos[idx].published_time[0])
                     draw_card_metadata(fb,x,y+thumb_h+76,&g_videos[idx],x+card_w);
             }
@@ -1186,29 +1263,29 @@ static void render(void) {
     if(g_search_overlay) {
         static const char *actions[]={"SPACE","BACKSPACE","SEARCH"};
         int kr,kc;
-        text(fb,main_x,138,"Search YouTube",3,rgb(245,248,255));
+        text(fb,main_x,138,"Search YouTube",3,rgb(255,255,255));
         draw_pill(fb,main_x,202,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,72,
-                  rgb(18,22,29),rgb(49,61,81));
+                  rgb(24,26,32),rgb(38,42,52));
         draw_ellipsis(fb,main_x+24,225,g_search_text[0]?g_search_text:"Type to search",2,
-                      rgb(244,247,253),TV_CARD_X2+TV_CARD_WIDTH-24);
+                      rgb(248,250,252),TV_CARD_X2+TV_CARD_WIDTH-24);
         for(kr=0;kr<4;kr++) {
             int count=g_keyboard_row_lengths[kr],kw=88,gap=9,total=count*kw+(count-1)*gap;
             int start=main_x+(1412-total)/2;
             for(kc=0;kc<count;kc++) {
                 int xx=start+kc*(kw+gap),yy=310+kr*76;
                 int active=(g_keyboard_row==kr&&g_keyboard_col==kc);
-                if(active)draw_round_rect(fb,xx-3,yy-3,kw+6,64,13,rgb(245,248,255));
-                draw_round_rect(fb,xx,yy,kw,58,10,active?rgb(255,78,69):rgb(18,22,29));
-                draw_round_rect(fb,xx,yy,kw,1,1,active?rgb(255,140,130):rgb(43,53,70));
-                {char key[2]={g_keyboard_rows[kr][kc],0};int tw=font_renderer_measure(key,ui_font_size(2));text(fb,xx+(kw-tw)/2,yy+13,key,2,rgb(245,248,255));}
+                if(active)draw_round_rect(fb,xx-3,yy-3,kw+6,64,13,rgb(255,255,255));
+                draw_round_rect(fb,xx,yy,kw,58,10,active?rgb(255,0,51):rgb(24,26,32));
+                draw_round_rect(fb,xx,yy,kw,1,1,active?rgb(255,0,51):rgb(38,42,52));
+                {char key[2]={g_keyboard_rows[kr][kc],0};int tw=font_renderer_measure(key,ui_font_size(2));text(fb,xx+(kw-tw)/2,yy+13,key,2,rgb(255,255,255));}
             }
         }
         {
             int widths[3]={190,230,190},xx=main_x+250;
             for(kc=0;kc<3;kc++) {
                 int active=(g_keyboard_row==4&&g_keyboard_col==kc);
-                draw_pill(fb,xx,626,widths[kc],58,active?rgb(255,78,69):rgb(24,28,36),rgb(50,62,82));
-                text(fb,xx+18,642,actions[kc],1,rgb(248,250,255));
+                draw_pill(fb,xx,626,widths[kc],58,active?rgb(255,0,51):rgb(24,26,32),rgb(38,42,52));
+                text(fb,xx+18,642,actions[kc],1,rgb(248,250,252));
                 xx+=widths[kc]+24;
             }
         }
@@ -1219,13 +1296,15 @@ static void render(void) {
         st_oauth_snapshot_t oauth;
         st_profile_snapshot_t profile;
         char profile_value[96]="SIGNED IN";
+        char clean_profile_name[ST_PROFILE_NAME_CAP];
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
         smarttube_profile_snapshot(&profile);
+        sanitize_display_text(clean_profile_name,sizeof(clean_profile_name),profile.channel_name);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
         if(oauth.state==3 && profile.state==1) snprintf(profile_value,sizeof(profile_value),"LOADING PROFILE...");
         else if(oauth.state==3 && profile.state==2 && profile.channel_name[0])
-            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",profile.channel_name);
+            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",clean_profile_name);
         else if(oauth.state==3 && profile.state<0) snprintf(profile_value,sizeof(profile_value),"SIGNED IN");
         const char *values[6];
         /* Populate the update label before exposing it through the values
@@ -1242,31 +1321,34 @@ static void render(void) {
         values[4]=update_value;
         values[5]=SMARTTUBE_APP_VERSION_TAG;
         int k;
-        text(fb,main_x,132,"Settings",4,rgb(245,248,255));
-        text(fb,main_x,190,"Tune the living-room experience",2,rgb(147,160,180));
+        text(fb,main_x,132,"Settings",4,rgb(255,255,255));
+        text(fb,main_x,190,"Tune the living-room experience",2,rgb(148,163,184));
         for(k=0;k<6;k++) {
             int yy=232+k*110;
             if(k==g_setting_selected) {
-                draw_round_rect(fb,main_x-3,yy-3,1418,94,19,rgb(245,248,255));
-                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,28,36));
+                draw_round_rect(fb,main_x-3,yy-3,1418,94,19,rgb(255,255,255));
+                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,26,32));
             }
             else {
-                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,28,36));
-                draw_round_rect(fb,main_x,yy,1412,1,1,rgb(38,43,54));
-                draw_round_rect(fb,main_x,yy+87,1412,1,1,rgb(38,43,54));
+                draw_round_rect(fb,main_x,yy,1412,88,16,rgb(24,26,32));
+                draw_round_rect(fb,main_x,yy,1412,1,1,rgb(38,42,52));
+                draw_round_rect(fb,main_x,yy+87,1412,1,1,rgb(38,42,52));
             }
             text_clipped(fb,main_x+22,yy+5,labels[k],4,
-                         rgb(242,245,251),main_x+1412-350);
+                         rgb(248,250,252),main_x+1412-350);
             text_clipped(fb,main_x+22,yy+50,descriptions[k],3,
-                         rgb(147,160,180),main_x+1412-350);
+                         rgb(148,163,184),main_x+1412-350);
+            if(k==3 && profile.avatar_pixels && profile.avatar_width>0 && profile.avatar_height>0) {
+                draw_circle(fb,main_x+1048,yy+44,23,rgb(255,255,255));
+                draw_profile_avatar(fb,main_x+1048,yy+44,20,profile.avatar_pixels,
+                                    profile.avatar_width,profile.avatar_height);
+            }
             {
-                uint32_t pill_fill=rgb(32,37,47),pill_border=rgb(55,62,75),pill_text=rgb(221,229,241);
-                if(((k==0 || k==1) && strcmp(values[k],"ON")==0) ||
-                   (k==4 && strcmp(values[k],"UP TO DATE")==0)) {
-                    pill_fill=rgb(22,55,43);pill_border=rgb(40,112,79);pill_text=rgb(132,238,180);
-                } else if((k==3 && strcmp(values[k],"SETUP REQUIRED")==0) ||
-                          (k==4 && strncmp(values[k],"UPDATE v",8)==0)) {
-                    pill_fill=rgb(62,46,24);pill_border=rgb(133,91,35);pill_text=rgb(255,205,120);
+                uint32_t pill_fill=rgb(24,26,32),pill_border=rgb(55,62,75),pill_text=rgb(221,229,241);
+                if((k==0 || k==1) && strcmp(values[k],"ON")==0) {
+                    pill_fill=rgb(13,43,27);pill_border=rgb(34,197,94);pill_text=rgb(34,197,94);
+                } else if(k==3 && strcmp(values[k],"SETUP REQUIRED")==0) {
+                    pill_fill=rgb(62,46,24);pill_border=rgb(133,91,35);pill_text=rgb(245,158,11);
                 }
                 draw_pill(fb,main_x+1412-320,yy+22,300,44,pill_fill,pill_border);
                 (void)draw_ellipsis(fb,main_x+1412-304,yy+31,values[k],2,pill_text,main_x+1412-34);
@@ -1275,50 +1357,50 @@ static void render(void) {
         if(g_setting_selected==3) {
             /* Dedicated activation banner sits between the last Settings row and
                the fixed controller legend; keep the code clear of the footer. */
-            draw_round_rect(fb,main_x,876,1412,100,16,rgb(17,21,30));
-            draw_round_rect(fb,main_x,876,1412,1,1,rgb(55,65,82));
+            draw_round_rect(fb,main_x,876,1412,100,16,rgb(11,13,17));
+            draw_round_rect(fb,main_x,876,1412,1,1,rgb(38,42,52));
             if(oauth.state==0) {
-                text(fb,main_x+20,886,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(205,214,228));
-                text(fb,main_x+20,914,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
-                text(fb,main_x+20,944,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
+                text(fb,main_x+20,886,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(148,163,184));
+                text(fb,main_x+20,914,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(148,163,184));
+                text(fb,main_x+20,944,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(148,163,184));
             } else if(oauth.state==2) {
-                text(fb,main_x+20,884,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
-                text_clipped(fb,main_x+20,908,oauth.verification_url,2,rgb(132,238,180),main_x+1390);
+                text(fb,main_x+20,884,"OPEN GOOGLE DEVICE PAGE",2,rgb(148,163,184));
+                text_clipped(fb,main_x+20,908,oauth.verification_url,2,rgb(148,163,184),main_x+1390);
                 text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
                 text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
                 text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
             } else if(oauth.state==3 && profile.state==2) {
                 text(fb,main_x+20,896,"YOUTUBE ACCOUNT CONNECTED",2,rgb(132,238,180));
-                text_clipped(fb,main_x+20,930,profile.channel_name,3,rgb(245,248,255),main_x+1390);
+                text_clipped(fb,main_x+20,930,profile.channel_name,3,rgb(255,255,255),main_x+1390);
             } else {
-                text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
+                text_clipped(fb,main_x+20,914,oauth.message,2,rgb(148,163,184),main_x+1390);
             }
         } else if(g_setting_selected==4) {
-            text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
+            text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(148,163,184),main_x+1412);
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
         else {
-            draw_circle(fb,1150,410,70,rgb(24,34,49));
-            draw_cloud(fb,1150,410,rgb(163,177,198));
-            text(fb,950,520,"No videos found",3,rgb(245,248,255));
-            text(fb,990,580,"Try another category",1,rgb(172,184,201));
+            draw_circle(fb,1150,410,70,rgb(24,26,32));
+            draw_cloud(fb,1150,410,rgb(148,163,184));
+            text(fb,950,520,"No videos found",3,rgb(255,255,255));
+            text(fb,990,580,"Try another category",1,rgb(148,163,184));
         }
     }
 
     /* One shared controller legend, safely above the 44px bottom margin. */
-    draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,54,16,rgb(17,21,30));
-    draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,1,1,rgb(38,43,54));
-    draw_circle(fb,main_x+34,1009,13,rgb(255,78,69));
+    draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,54,16,rgb(11,13,17));
+    draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,1,1,rgb(38,42,52));
+    draw_circle(fb,main_x+34,1009,13,rgb(255,0,51));
     text(fb,main_x+28,1000,"X",1,rgb(255,255,255));
-    text(fb,main_x+56,1000,"SELECT",1,rgb(205,214,228));
-    draw_circle(fb,main_x+188,1009,13,rgb(91,111,143));
+    text(fb,main_x+56,1000,"SELECT",1,rgb(148,163,184));
+    draw_circle(fb,main_x+188,1009,13,rgb(148,163,184));
     text(fb,main_x+183,1000,"O",1,rgb(255,255,255));
-    text(fb,main_x+210,1000,"BACK",1,rgb(205,214,228));
-    fill(fb,main_x+326,1002,10,2,rgb(255,78,69));
-    fill(fb,main_x+329,999,7,2,rgb(255,78,69));
-    fill(fb,main_x+332,996,2,3,rgb(255,78,69));
-    text(fb,main_x+348,1000,"SEARCH",1,rgb(205,214,228));
+    text(fb,main_x+210,1000,"BACK",1,rgb(148,163,184));
+    fill(fb,main_x+326,1002,10,2,rgb(255,0,51));
+    fill(fb,main_x+329,999,7,2,rgb(255,0,51));
+    fill(fb,main_x+332,996,2,3,rgb(255,0,51));
+    text(fb,main_x+348,1000,"SEARCH",1,rgb(148,163,184));
     /* OAuth instructions already live in the dedicated Settings banner.  Do not
        echo that same message into the controller footer where it crowds the legend. */
     if(g_player_status[0] && g_search_index!=13)
@@ -1326,10 +1408,10 @@ static void render(void) {
 }
 static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
-    if(!g_show_debug_hud){fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));text(fb,100,100,"SMARTTUBE PLAYER",3,rgb(245,248,255));text(fb,100,190,player_view_status(&g_native_player),2,rgb(245,220,140));text(fb,100,970,"CROSS PAUSE/RESUME     CIRCLE BACK",2,rgb(220,230,245));return;}
+    if(!g_show_debug_hud){fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));text(fb,100,100,"SMARTTUBE PLAYER",3,rgb(255,255,255));text(fb,100,190,player_view_status(&g_native_player),2,rgb(245,220,140));text(fb,100,970,"CROSS PAUSE/RESUME     CIRCLE BACK",2,rgb(220,230,245));return;}
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
     fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
-    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(245,248,255));
+    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(255,255,255));
     fill(fb,90,150,1740,2,rgb(55,75,100));
     text(fb,100,210,"LIBSCEAVPLAYER MODULE STATUS",2,rgb(110,190,255));
     text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
