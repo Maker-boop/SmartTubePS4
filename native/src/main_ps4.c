@@ -1,5 +1,6 @@
 /* SmartTubePS4 native UI and feed client. */
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -24,6 +25,7 @@
 #include "release_metadata.h"
 #include "app_version.h"
 #include "google_oauth.h"
+#include "youtube_profile.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -62,11 +64,12 @@
 #define VIDEO_ASPECT_RATIO_16_9 0
 
 typedef struct {
- char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
- char views[INNERTUBE_STAT_CAP]; char published_time[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP];
+ char id[32]; char title[TITLE_CAPACITY]; char title_lines[2][TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
+ char views[INNERTUBE_STAT_CAP]; char views_compact[64]; char published_time[INNERTUBE_STAT_CAP]; char published_compact[48]; char duration[INNERTUBE_DURATION_CAP];
  char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
  uint8_t *thumb_pixels; int thumb_w, thumb_h;
  uint32_t *thumb_texture;
+ uint32_t *hero_texture;
 } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
@@ -86,6 +89,7 @@ static OrbisPthread g_thumb_thread;
 static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static OrbisPthreadMutex g_network_mutex;
 static int g_network_mutex_ready;
+static int g_profile_started;
 
 void smarttube_network_lock(void) { if(g_network_mutex_ready) (void)scePthreadMutexLock(&g_network_mutex); }
 void smarttube_network_unlock(void) { if(g_network_mutex_ready) (void)scePthreadMutexUnlock(&g_network_mutex); }
@@ -362,24 +366,110 @@ static void start_update_download(void) {
 
 static void fetch_feed(void);
 static void render(void);
-static uint32_t *make_card_texture(const uint8_t *rgba,int sw,int sh) {
+static uint32_t *make_scaled_texture(const uint8_t *rgba,int sw,int sh,int dw,int dh) {
     uint32_t *out; int x,y;
-    if(!rgba||sw<=0||sh<=0)return NULL;
-    out=(uint32_t *)malloc((size_t)TV_CARD_WIDTH*(size_t)TV_CARD_HEIGHT*sizeof(uint32_t));
+    if(!rgba||sw<=0||sh<=0||dw<=0||dh<=0)return NULL;
+    out=(uint32_t *)malloc((size_t)dw*(size_t)dh*sizeof(uint32_t));
     if(!out)return NULL;
-    for(y=0;y<TV_CARD_HEIGHT;y++)for(x=0;x<TV_CARD_WIDTH;x++) {
-        int sx=(x*sw)/TV_CARD_WIDTH,sy=(y*sh)/TV_CARD_HEIGHT;
-        const uint8_t *p=rgba+((size_t)sy*(size_t)sw+(size_t)sx)*4u;
-        out[(size_t)y*TV_CARD_WIDTH+(size_t)x]=0x80000000u|((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|(uint32_t)p[2];
+    for(y=0;y<dh;y++) {
+        float fy=((float)y+0.5f)*(float)sh/(float)dh-0.5f;
+        int y0; float wy;
+        if(fy<0.0f)fy=0.0f;
+        if(fy>(float)(sh-1))fy=(float)(sh-1);
+        y0=(int)fy; wy=fy-(float)y0;
+        if(y0>=sh-1){y0=sh-1;wy=0.0f;}
+        for(x=0;x<dw;x++) {
+            float fx=((float)x+0.5f)*(float)sw/(float)dw-0.5f;
+            int x0,x1,y1,c; float wx;
+            uint32_t channels[3];
+            if(fx<0.0f)fx=0.0f;
+            if(fx>(float)(sw-1))fx=(float)(sw-1);
+            x0=(int)fx; wx=fx-(float)x0;
+            if(x0>=sw-1)wx=0.0f;
+            x1=x0+1<sw?x0+1:x0; y1=y0+1<sh?y0+1:y0;
+            for(c=0;c<3;c++) {
+                float a=(float)rgba[((size_t)y0*sw+x0)*4u+(size_t)c];
+                float b=(float)rgba[((size_t)y0*sw+x1)*4u+(size_t)c];
+                float d=(float)rgba[((size_t)y1*sw+x0)*4u+(size_t)c];
+                float e=(float)rgba[((size_t)y1*sw+x1)*4u+(size_t)c];
+                float top=a+(b-a)*wx,bot=d+(e-d)*wx;
+                channels[c]=(uint32_t)(top+(bot-top)*wy+0.5f);
+            }
+            out[(size_t)y*dw+(size_t)x]=0x80000000u|(channels[0]<<16)|(channels[1]<<8)|channels[2];
+        }
     }
     return out;
 }
-static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
+static uint32_t *make_card_texture(const uint8_t *rgba,int sw,int sh) {
+    return make_scaled_texture(rgba,sw,sh,TV_CARD_WIDTH,TV_CARD_HEIGHT);
+}
+static void draw_texture_sized(uint32_t *fb,int x,int y,int w,int h,const uint32_t *texture) {
     int row;
-    if(!fb||!texture||x<0||y<0||x+TV_CARD_WIDTH>SCREEN_W||y+TV_CARD_HEIGHT>SCREEN_H)return;
-    for(row=0;row<TV_CARD_HEIGHT;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*TV_CARD_WIDTH,(size_t)TV_CARD_WIDTH*sizeof(uint32_t));
+    if(!fb||!texture||x<0||y<0||w<=0||h<=0||x+w>SCREEN_W||y+h>SCREEN_H)return;
+    for(row=0;row<h;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*w,(size_t)w*sizeof(uint32_t));
+}
+static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
+    draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
 }
 
+#define THUMB_CACHE_MAGIC "STBTHM1"
+#define THUMB_CACHE_CARD_BYTES ((size_t)TV_CARD_WIDTH*(size_t)TV_CARD_HEIGHT*sizeof(uint32_t))
+#define THUMB_CACHE_HERO_BYTES ((size_t)388u*216u*sizeof(uint32_t))
+typedef struct thumb_cache_header {
+    char magic[8];
+    uint32_t card_width,card_height,hero_width,hero_height;
+} thumb_cache_header_t;
+static int thumbnail_cache_path(const char *video_id,char *path,size_t cap) {
+    size_t i;
+    if(!video_id||!path)return 0;
+    for(i=0;video_id[i];i++) {
+        unsigned char c=(unsigned char)video_id[i];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+             (c>='0'&&c<='9')||c=='_'||c=='-'))return 0;
+    }
+    {
+        int written=snprintf(path,cap,"/data/SmartTubePS4/thumb_%s.bin",video_id);
+        return written>0 && (size_t)written<cap;
+    }
+}
+static int thumbnail_cache_load(const char *video_id,uint32_t **card,uint32_t **hero) {
+    char path[96]; FILE *file; thumb_cache_header_t header;
+    uint32_t *card_pixels=NULL,*hero_pixels=NULL;
+    *card=NULL;*hero=NULL;
+    if(!thumbnail_cache_path(video_id,path,sizeof(path)))return 0;
+    file=fopen(path,"rb");if(!file)return 0;
+    if(fread(&header,1,sizeof(header),file)!=sizeof(header)||
+       memcmp(header.magic,THUMB_CACHE_MAGIC,7)!=0||
+       header.card_width!=TV_CARD_WIDTH||header.card_height!=TV_CARD_HEIGHT||
+       header.hero_width!=388u||header.hero_height!=216u)goto fail;
+    card_pixels=(uint32_t *)malloc(THUMB_CACHE_CARD_BYTES);
+    hero_pixels=(uint32_t *)malloc(THUMB_CACHE_HERO_BYTES);
+    if(!card_pixels||!hero_pixels||
+       fread(card_pixels,1,THUMB_CACHE_CARD_BYTES,file)!=THUMB_CACHE_CARD_BYTES||
+       fread(hero_pixels,1,THUMB_CACHE_HERO_BYTES,file)!=THUMB_CACHE_HERO_BYTES)
+        goto fail;
+    fclose(file);*card=card_pixels;*hero=hero_pixels;return 1;
+fail:
+    fclose(file);free(card_pixels);free(hero_pixels);return 0;
+}
+static void thumbnail_cache_save(const char *video_id,const uint32_t *card,const uint32_t *hero) {
+    char path[96],temp[112]; FILE *file; thumb_cache_header_t header;
+    if(!card||!hero||!thumbnail_cache_path(video_id,path,sizeof(path)))return;
+    (void)mkdir("/data/SmartTubePS4",0700);
+    if(snprintf(temp,sizeof(temp),"%s.tmp",path)<=0)return;
+    memset(&header,0,sizeof(header));memcpy(header.magic,THUMB_CACHE_MAGIC,7);
+    header.card_width=TV_CARD_WIDTH;header.card_height=TV_CARD_HEIGHT;
+    header.hero_width=388u;header.hero_height=216u;
+    file=fopen(temp,"wb");if(!file)return;
+    if(fwrite(&header,1,sizeof(header),file)!=sizeof(header)||
+       fwrite(card,1,THUMB_CACHE_CARD_BYTES,file)!=THUMB_CACHE_CARD_BYTES||
+       fwrite(hero,1,THUMB_CACHE_HERO_BYTES,file)!=THUMB_CACHE_HERO_BYTES||
+       fflush(file)!=0) {
+        fclose(file);remove(temp);return;
+    }
+    if(fclose(file)!=0){remove(temp);return;}
+    if(rename(temp,path)!=0)remove(temp);
+}
 static int thumbnail_fetch_locked(const char *url,uint8_t *encoded,size_t cap,size_t *size) {
     int rc;
     scePthreadMutexLock(&g_network_mutex);
@@ -400,21 +490,51 @@ static void *thumbnail_worker_main(void *unused) {
         have_job=thumbnail_queue_pop(&g_thumb_queue,&job);
         scePthreadMutexUnlock(&g_thumb_mutex);
         if(!have_job) { (void)sceKernelUsleep(12000); continue; }
+        {
+            uint32_t *cached_card=NULL,*cached_hero=NULL;
+            if(thumbnail_cache_load(job.video_id,&cached_card,&cached_hero)) {
+                scePthreadMutexLock(&g_thumb_mutex);
+                for(i=0;i<g_video_count;i++) {
+                    if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_texture) {
+                        g_videos[i].thumb_texture=cached_card;cached_card=NULL;
+                        if(i==0){g_videos[i].hero_texture=cached_hero;cached_hero=NULL;}
+                        break;
+                    }
+                }
+                scePthreadMutexUnlock(&g_thumb_mutex);
+                free(cached_card);free(cached_hero);
+                continue;
+            }
+        }
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
-        if(encoded &&
-           thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
-           smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height)==0) {
+        if(encoded) {
+            int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
+            int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
+            if(decoded_ok!=0) {
+                char fallback_url[INNERTUBE_THUMBNAIL_CAP];
+                encoded_size=0;
+                (void)snprintf(fallback_url,sizeof(fallback_url),
+                    "https://i.ytimg.com/vi/%s/mqdefault.jpg",job.video_id);
+                if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                    decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+            }
+            if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
+            uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
+            if(texture&&hero_texture)thumbnail_cache_save(job.video_id,texture,hero_texture);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
                     g_videos[i].thumb_pixels=decoded; g_videos[i].thumb_w=width; g_videos[i].thumb_h=height;
-                    g_videos[i].thumb_texture=texture; texture=NULL; decoded=NULL; break;
+                    g_videos[i].thumb_texture=texture; texture=NULL;
+                    if(i==0){g_videos[i].hero_texture=hero_texture;hero_texture=NULL;}
+                    decoded=NULL; break;
                 }
             }
-            free(texture);
+            free(texture); free(hero_texture);
             scePthreadMutexUnlock(&g_thumb_mutex);
+            }
         }
         if(decoded) smarttube_thumbnail_free(decoded);
         free(encoded);
@@ -445,8 +565,8 @@ static void thumbnail_queue_visible(void) {
     g_thumb_page=page;
     for(i=first;i<g_video_count && i<first+THUMBNAIL_VISIBLE_COUNT;i++) {
         char url[INNERTUBE_THUMBNAIL_CAP];
-        if(g_videos[i].thumb_pixels) continue;
-        (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/mqdefault.jpg",g_videos[i].id);
+        if(g_videos[i].thumb_pixels || g_videos[i].thumb_texture) continue;
+        (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/maxresdefault.jpg",g_videos[i].id);
         (void)thumbnail_queue_push(&g_thumb_queue,g_videos[i].id,url);
     }
     scePthreadMutexUnlock(&g_thumb_mutex);
@@ -460,7 +580,7 @@ static void thumbnail_worker_stop(void) {
     }
     if(g_thumb_mutex_ready) {
         scePthreadMutexLock(&g_thumb_mutex);
-        for(i=0;i<g_video_count;i++) { smarttube_thumbnail_free(g_videos[i].thumb_pixels); free(g_videos[i].thumb_texture); g_videos[i].thumb_pixels=NULL; g_videos[i].thumb_texture=NULL; }
+        for(i=0;i<g_video_count;i++) { smarttube_thumbnail_free(g_videos[i].thumb_pixels); free(g_videos[i].thumb_texture); free(g_videos[i].hero_texture); g_videos[i].thumb_pixels=NULL; g_videos[i].thumb_texture=NULL; g_videos[i].hero_texture=NULL; }
         scePthreadMutexUnlock(&g_thumb_mutex);
         (void)scePthreadMutexDestroy(&g_thumb_mutex);
         g_thumb_mutex_ready=0;
@@ -568,6 +688,72 @@ static int init_video(void) {
     return 0;
 }
 
+/* Normalize YouTube text for the bundled ASCII-oriented TV font. */
+static void sanitize_display_text(char *out,size_t cap,const char *in) {
+    size_t n=0;
+    int pending_space=0;
+    if(!out||cap==0)return;
+    out[0]='\0';
+    if(!in)return;
+    while(*in && n+1<cap) {
+        unsigned char c=(unsigned char)*in++;
+        if(c>=0x80 || c<0x20 || c==0x7f) continue;
+        if(c==' ' || c=='\t') { if(n)pending_space=1; continue; }
+        if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
+        if(pending_space && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
+        pending_space=0;
+        out[n++]=(char)c;
+    }
+    while(n && out[n-1]==' ')--n;
+    out[n]='\0';
+}
+
+static void compact_stats(const char *src,char *out,size_t cap,int published);
+static void layout_video_text(VideoItem *v) {
+    const char *p=v->title;
+    int line;
+    for(line=0;line<2;line++) {
+        char candidate[TITLE_CAPACITY];
+        int n=0,last_space=-1;
+        candidate[0]='\0';
+        while(p[n] && n<64 && n<(int)sizeof(candidate)-5) {
+            candidate[n]=p[n];candidate[n+1]='\0';
+            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH) {
+                if(last_space>0)n=last_space;
+                break;
+            }
+            if(p[n]==' ')last_space=n;
+            ++n;
+        }
+        if(p[n] && n>=64 && last_space>0)n=last_space;
+        while(n>0 && p[n-1]==' ')--n;
+        if(n<=0 && *p)n=1;
+        if(line==1 && p[n]) {
+            while(n>0) {
+                memcpy(candidate,p,(size_t)n);candidate[n]='\0';
+                if(strlen(candidate)+3<sizeof(candidate))strcat(candidate,"...");
+                if(font_renderer_measure(candidate,24)<=TV_CARD_WIDTH)break;
+                if(last_space>0 && n>last_space)n=last_space;
+                else --n;
+            }
+            if(n>0) {
+                memcpy(v->title_lines[line],p,(size_t)n);
+                v->title_lines[line][n]='\0';
+                strncat(v->title_lines[line],"...",sizeof(v->title_lines[line])-strlen(v->title_lines[line])-1);
+            }
+            break;
+        }
+        if(n>0) {
+            memcpy(v->title_lines[line],p,(size_t)n);
+            v->title_lines[line][n]='\0';
+        }
+        p+=n;
+        while(*p==' ')++p;
+    }
+    compact_stats(v->views,v->views_compact,sizeof(v->views_compact),0);
+    compact_stats(v->published_time,v->published_compact,sizeof(v->published_compact),1);
+}
+
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
     int i;
@@ -582,12 +768,13 @@ static int add_video(const innertube_video_t *item) {
     v=&g_videos[g_video_count++];
     memset(v,0,sizeof(*v));
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
-    snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
-    snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
+    sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");
+    sanitize_display_text(v->channel,sizeof(v->channel),item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
     snprintf(v->published_time,sizeof(v->published_time),"%s",item->published_time);
     snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
+    layout_video_text(v);
     return 1;
 }
 /* Cross opens the packaged, known-good local H.264/AAC test clip in
@@ -617,7 +804,8 @@ static void fetch_feed(void) {
         for(old=0;old<g_video_count;old++) {
             smarttube_thumbnail_free(g_videos[old].thumb_pixels);
             free(g_videos[old].thumb_texture);
-            g_videos[old].thumb_pixels=NULL; g_videos[old].thumb_texture=NULL;
+            free(g_videos[old].hero_texture);
+            g_videos[old].thumb_pixels=NULL; g_videos[old].thumb_texture=NULL; g_videos[old].hero_texture=NULL;
         }
         g_video_count=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
@@ -701,72 +889,33 @@ static void compact_stats(const char *src,char *out,size_t cap,int published) {
     }
 }
 static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,int right) {
-    char views[64],date[48];const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(150,150,150);
-    compact_stats(item->views,views,sizeof(views),0);compact_stats(item->published_time,date,sizeof(date),1);
-    parts[0]=item->channel;parts[1]=views;parts[2]=date;
+    const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(150,150,150);
+    parts[0]=item->channel;parts[1]=item->views_compact;parts[2]=item->published_compact;
     for(i=0;i<3;i++){if(!parts[i][0]||cursor>=right)continue;
         if(i){draw_circle(fb,cursor+5,y+7,2,c);cursor+=14;}
         w=draw_ellipsis(fb,cursor,y,parts[i],1,c,right);cursor+=w;if(cursor>=right)break;}
-}
-static void draw_wrapped_clipped(uint32_t *fb,int x,int y,const char *s,
-                                 int max_chars,int max_lines,int scale,
-                                 uint32_t color,int clip_right) {
-    const char *p=s;
-    int line=0,px=ui_font_size(scale),available=clip_right-x;
-    if(!p || available<=0)return;
-    while(*p && line<max_lines) {
-        char chunk[128];
-        int n=0,last_space=-1;
-        while(p[n] && p[n]!='\n' && n<max_chars && n<(int)sizeof(chunk)-5) {
-            chunk[n]=p[n];
-            chunk[n+1]='\0';
-            if(font_renderer_measure(chunk,px)>available) {
-                if(last_space>0)n=last_space;
-                break;
-            }
-            if(p[n]==' ')last_space=n;
-            ++n;
-        }
-        if(p[n] && p[n]!='\n' && n>=max_chars && last_space>0)n=last_space;
-        if(n<=0 && *p)n=1;
-        while(n>0 && p[n-1]==' ')--n;
-        if(n<=0) {
-            if(*p=='\n')++p;
-            else if(*p)++p;
-            continue;
-        }
-        if(line==max_lines-1 && p[n] && p[n]!='\n') {
-            while(n>0) {
-                size_t len;
-                memcpy(chunk,p,(size_t)n);
-                chunk[n]='\0';
-                len=strlen(chunk);
-                if(len+3<sizeof(chunk))strcat(chunk,"...");
-                if(font_renderer_measure(chunk,px)<=available)break;
-                if(last_space>0 && n>last_space)n=last_space;
-                else --n;
-            }
-            if(n>0) {
-                memcpy(chunk,p,(size_t)n);
-                chunk[n]='\0';
-                strcat(chunk,"...");
-                text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
-            }
-            break;
-        }
-        memcpy(chunk,p,(size_t)n);
-        chunk[n]='\0';
-        text_clipped(fb,x,y+line*28,chunk,scale,color,clip_right);
-        p+=n;
-        while(*p==' ')++p;
-        if(*p=='\n')++p;
-        ++line;
-    }
 }
 static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
     int x,y;
     for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
         if(x*x+y*y<=radius*radius) pixel(fb,cx+x,cy+y,color);
+}
+static void draw_profile_avatar(uint32_t *fb,int cx,int cy,int radius,
+                                const uint8_t *rgba,int width,int height) {
+    int dx,dy,diameter=radius*2;
+    if(!rgba||width<=0||height<=0)return;
+    for(dy=-radius;dy<radius;dy++)for(dx=-radius;dx<radius;dx++){
+        int sx,sy;
+        if(dx*dx+dy*dy>=radius*radius)continue;
+        sx=((dx+radius)*width)/diameter;
+        sy=((dy+radius)*height)/diameter;
+        if(sx<0)sx=0;if(sx>=width)sx=width-1;
+        if(sy<0)sy=0;if(sy>=height)sy=height-1;
+        {
+            const uint8_t *p=rgba+((size_t)sy*(size_t)width+(size_t)sx)*4u;
+            pixel(fb,cx+dx,cy+dy,OPAQUE|((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|(uint32_t)p[2]);
+        }
+    }
 }
 static void draw_play_mark(uint32_t *fb,int cx,int cy,uint32_t color) {
     int dy;
@@ -847,16 +996,16 @@ static void draw_pill(uint32_t *fb,int x,int y,int w,int h,uint32_t fill_color,
 }
 static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     const int art_w=392;
-    char views[64],published[48];
+    const char *views,*published;
     int i;
     draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(38,43,54));
     draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,28,36));
     if(g_video_count>0) {
-        const uint8_t *thumb=NULL;int tw=0,th=0;
+        const uint32_t *hero_texture=NULL;
         if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
-        thumb=g_videos[0].thumb_pixels;tw=g_videos[0].thumb_w;th=g_videos[0].thumb_h;
+        hero_texture=g_videos[0].hero_texture;
         if(g_thumb_mutex_ready)scePthreadMutexUnlock(&g_thumb_mutex);
-        if(thumb)draw_thumbnail_scaled(fb,x+2,y+2,art_w-4,h-4,thumb,tw,th);
+        if(hero_texture)draw_texture_sized(fb,x+2,y+2,art_w-4,h-4,hero_texture);
         else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
     } else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
     for(i=0;i<190;i++) {
@@ -868,8 +1017,8 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     text(fb,x+art_w+58,y+30,"FEATURED",1,rgb(255,112,104));
     if(g_video_count>0) {
         draw_ellipsis(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,255),x+w-28);
-        compact_stats(g_videos[0].views,views,sizeof(views),0);
-        compact_stats(g_videos[0].published_time,published,sizeof(published),1);
+        views=g_videos[0].views_compact;
+        published=g_videos[0].published_compact;
         draw_pill(fb,x+art_w+42,y+130,190,34,rgb(24,28,36),rgb(48,59,77));
         text_clipped(fb,x+art_w+56,y+138,g_videos[0].channel,1,rgb(225,231,241),x+w-24);
         draw_pill(fb,x+art_w+244,y+130,170,34,rgb(24,28,36),rgb(48,59,77));
@@ -895,6 +1044,8 @@ static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
+    st_profile_snapshot_t current_profile;
+    smarttube_profile_snapshot(&current_profile);
     const int card_w=TV_CARD_WIDTH,thumb_h=TV_CARD_HEIGHT;
     const int main_x=TV_CARD_X0-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
     const int card_x[3]={main_x,main_x+TV_CARD_WIDTH+TV_CARD_GAP,
@@ -914,9 +1065,17 @@ static void render(void) {
     fill(fb,116,113,13,3,rgb(236,241,249));
     draw_circle(fb,292,112,30,rgb(31,38,51));
     draw_circle(fb,292,112,28,rgb(18,22,29));
-    draw_circle(fb,292,102,9,rgb(236,241,249));
-    draw_round_rect(fb,276,113,32,16,8,rgb(236,241,249));
-    draw_round_rect(fb,281,116,22,10,5,rgb(18,22,29));
+    if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0) {
+        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
+                            current_profile.avatar_width,current_profile.avatar_height);
+        draw_circle(fb,292,112,28,rgb(255,78,69));
+        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
+                            current_profile.avatar_width,current_profile.avatar_height);
+    } else {
+        draw_circle(fb,292,102,9,rgb(236,241,249));
+        draw_round_rect(fb,276,113,32,16,8,rgb(236,241,249));
+        draw_round_rect(fb,281,116,22,10,5,rgb(18,22,29));
+    }
 
     for(col=0;col<14;col++) {
         int yy=TV_SIDEBAR_ROW_START+col*TV_SIDEBAR_ROW_STEP;
@@ -956,8 +1115,13 @@ static void render(void) {
         text(fb,1510,47,date_text,1,rgb(147,160,180));
         text(fb,1510,75,clock_text,2,rgb(242,245,251));
         draw_round_rect(fb,1780,48,72,64,18,rgb(255,78,69));
-        draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
-        text(fb,1801,62,"S",3,rgb(255,255,255));
+        if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0)
+            draw_profile_avatar(fb,1816,80,27,current_profile.avatar_pixels,
+                                current_profile.avatar_width,current_profile.avatar_height);
+        else {
+            draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
+            text(fb,1801,62,"S",3,rgb(255,255,255));
+        }
     }
 
     hero=(g_search_index==0 && g_selected==0 && !g_search_overlay);
@@ -1007,8 +1171,10 @@ static void render(void) {
                     } else draw_pill(fb,bx,by,bw,28,rgb(15,17,21),rgb(65,76,96));
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
-                draw_wrapped_clipped(fb,x,y+thumb_h+16,g_videos[idx].title,64,2,2,
-                                      rgb(242,245,251),x+card_w);
+                text_clipped(fb,x,y+thumb_h+16,g_videos[idx].title_lines[0],2,
+                             rgb(242,245,251),x+card_w);
+                text_clipped(fb,x,y+thumb_h+44,g_videos[idx].title_lines[1],2,
+                             rgb(242,245,251),x+card_w);
                 if(g_videos[idx].channel[0]||g_videos[idx].views[0]||g_videos[idx].published_time[0])
                     draw_card_metadata(fb,x,y+thumb_h+76,&g_videos[idx],x+card_w);
             }
@@ -1048,9 +1214,16 @@ static void render(void) {
         const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Choose default playback resolution","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
         char update_value[64];
         st_oauth_snapshot_t oauth;
+        st_profile_snapshot_t profile;
+        char profile_value[96]="SIGNED IN";
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
+        smarttube_profile_snapshot(&profile);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
+        if(oauth.state==3 && profile.state==1) snprintf(profile_value,sizeof(profile_value),"LOADING PROFILE...");
+        else if(oauth.state==3 && profile.state==2 && profile.channel_name[0])
+            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",profile.channel_name);
+        else if(oauth.state==3 && profile.state<0) snprintf(profile_value,sizeof(profile_value),"SIGNED IN");
         const char *values[6];
         /* Populate the update label before exposing it through the values
            array.  The old order stored an uninitialized stack buffer pointer
@@ -1062,7 +1235,7 @@ static void render(void) {
         values[0]=g_safe_area_enabled?"ON":"OFF";
         values[1]=g_show_debug_hud?"ON":"OFF";
         values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p");
-        values[3]=oauth_value;
+        values[3]=oauth.state==3?profile_value:oauth_value;
         values[4]=update_value;
         values[5]=SMARTTUBE_APP_VERSION_TAG;
         int k;
@@ -1111,6 +1284,9 @@ static void render(void) {
                 text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
                 text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
                 text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
+            } else if(oauth.state==3 && profile.state==2) {
+                text(fb,main_x+20,896,"YOUTUBE ACCOUNT CONNECTED",2,rgb(132,238,180));
+                text_clipped(fb,main_x+20,930,profile.channel_name,3,rgb(245,248,255),main_x+1390);
             } else {
                 text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
             }
@@ -1355,6 +1531,14 @@ int main(int argc,char **argv) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
+        if(!g_profile_started) {
+            st_oauth_snapshot_t profile_oauth;
+            smarttube_oauth_snapshot(&profile_oauth);
+            if(profile_oauth.state==3) {
+                (void)smarttube_profile_start();
+                g_profile_started=1;
+            }
+        }
         thumbnail_queue_visible();
         g_scroll=(g_selected/6)*6;
         render();
@@ -1367,6 +1551,7 @@ int main(int argc,char **argv) {
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_profile_shutdown();
     smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }

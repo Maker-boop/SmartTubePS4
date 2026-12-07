@@ -66,7 +66,7 @@ assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
 assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 21px Roboto size.
-assert "g_videos[idx].title,64,2,2" in source
+assert "g_videos[idx].title_lines[0]" in source and "g_videos[idx].title_lines[1]" in source
 assert "g_search_index>=8&&g_search_index<=12" in source
 assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
 assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
@@ -80,7 +80,7 @@ assert "g_search_overlay" in source and "search_activate" in source
 assert 'text(fb,164,105,"SEARCH"' not in source
 assert 'text(fb,337,105,"PROFILE"' not in source
 assert "compact_stats" in source and "draw_ellipsis" in source
-assert "y+line*28" in source
+assert "layout_video_text(v);" in source and "font_renderer_measure(candidate,24)" in source
 assert "g_show_debug_hud" in source and "g_default_quality" in source
 # Account and updater settings must fit above the shared footer and be controller reachable.
 assert 'const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};' in source
@@ -125,7 +125,7 @@ assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
-assert "font_renderer_measure(chunk,px)>available" in source
+assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH" in source
 assert "rgb(14,16,21)" in source and "rgb(24,28,36)" in source
 assert "rgb(255,78,69)" in source and "rgb(38,43,54)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
@@ -145,10 +145,19 @@ print("Premium 1080p UI redesign checks passed.")
 # Cinema UI polish regressions
 main_source = source
 assert "const int shelf_y[2]={226,640};" in main_source
-assert 'snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
-assert 'snprintf(v->channel,sizeof(v->channel),"%s",item->channel);' in main_source
+assert 'sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
+assert 'sanitize_display_text(v->channel,sizeof(v->channel),item->channel);' in main_source
+assert "static void sanitize_display_text(" in main_source
+assert "if(c>=0x80 || c<0x20 || c==0x7f) continue;" in main_source
+assert "if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';" in main_source
 assert "clean_video_text" not in main_source
 assert "thumb_texture" in main_source and "draw_card_texture" in main_source
+assert "hero_texture" in main_source and "draw_texture_sized(fb,x+2,y+2,art_w-4,h-4,hero_texture)" in main_source
+assert "make_scaled_texture(decoded,width,height,388,216)" in main_source
+assert "THUMB_CACHE_MAGIC" in main_source and "thumbnail_cache_load(job.video_id" in main_source
+assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in main_source
+assert "float top=a+(b-a)*wx,bot=d+(e-d)*wx;" in main_source
+assert "thumbnail_cache_load" not in main_source[main_source.rindex("static void render(void)"):], "disk cache reads must stay out of render()"
 assert "rgb(14,16,21)" in main_source and "rgb(24,28,36)" in main_source
 assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
@@ -166,6 +175,11 @@ assert 'char body[65536]' not in update_worker_source
 worker_start = main_source.index("static void *thumbnail_worker_main")
 worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
 worker_source = main_source[worker_start:worker_end]
+assert "thumbnail_cache_load(job.video_id" in worker_source
+assert "thumbnail_cache_save(job.video_id,texture,hero_texture)" in worker_source
+assert "compact_stats(v->views,v->views_compact" in source
+assert "item->views_compact" in source and "item->published_compact" in source
+assert "draw_wrapped_clipped" not in source, "title wrapping must be prepared before render()"
 decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
 assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
 print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")

@@ -45,5 +45,10 @@ uint64_t smarttube_avplayer_http_size(const smarttube_avplayer_http_file_t *file
 int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file);
 
 int32_t smarttube_oauth_http_post(const char *url,const char *body,char *out,size_t out_cap,size_t *out_size,int32_t *http_status);
+/* Authenticated, bounded GET for the single read-only YouTube channel endpoint. */
+int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,size_t *out_size);
+int32_t smarttube_youtube_api_http_get(const char *url,const char *bearer_token,
+                                       char *out,size_t out_cap,size_t *out_size,
+                                       int32_t *http_status);
 
 #endif
