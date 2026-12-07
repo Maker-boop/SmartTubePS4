@@ -438,7 +438,11 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
         return rc;
     }
-    v->active=1;\n    avplayer_audio_start(v);\n    if(v->audio_error) snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",v->audio_error);\n    else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");\n    return 0;
+    v->active=1;
+    avplayer_audio_start(v);
+    if(v->audio_error) snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",v->audio_error);
+    else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");
+    return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
