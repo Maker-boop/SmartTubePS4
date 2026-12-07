@@ -25,6 +25,7 @@
 #include "release_metadata.h"
 #include "app_version.h"
 #include "google_oauth.h"
+#include "youtube_profile.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -88,6 +89,7 @@ static OrbisPthread g_thumb_thread;
 static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static OrbisPthreadMutex g_network_mutex;
 static int g_network_mutex_ready;
+static int g_profile_started;
 
 void smarttube_network_lock(void) { if(g_network_mutex_ready) (void)scePthreadMutexLock(&g_network_mutex); }
 void smarttube_network_unlock(void) { if(g_network_mutex_ready) (void)scePthreadMutexUnlock(&g_network_mutex); }
@@ -1180,9 +1182,16 @@ static void render(void) {
         const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Choose default playback resolution","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
         char update_value[64];
         st_oauth_snapshot_t oauth;
+        st_profile_snapshot_t profile;
+        char profile_value[96]="SIGNED IN";
         const char *oauth_value;
         smarttube_oauth_snapshot(&oauth);
+        smarttube_profile_snapshot(&profile);
         oauth_value=oauth.state==3?"SIGNED IN":(oauth.state==2?"ENTER CODE":(oauth.state==1?"SIGNING IN":"SETUP REQUIRED"));
+        if(oauth.state==3 && profile.state==1) snprintf(profile_value,sizeof(profile_value),"LOADING PROFILE...");
+        else if(oauth.state==3 && profile.state==2 && profile.channel_name[0])
+            snprintf(profile_value,sizeof(profile_value),"SIGNED IN AS %.72s",profile.channel_name);
+        else if(oauth.state==3 && profile.state<0) snprintf(profile_value,sizeof(profile_value),"SIGNED IN");
         const char *values[6];
         /* Populate the update label before exposing it through the values
            array.  The old order stored an uninitialized stack buffer pointer
@@ -1194,7 +1203,7 @@ static void render(void) {
         values[0]=g_safe_area_enabled?"ON":"OFF";
         values[1]=g_show_debug_hud?"ON":"OFF";
         values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p");
-        values[3]=oauth_value;
+        values[3]=oauth.state==3?profile_value:oauth_value;
         values[4]=update_value;
         values[5]=SMARTTUBE_APP_VERSION_TAG;
         int k;
@@ -1487,6 +1496,14 @@ int main(int argc,char **argv) {
             g_search_index=(g_search_index+1)%(int)(sizeof(g_searches)/sizeof(g_searches[0]));
             fetch_feed();
         }
+        if(!g_profile_started) {
+            st_oauth_snapshot_t profile_oauth;
+            smarttube_oauth_snapshot(&profile_oauth);
+            if(profile_oauth.state==3) {
+                (void)smarttube_profile_start();
+                g_profile_started=1;
+            }
+        }
         thumbnail_queue_visible();
         g_scroll=(g_selected/6)*6;
         render();
@@ -1499,6 +1516,7 @@ int main(int argc,char **argv) {
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_profile_shutdown();
     smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
