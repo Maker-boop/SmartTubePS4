@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 #include <orbis/Net.h>
+#include <orbis/_types/http.h>
 
 #include "feed.h"
 #include "innertube.h"
@@ -704,12 +705,22 @@ int32_t smarttube_release_asset_http_download(const char *url,
         release_stage_set(failure_stage, failure_stage_cap, "LENGTH");
         rc = sceHttpGetResponseContentLength(request_id, &content_len_type,
                                               &response_len_native);
-        response_len = (uint64_t)response_len_native;
         if (rc < 0) {
             result = rc;
             goto release_asset_done;
         }
-        if (response_len != expected_size) {
+        /* GitHub's CDN may use chunked transfer or omit Content-Length.
+           Only compare the header length when the PS4 HTTP API says it is
+           present. The verified stream reader still enforces exact byte
+           count, rejects trailing bytes, and checks the release SHA-256. */
+        if (content_len_type == ORBIS_HTTP_CONTENTLEN_EXIST) {
+            response_len = (uint64_t)response_len_native;
+            if (response_len != expected_size) {
+                result = -1;
+                goto release_asset_done;
+            }
+        } else if (content_len_type != ORBIS_HTTP_CONTENTLEN_NOT_FOUND &&
+                   content_len_type != ORBIS_HTTP_CONTENTLEN_CHUNK_ENC) {
             result = -1;
             goto release_asset_done;
         }
