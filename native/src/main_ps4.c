@@ -79,6 +79,7 @@ static int g_search_focus, g_search_overlay;
 static int g_keyboard_row, g_keyboard_col;
 static char g_search_text[128];
 static int g_setting_selected, g_safe_area_enabled=1, g_show_debug_hud=1, g_default_quality;
+static int g_oauth_page;
 static char g_custom_search[128];
 static thumbnail_queue_t g_thumb_queue;
 static OrbisPthreadMutex g_thumb_mutex;
@@ -1043,7 +1044,7 @@ static void render(void) {
                 xx+=widths[kc]+24;
             }
         }
-    } else if(g_search_index==13) {
+    } else if(g_search_index==13 && !g_oauth_page) {
         const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};
         const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Choose default playback resolution","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
         char update_value[64];
@@ -1096,26 +1097,36 @@ static void render(void) {
                 (void)draw_ellipsis(fb,main_x+1412-304,yy+31,values[k],2,pill_text,main_x+1412-34);
             }
         }
-        if(g_setting_selected==3) {
-            /* Dedicated activation banner sits between the last Settings row and
-               the fixed controller legend; keep the code clear of the footer. */
-            draw_round_rect(fb,main_x,876,1412,100,16,rgb(17,21,30));
-            draw_round_rect(fb,main_x,876,1412,1,1,rgb(55,65,82));
-            if(oauth.state==0) {
-                text(fb,main_x+20,886,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(205,214,228));
-                text(fb,main_x+20,914,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
-                text(fb,main_x+20,944,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
-            } else if(oauth.state==2) {
-                text(fb,main_x+20,884,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
-                text_clipped(fb,main_x+20,908,oauth.verification_url,2,rgb(132,238,180),main_x+1390);
-                text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
-                text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
-                text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
-            } else {
-                text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
-            }
-        } else if(g_setting_selected==4) {
-            text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
+    } else if(g_oauth_page) {
+        st_oauth_snapshot_t oauth;
+        const int panel_x=main_x+120, panel_w=1160;
+        smarttube_oauth_snapshot(&oauth);
+        text(fb,panel_x,142,"Google TV sign-in",4,rgb(245,248,255));
+        text(fb,panel_x,202,"Connect your YouTube account using Google's secure device page",2,rgb(147,160,180));
+        draw_round_rect(fb,panel_x,278,panel_w,570,24,rgb(24,28,36));
+        draw_round_rect(fb,panel_x,278,panel_w,2,2,rgb(55,65,82));
+        if(oauth.state==0) {
+            text(fb,panel_x+48,344,"SIGN-IN SETUP REQUIRED",3,rgb(255,205,120));
+            text(fb,panel_x+48,420,"Add your Google TV OAuth client config to:",2,rgb(205,214,228));
+            text(fb,panel_x+48,468,"/data/SmartTubePS4/oauth.json",3,rgb(245,248,255));
+            text(fb,panel_x+48,548,"Or place oauth.json on a USB drive at /mnt/usb0/oauth.json",2,rgb(147,160,180));
+            text(fb,panel_x+48,660,"Press O to return to Settings",2,rgb(205,214,228));
+        } else if(oauth.state==2) {
+            text(fb,panel_x+48,344,"1. OPEN THIS PAGE ON YOUR PHONE OR COMPUTER",2,rgb(147,160,180));
+            text_clipped(fb,panel_x+48,402,oauth.verification_url,3,rgb(132,238,180),panel_x+panel_w-48);
+            text(fb,panel_x+48,500,"2. ENTER THIS CODE",2,rgb(147,160,180));
+            text(fb,panel_x+48,554,oauth.user_code,7,rgb(255,255,255));
+            text(fb,panel_x+48,680,"Keep this screen open while Google verifies your sign-in.",2,rgb(205,214,228));
+        } else if(oauth.state==1) {
+            text(fb,panel_x+48,390,"WAITING FOR GOOGLE",3,rgb(132,238,180));
+            text_clipped(fb,panel_x+48,470,oauth.message,2,rgb(205,214,228),panel_x+panel_w-48);
+            text(fb,panel_x+48,680,"Complete the approval on your other device.",2,rgb(205,214,228));
+        } else if(oauth.state==3) {
+            text(fb,panel_x+48,390,"YOUTUBE ACCOUNT CONNECTED",3,rgb(132,238,180));
+            text_clipped(fb,panel_x+48,470,oauth.message,2,rgb(205,214,228),panel_x+panel_w-48);
+        } else {
+            text(fb,panel_x+48,390,"GOOGLE SIGN-IN",3,rgb(245,248,255));
+            text_clipped(fb,panel_x+48,470,oauth.message,2,rgb(205,214,228),panel_x+panel_w-48);
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
@@ -1132,14 +1143,16 @@ static void render(void) {
     draw_round_rect(fb,main_x,982,TV_CARD_X2+TV_CARD_WIDTH-TV_CARD_X0,1,1,rgb(38,43,54));
     draw_circle(fb,main_x+34,1009,13,rgb(255,78,69));
     text(fb,main_x+28,1000,"X",1,rgb(255,255,255));
-    text(fb,main_x+56,1000,"SELECT",1,rgb(205,214,228));
+    text(fb,main_x+56,1000,g_oauth_page?"REFRESH":"SELECT",1,rgb(205,214,228));
     draw_circle(fb,main_x+188,1009,13,rgb(91,111,143));
     text(fb,main_x+183,1000,"O",1,rgb(255,255,255));
     text(fb,main_x+210,1000,"BACK",1,rgb(205,214,228));
-    fill(fb,main_x+326,1002,10,2,rgb(255,78,69));
-    fill(fb,main_x+329,999,7,2,rgb(255,78,69));
-    fill(fb,main_x+332,996,2,3,rgb(255,78,69));
-    text(fb,main_x+348,1000,"SEARCH",1,rgb(205,214,228));
+    if(!g_oauth_page) {
+        fill(fb,main_x+326,1002,10,2,rgb(255,78,69));
+        fill(fb,main_x+329,999,7,2,rgb(255,78,69));
+        fill(fb,main_x+332,996,2,3,rgb(255,78,69));
+        text(fb,main_x+348,1000,"SEARCH",1,rgb(205,214,228));
+    }
     /* OAuth instructions already live in the dedicated Settings banner.  Do not
        echo that same message into the controller footer where it crowds the legend. */
     if(g_player_status[0] && g_search_index!=13)
@@ -1269,7 +1282,9 @@ int main(int argc,char **argv) {
 
         if(pressed&ORBIS_PAD_BUTTON_OPTIONS) running=0;
 
-        if(g_search_overlay) {
+        if(g_oauth_page) {
+            if(pressed&ORBIS_PAD_BUTTON_CIRCLE) g_oauth_page=0;
+        } else if(g_search_overlay) {
             if(nav_pressed&ORBIS_PAD_BUTTON_UP) search_move(0,-1);
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) search_move(0,1);
             if(nav_pressed&ORBIS_PAD_BUTTON_LEFT) search_move(-1,0);
@@ -1305,9 +1320,9 @@ int main(int argc,char **argv) {
                 else if(g_setting_selected==1)g_show_debug_hud=!g_show_debug_hud;
                 else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
                 else if(g_setting_selected==3) {
+                    g_oauth_page=1;
+                    g_player_status[0]='\\0';
                     (void)smarttube_oauth_start();
-                    { st_oauth_snapshot_t oauth; smarttube_oauth_snapshot(&oauth);
-                      snprintf(g_player_status,sizeof(g_player_status),"%s",oauth.message); }
                 }
                 else if(g_setting_selected==4) {
                     int download_ready;
@@ -1336,11 +1351,11 @@ int main(int argc,char **argv) {
             }
         }
 
-        if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
+        if((pressed&ORBIS_PAD_BUTTON_CIRCLE) && !g_oauth_page) {
             g_focus_sidebar=1;
             g_search_focus=0;
         }
-        if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {
+        if((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && !g_oauth_page) {
             if(g_search_overlay)g_search_overlay=0;else open_search_dialog();
             g_focus_sidebar=0;
             g_search_focus=0;
