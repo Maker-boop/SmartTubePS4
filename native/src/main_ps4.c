@@ -1087,7 +1087,7 @@ static void render(void) {
             if(oauth.state==0) {
                 text(fb,main_x,906,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(147,160,180));
                 text(fb,main_x,932,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
-                text(fb,main_x,958,"Format: {\\"client_id\\":\\"YOUR_CLIENT_ID\\",\\"client_secret\\":\\"YOUR_CLIENT_SECRET\\"}",1,rgb(147,160,180));
+                text(fb,main_x,958,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
             } else if(oauth.state==2) {
                 text(fb,main_x,906,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
                 text_clipped(fb,main_x,934,oauth.verification_url,2,rgb(132,238,180),main_x+1412);
@@ -1346,6 +1346,7 @@ int main(int argc,char **argv) {
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
     shutdown_video();
