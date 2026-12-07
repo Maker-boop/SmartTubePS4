@@ -119,6 +119,42 @@ static int valid_download_url(const char *url,const char *version) {
        version,version);
     return n>0 && (size_t)n<sizeof(expected) && strcmp(url,expected)==0;
 }
+
+static int parse_version_parts(const char *version, uint32_t parts[3]) {
+    const char *p=version;
+    int i;
+    if(!p||!*p) return 0;
+    for(i=0;i<3;i++) {
+        uint32_t value=0;
+        size_t digits=0;
+        while(*p>='0'&&*p<='9') {
+            unsigned d=(unsigned)(*p-'0');
+            if(value>(UINT32_MAX-d)/10u) return 0;
+            value=value*10u+d;
+            ++digits;
+            ++p;
+        }
+        if(!digits || (digits>1 && p[-(ptrdiff_t)digits]=='0')) return 0;
+        parts[i]=value;
+        if(i<2) {
+            if(*p!='.') return 0;
+            ++p;
+        }
+    }
+    return *p=='\\0';
+}
+
+int st_release_version_compare(const char *a, const char *b) {
+    uint32_t av[3],bv[3];
+    int i;
+    if(!parse_version_parts(a,av)||!parse_version_parts(b,bv)) return -2;
+    for(i=0;i<3;i++) {
+        if(av[i]<bv[i]) return -1;
+        if(av[i]>bv[i]) return 1;
+    }
+    return 0;
+}
+
 int st_release_metadata_parse(const char *json,size_t json_len,
                               st_release_metadata_t *out) {
     json_span_t root,tag,assets,asset,name,url,digest,size;
