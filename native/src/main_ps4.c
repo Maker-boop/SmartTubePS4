@@ -27,6 +27,7 @@
 #include "app_version.h"
 #include "google_oauth.h"
 #include "youtube_profile.h"
+#include "boot_log.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -579,8 +580,10 @@ static void *thumbnail_worker_main(void *unused) {
             }
             if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
+            smarttube_boot_log("[THUMB] texture generation begin id=%s decoded=%dx%d",job.video_id,width,height);
             uint32_t *texture=make_card_texture(decoded,width,height);
             uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
+            smarttube_boot_log("[THUMB] texture generation result card=%s hero=%s",texture?"ok":"failed",hero_texture?"ok":"failed");
             if(texture&&hero_texture)thumbnail_cache_save(job.video_id,texture,hero_texture);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
@@ -1479,6 +1482,7 @@ int main(int argc,char **argv) {
     uint32_t prev=0;
     (void)argc; (void)argv;
     setvbuf(stdout,NULL,_IONBF,0);
+    smarttube_boot_log("[BOOT] process start version=%s",SMARTTUBE_APP_VERSION);
     init_user();
     init_controller();
     if(scePthreadMutexInit(&g_network_mutex,NULL,"stb_http")!=0) {
@@ -1486,7 +1490,9 @@ int main(int argc,char **argv) {
         return 1;
     }
     g_network_mutex_ready=1;
+    smarttube_boot_log("[BOOT] restoring OAuth state");
     (void)smarttube_oauth_restore();
+    smarttube_boot_log("[BOOT] OAuth restore complete");
     if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
         fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
         shutdown_controller();
@@ -1637,6 +1643,7 @@ int main(int argc,char **argv) {
             st_oauth_snapshot_t profile_oauth;
             smarttube_oauth_snapshot(&profile_oauth);
             if(profile_oauth.state==3) {
+                smarttube_boot_log("[PROFILE] signed-in state detected; starting channel lookup");
                 (void)smarttube_profile_start();
                 g_profile_started=1;
             }
@@ -1653,6 +1660,7 @@ int main(int argc,char **argv) {
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_boot_log("[SHUTDOWN] stopping profile worker");
     smarttube_profile_shutdown();
     smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();
