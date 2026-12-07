@@ -21,6 +21,7 @@
 #include "player_view.h"
 #include "font_renderer.h"
 #include "release_metadata.h"
+#include "app_version.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -156,7 +157,7 @@ static void *update_check_worker(void *unused) {
     rc=smarttube_release_metadata_http_get(body,sizeof(body),&body_size,&http_status);
     scePthreadMutexUnlock(&g_network_mutex);
     if(rc==0 && st_release_metadata_parse(body,body_size,&release)) {
-        cmp=st_release_version_compare(release.version,"2.9.1");
+        cmp=st_release_version_compare(release.version,SMARTTUBE_APP_VERSION);
         scePthreadMutexLock(&g_thumb_mutex);
         if(cmp>0) snprintf(g_update_value,sizeof(g_update_value),"UPDATE v%s",release.version);
         else if(cmp==0) snprintf(g_update_value,sizeof(g_update_value),"UP TO DATE");
@@ -874,7 +875,7 @@ static void render(void) {
         char update_value[64];
         const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
                                g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
-                               "SETUP REQUIRED",update_value,"v2.9.1"};
+                               "SETUP REQUIRED",update_value,SMARTTUBE_APP_VERSION_TAG};
         scePthreadMutexLock(&g_thumb_mutex);
         snprintf(update_value,sizeof(update_value),"%s",g_update_value);
         if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
