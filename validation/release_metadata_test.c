@@ -17,7 +17,12 @@ int main(void) {
       "{\"tag_name\":\"v2.10.0\",\"assets\":[{\"name\":\"SmartTubePS4-v2.10.0.pkg\","
       "\"browser_download_url\":\"https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/SmartTubePS4-v2.10.0.pkg\","
       "\"digest\":\"sha256:bad\",\"size\":123456}]}";
-    const char *bad_tag = "{\"tag_name\":\"v2.1\",\"assets\":[]}";
+    const char *too_large =
+      "{\\"tag_name\\":\\"v2.10.0\\",\\"assets\\":[{\\"name\\":\\"SmartTubePS4-v2.10.0.pkg\\","
+      "\\"browser_download_url\\":\\"https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/SmartTubePS4-v2.10.0.pkg\\","
+      "\\"digest\\":\\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\\","
+      "\\"size\\":536870913}]}";
+    const char *bad_tag = "{\\"tag_name\\":\\"v2.1\\",\\"assets\\":[]}";
     const char *nested =
       "{\"tag_name\":\"v2.10.0\",\"draft\":false,\"assets\":[{\"uploader\":{\"login\":\"release-bot\"},"
       "\"labels\":[{\"name\":\"pkg\"}],\"name\":\"SmartTubePS4-v2.10.0.pkg\","
@@ -38,6 +43,7 @@ int main(void) {
     assert(!st_release_metadata_parse(bad_host,strlen(bad_host),&m));
     assert(!st_release_metadata_parse(bad_digest,strlen(bad_digest),&m));
     assert(!st_release_metadata_parse(bad_tag,strlen(bad_tag),&m));
+    assert(!st_release_metadata_parse(too_large,strlen(too_large),&m));
 
     assert(st_release_asset_url_allowed("https://github.com/Maker-boop/SmartTubePS4/releases/download/v2.10.0/file.pkg"));
     assert(st_release_asset_url_allowed("https://release-assets.githubusercontent.com/github-production-release-asset/123/file.pkg?token=abc"));
