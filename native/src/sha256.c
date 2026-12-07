@@ -79,5 +79,5 @@ void smarttube_sha256_hex(const uint8_t digest[32],char out[65]) {
     static const char hex[]="0123456789abcdef";
     unsigned i;
     for(i=0;i<32;i++) { out[i*2]=hex[digest[i]>>4]; out[i*2+1]=hex[digest[i]&15u]; }
-    out[64]='\\0';
+    out[64]='\0';
 }
