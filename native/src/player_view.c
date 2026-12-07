@@ -27,14 +27,17 @@ typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
 static void avplayer_event_callback(void *object,int32_t event,
                                     int32_t source_id,void *event_data) {
     player_view_t *v=(player_view_t *)object;
-    (void)event_data; /* Event payload ABI varies; never dereference blindly. */
     if(!v) return;
     v->event_count++;
     v->event_last=event;
     v->event_source_last=source_id;
+    v->event_data_last=(uintptr_t)event_data;
     if(event==SCE_AVPLAYER_STATE_READY) v->event_ready=1;
-    fprintf(stderr,"[AVPLAYER EVENT] event=%d source=%d count=%u\n",
-            event,source_id,v->event_count);
+    /* 0x20 warning, 0x30 encryption, 0x40 DRM error and any future
+       extended event are surfaced as warning/error events on the HUD. */
+    if(event>=0x20) v->event_error_count++;
+    fprintf(stderr,"[AVPLAYER EVENT] event=0x%X source=%d data=%p count=%u\n",
+            (unsigned)event,source_id,event_data,v->event_count);
 }
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
     void *memory=NULL;
