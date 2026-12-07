@@ -26,6 +26,9 @@ typedef struct player_view {
     int32_t start_error;
     int source_added, start_called, direct_path_mode;
     int active, visible, paused, last_error;
+    volatile int event_ready;
+    volatile int32_t event_last, event_source_last;
+    volatile uint32_t event_count;
     char status[128];
     int32_t (*pause_fn)(SceAvPlayerHandle);
     int32_t (*resume_fn)(SceAvPlayerHandle);
