@@ -14,6 +14,7 @@ assert "smarttube_network_lock(void)" in main and "smarttube_network_unlock(void
 assert "smarttube_oauth_snapshot(&oauth)" in main
 assert 'oauth.state==3?"SIGNED IN"' in main
 assert "smarttube_oauth_start();" in main
+assert "smarttube_oauth_shutdown();" in main
 assert "/data/SmartTubePS4/oauth.json" in main
 assert "/mnt/usb0/oauth.json" in main
 assert 'Format: {\\"client_id' in main
@@ -31,6 +32,9 @@ for error in ("authorization_pending", "slow_down", "access_denied", "expired_to
 assert "chmod(TOK,0600)" in oauth
 assert "refresh_token" in oauth and "device_code" in oauth
 assert "smarttube_oauth_http_post" in oauth
+assert "smarttube_oauth_shutdown" in oauth
+assert "s_cancel" in oauth
+assert "snprintf(id,ic,\"%s\",OAUTH_CLIENT_ID)" in oauth
 assert "$(BUILD_DIR)/google_oauth.o" in makefile
 assert "feature/google-device-oauth-config" in workflow
 assert "validation/google_oauth_source_test.py" in workflow
@@ -38,5 +42,6 @@ assert "smarttube_oauth_http_post" in transport
 assert "https://oauth2.googleapis.com/device/code" in transport
 assert "https://oauth2.googleapis.com/token" in transport
 assert "SetAutoRedirect" in transport
+assert "ssl_stage_init()" in transport and "http_stage_init()" in transport
 assert "ST_OAUTH_CODE_CAP" in header
 print("Google TV OAuth config import, device flow, token persistence, Settings UI, and build wiring checks passed.")
