@@ -240,7 +240,7 @@ static int nv12_to_argb(const uint8_t *src,const SceAvPlayerVideoEx *v,
     uint32_t visible_w,visible_h,aligned_h,y,x;
     uint64_t uv_offset;
     if(!src||!v||!dst||dw<=0||dh<=0||width==0||height==0||
-       width>4096||height>4096||pitch<width||pitch>16384||
+       width>4096||height>4096||(width&1u)||pitch<width||pitch>16384||
        v->luma_bit_depth!=8||v->chroma_bit_depth!=8)return -1;
     if(crop_l+crop_r>=width||crop_t+crop_b>=height)return -1;
     visible_w=width-crop_l-crop_r; visible_h=height-crop_t-crop_b;
@@ -299,6 +299,33 @@ int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int heigh
                 v->last_video_height=(uint32_t)height;got=1;
             }
         }
+    } else if(v->get_video_data_fn) {
+        SceAvPlayerFrameInfo frame;
+        SceAvPlayerVideoEx video;
+        size_t bytes=(size_t)width*(size_t)height*sizeof(uint32_t);
+        memset(&frame,0,sizeof(frame));
+        memset(&video,0,sizeof(video));
+        v->video_probe_calls++;
+        if(v->get_video_data_fn(v->handle,&frame)) {
+            video.width=frame.details.video.width;
+            video.height=frame.details.video.height;
+            video.pitch=(video.width+63u)&~63u;
+            video.luma_bit_depth=8;video.chroma_bit_depth=8;
+            v->video_probe_frames++;
+            v->probe_width=video.width;v->probe_height=video.height;
+            v->probe_pitch=video.pitch;v->probe_video_timestamp=frame.timeStamp;
+            if(!v->last_video_rgba||v->last_video_rgba_bytes!=bytes) {
+                free(v->last_video_rgba);
+                v->last_video_rgba=(uint32_t *)malloc(bytes);
+                v->last_video_rgba_bytes=v->last_video_rgba?bytes:0;
+            }
+            if(!v->last_video_rgba||nv12_to_argb(frame.pData,&video,v->last_video_rgba,width,height)<0)
+                v->video_output_error=-1;
+            else {
+                v->video_output_error=0;v->last_video_width=(uint32_t)width;
+                v->last_video_height=(uint32_t)height;got=1;
+            }
+        }
     }
     if(v->last_video_rgba && v->last_video_rgba_bytes==(size_t)width*(size_t)height*sizeof(uint32_t)) {
         memcpy(rgba,v->last_video_rgba,v->last_video_rgba_bytes);
@@ -315,7 +342,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
     if(!v||!url)return -1;
-    memset(v,0,sizeof(*v)); v->visible=1;
+    memset(v,0,sizeof(*v)); v->visible=1; v->audio_output_handle=-1;
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
     rc=sceSysmoduleLoadModule((uint16_t)ORBIS_SYSMODULE_AV_PLAYER);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYSMODULE LOAD ERROR: %d",rc); return rc; }
