@@ -414,6 +414,37 @@ static void draw_texture_sized(uint32_t *fb,int x,int y,int w,int h,const uint32
 static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
     draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
 }
+/* The selected card is enlarged from its worker-prepared texture.  Bilinear
+   sampling keeps the 1.05x focus zoom smooth without doing disk or network I/O. */
+static void draw_texture_bilinear(uint32_t *fb,int x,int y,int w,int h,
+                                  const uint32_t *src,int sw,int sh) {
+    int dx,dy;
+    if(!fb||!src||w<=0||h<=0||sw<=0||sh<=0)return;
+    for(dy=0;dy<h;dy++) {
+        float fy=((float)dy+0.5f)*(float)sh/(float)h-0.5f;
+        int y0,y1;float wy;
+        if(fy<0.0f)fy=0.0f;if(fy>(float)(sh-1))fy=(float)(sh-1);
+        y0=(int)fy;y1=y0+1<sh?y0+1:y0;wy=fy-(float)y0;
+        for(dx=0;dx<w;dx++) {
+            float fx=((float)dx+0.5f)*(float)sw/(float)w-0.5f;
+            int x0,x1,c;float wx;uint32_t out=OPAQUE;
+            if(fx<0.0f)fx=0.0f;if(fx>(float)(sw-1))fx=(float)(sw-1);
+            x0=(int)fx;x1=x0+1<sw?x0+1:x0;wx=fx-(float)x0;
+            for(c=0;c<3;c++) {
+                int shift=16-c*8;
+                float a=(float)((src[(size_t)y0*sw+x0]>>shift)&255u);
+                float b=(float)((src[(size_t)y0*sw+x1]>>shift)&255u);
+                float d=(float)((src[(size_t)y1*sw+x0]>>shift)&255u);
+                float e=(float)((src[(size_t)y1*sw+x1]>>shift)&255u);
+                float top=a+(b-a)*wx,bot=d+(e-d)*wx;
+                uint32_t channel=(uint32_t)(top+(bot-top)*wy+0.5f);
+                out|=channel<<(unsigned)shift;
+            }
+            if(x+dx>=0&&y+dy>=0&&x+dx<SCREEN_W&&y+dy<SCREEN_H)
+                fb[(size_t)(y+dy)*SCREEN_W+(size_t)(x+dx)]=out;
+        }
+    }
+}
 
 #define THUMB_CACHE_MAGIC "STBTHM1"
 #define THUMB_CACHE_CARD_BYTES ((size_t)TV_CARD_WIDTH*(size_t)TV_CARD_HEIGHT*sizeof(uint32_t))
@@ -1160,8 +1191,10 @@ static void render(void) {
                     if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
                     thumb=g_videos[idx].thumb_pixels;tw=g_videos[idx].thumb_w;th=g_videos[idx].thumb_h; texture=g_videos[idx].thumb_texture;
                     if(g_thumb_mutex_ready)scePthreadMutexUnlock(&g_thumb_mutex);
-                    if(texture)draw_card_texture(fb,ix+(iw-TV_CARD_WIDTH)/2,iy+(ih-TV_CARD_HEIGHT)/2,texture);
-                    else if(thumb)draw_thumbnail_scaled(fb,ix+1,iy+1,iw-2,ih-2,thumb,tw,th);
+                    if(texture) {
+                        if(selected)draw_texture_bilinear(fb,ix+1,iy+1,iw-2,ih-2,texture,TV_CARD_WIDTH,TV_CARD_HEIGHT);
+                        else draw_card_texture(fb,ix+(iw-TV_CARD_WIDTH)/2,iy+(ih-TV_CARD_HEIGHT)/2,texture);
+                    } else if(thumb)draw_thumbnail_scaled(fb,ix+1,iy+1,iw-2,ih-2,thumb,tw,th);
                     else {
                         draw_round_rect(fb,ix+1,iy+1,iw-2,ih-2,15,rgb(28,35,48));
                         draw_play_mark(fb,x+card_w/2,y+thumb_h/2,rgb(255,0,51));
