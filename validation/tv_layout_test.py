@@ -228,3 +228,7 @@ assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source
 assert "draw_texture_bilinear(fb,ix+1,iy+1,iw-2,ih-2" in source
 assert "rows_to_draw=hero?1:2;" in source
 assert "hero?420:shelf_y[row]" in source
+
+assert "draw_translucent_round_rect(fb,bx,by,bw,28,14,rgb(0,0,0),210)" in source
+assert "cx*cx+cy*cy>=corner*corner" in source[source.index("static void draw_card_texture"):source.index("static void draw_texture_bilinear")]
+assert "draw_texture_bilinear" in source and "font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52" in source
