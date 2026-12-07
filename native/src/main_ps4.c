@@ -1605,11 +1605,7 @@ int main(int argc,char **argv) {
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
             if(pressed&ORBIS_PAD_BUTTON_CROSS && g_video_count>0)
                 (void)launch_selected_video();
-            if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
-                /* Square is a direct test shortcut; Cross uses the selected card
-                   but both exercise the same packaged MP4 source. */
-                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
-            }
+            /* Square is intentionally not a local-media test shortcut. */
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
