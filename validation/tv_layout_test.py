@@ -51,6 +51,13 @@ manifest = ET.parse("pkg.gp4").getroot()
 asset_paths = {node.attrib.get("targ_path") for node in manifest.findall("./files/file")}
 assert "assets/Roboto.ttf" in asset_paths
 assert "assets/Roboto-OFL.txt" in asset_paths
+assert "assets/test.mp4" not in asset_paths
+assert "test.mp4" not in Path("Makefile").read_text(encoding="utf-8")
+assert "test.mp4" not in Path(".github/workflows/build.yml").read_text(encoding="utf-8")
+assert "content_len_type == ST_HTTP_CONTENTLEN_EXIST" in transport
+assert "ST_HTTP_CONTENTLEN_NOT_FOUND" in transport
+assert "ST_HTTP_CONTENTLEN_CHUNK_ENC" in transport
+assert "st_update_download_verified(release_http_stream_read" in transport
 
 # The navigation must move in three-column rows, not the former four-column grid.
 assert "g_selected>=3) g_selected-=3" in source
@@ -62,9 +69,6 @@ assert "g_selected%3<2" in source
 assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
 assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
 
-# Preserve the existing Cross selected-card and Square direct-test launch hooks.
-assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
-assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 21px Roboto size.
 assert "g_videos[idx].title_lines[0]" in source and "g_videos[idx].title_lines[1]" in source
@@ -144,8 +148,6 @@ assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "draw_round_rect(fb,main_x,982" in source
 assert "draw_round_rect(fb,main_x,yy,1412,88,16" in source
 assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
-assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
-assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 print("Premium 1080p UI redesign checks passed.")
 
 # Cinema UI polish regressions
