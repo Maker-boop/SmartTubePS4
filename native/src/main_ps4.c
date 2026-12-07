@@ -401,9 +401,18 @@ static void *thumbnail_worker_main(void *unused) {
         scePthreadMutexUnlock(&g_thumb_mutex);
         if(!have_job) { (void)sceKernelUsleep(12000); continue; }
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
-        if(encoded &&
-           thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
-           smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height)==0) {
+        if(encoded) {
+            int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
+            int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
+            if(decoded_ok!=0) {
+                char fallback_url[INNERTUBE_THUMBNAIL_CAP];
+                encoded_size=0;
+                (void)snprintf(fallback_url,sizeof(fallback_url),
+                    "https://i.ytimg.com/vi/%s/mqdefault.jpg",job.video_id);
+                if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                    decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+            }
+            if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
             scePthreadMutexLock(&g_thumb_mutex);
@@ -415,6 +424,7 @@ static void *thumbnail_worker_main(void *unused) {
             }
             free(texture);
             scePthreadMutexUnlock(&g_thumb_mutex);
+            }
         }
         if(decoded) smarttube_thumbnail_free(decoded);
         free(encoded);
@@ -446,7 +456,7 @@ static void thumbnail_queue_visible(void) {
     for(i=first;i<g_video_count && i<first+THUMBNAIL_VISIBLE_COUNT;i++) {
         char url[INNERTUBE_THUMBNAIL_CAP];
         if(g_videos[i].thumb_pixels) continue;
-        (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/mqdefault.jpg",g_videos[i].id);
+        (void)snprintf(url,sizeof(url),"https://i.ytimg.com/vi/%s/maxresdefault.jpg",g_videos[i].id);
         (void)thumbnail_queue_push(&g_thumb_queue,g_videos[i].id,url);
     }
     scePthreadMutexUnlock(&g_thumb_mutex);
@@ -568,6 +578,26 @@ static int init_video(void) {
     return 0;
 }
 
+/* Normalize YouTube text for the bundled ASCII-oriented TV font. */
+static void sanitize_display_text(char *out,size_t cap,const char *in) {
+    size_t n=0;
+    int pending_space=0;
+    if(!out||cap==0)return;
+    out[0]='\\0';
+    if(!in)return;
+    while(*in && n+1<cap) {
+        unsigned char c=(unsigned char)*in++;
+        if(c>=0x80 || c<0x20 || c==0x7f) continue;
+        if(c==' ' || c=='\\t') { if(n)pending_space=1; continue; }
+        if(c=='#' && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
+        if(pending_space && n && out[n-1]!=' ' && n+1<cap) out[n++]=' ';
+        pending_space=0;
+        out[n++]=(char)c;
+    }
+    while(n && out[n-1]==' ')--n;
+    out[n]='\\0';
+}
+
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
     int i;
@@ -582,8 +612,8 @@ static int add_video(const innertube_video_t *item) {
     v=&g_videos[g_video_count++];
     memset(v,0,sizeof(*v));
     snprintf(v->id,sizeof(v->id),"%s",item->video_id);
-    snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");
-    snprintf(v->channel,sizeof(v->channel),"%s",item->channel);
+    sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");
+    sanitize_display_text(v->channel,sizeof(v->channel),item->channel);
     snprintf(v->views,sizeof(v->views),"%s",item->view_count);
     snprintf(v->published_time,sizeof(v->published_time),"%s",item->published_time);
     snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
