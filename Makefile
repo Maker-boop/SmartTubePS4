@@ -8,11 +8,11 @@ BIN_DIR := $(TOOLCHAIN)/bin/linux
 BUILD_DIR := build
 FSELF := $(firstword $(wildcard .tools/create-fself) $(wildcard $(TOOLCHAIN)/bin/linux/create-fself))
 MODULE_SRC := $(firstword $(wildcard $(TOOLCHAIN)/bin/data/modules) $(wildcard $(TOOLCHAIN)/src/modules) $(wildcard $(TOOLCHAIN)/samples/hello_world/sce_module))
-OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o
+OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o $(BUILD_DIR)/font_renderer.o
 ELF := $(BUILD_DIR)/smarttube_ps4.elf
 CC := clang
 LD := ld.lld
-LIBS := -lc -lkernel -lSceSysmodule -lSceUserService -lSceVideoOut -lScePad -lSceAudioOut -lSceImeDialog -lSceNet -lSceSsl -lSceHttp
+LIBS := -lc -lkernel -lSceSysmodule -lSceUserService -lSceVideoOut -lScePad -lSceAudioOut -lSceImeDialog -lSceNet -lSceSsl -lSceHttp -lm
 AVPLAYER_LIBS := -lSceAvPlayer
 CFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
@@ -58,7 +58,7 @@ assets/test.mp4: assets/test.mp4.b64
 	head -c 2494 $@.full > $@
 	rm -f $@.full
 	test -s $@
-$(CONTENT_ID).pkg: eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc.prx sce_module/libSceFios2.prx assets/test.mp4 pkg.gp4
+$(CONTENT_ID).pkg: eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc.prx sce_module/libSceFios2.prx assets/test.mp4 assets/Roboto.ttf assets/Roboto-OFL.txt pkg.gp4
 	$(BIN_DIR)/PkgTool.Core pkg_build pkg.gp4 .
 clean:
 	rm -rf $(BUILD_DIR) eboot.bin $(CONTENT_ID).pkg pkg.gp4.tmp

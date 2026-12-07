@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Static geometry and controller regression checks for the PS4 TV layout."""
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+source = Path("native/src/main_ps4.c").read_text(encoding="utf-8")
+
+def macro(name):
+    match = re.search(r"^#define " + re.escape(name) + r" (.+)$", source, re.M)
+    assert match, f"missing layout constant: {name}"
+    return int(match.group(1), 0)
+
+assert macro("SCREEN_W") == 1920
+assert macro("SCREEN_H") == 1080
+assert macro("TV_SAFE_HORIZONTAL") == 64
+assert macro("TV_SAFE_VERTICAL") == 44
+assert macro("TV_SIDEBAR_WIDTH") == 380
+assert macro("TV_CARD_WIDTH") == 430
+assert macro("TV_CARD_HEIGHT") == 242
+assert macro("TV_CARD_GAP") == 32
+
+# Evaluate the intended three-column geometry independently of the C preprocessor.
+sidebar = macro("TV_SIDEBAR_WIDTH")
+safe_x = macro("TV_SAFE_HORIZONTAL")
+card_w = macro("TV_CARD_WIDTH")
+gap = macro("TV_CARD_GAP")
+x0 = sidebar + safe_x
+x1 = x0 + card_w + gap
+x2 = x1 + card_w + gap
+assert (x0, x1, x2) == (444, 906, 1368)
+assert x2 + card_w <= macro("SCREEN_W") - safe_x
+
+row_start = macro("TV_SIDEBAR_ROW_START")
+row_step = macro("TV_SIDEBAR_ROW_STEP")
+row_height = macro("TV_SIDEBAR_ROW_HEIGHT")
+assert row_start + 13 * row_step + row_height <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
+footer = macro("TV_FOOTER_Y")
+assert footer + 54 <= macro("SCREEN_H") - macro("TV_SAFE_VERTICAL")
+# Derive the second shelf's actual y-coordinate instead of relying on a stale constant.
+shelf_match = re.search(r"const int shelf_y\[2\]=\{(\d+),(\d+)\};", source)
+assert shelf_match, "missing two-row shelf geometry"
+shelf_y = [int(shelf_match.group(1)), int(shelf_match.group(2))]
+assert shelf_y[1] - shelf_y[0] >= macro("TV_CARD_HEIGHT") + 150, "shelves are too close for two-line titles and metadata"
+shelf_bottom_meta = shelf_y[1] + macro("TV_CARD_HEIGHT") + 76 + 18
+assert shelf_bottom_meta <= footer, "bottom card metadata collides with the footer"
+
+# The GP4 manifest must be valid XML; literal backslash-n escapes break packaging.
+manifest = ET.parse("pkg.gp4").getroot()
+asset_paths = {node.attrib.get("targ_path") for node in manifest.findall("./files/file")}
+assert "assets/Roboto.ttf" in asset_paths
+assert "assets/Roboto-OFL.txt" in asset_paths
+
+# The navigation must move in three-column rows, not the former four-column grid.
+assert "g_selected>=3) g_selected-=3" in source
+assert "g_selected+3<g_video_count) g_selected+=3" in source
+assert "g_selected%3==0" in source
+assert "g_selected%3<2" in source
+
+# Search is reachable with Triangle even from the player sub-view.
+assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
+assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
+
+# Preserve the existing Cross selected-card and Square direct-test launch hooks.
+assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
+assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
+
+# Long titles must wrap within a 430px card at the 21px Roboto size.
+assert "g_videos[idx].title,64,2,2" in source
+assert "g_search_index>=8&&g_search_index<=12" in source
+assert "draw_card_metadata" in source and "draw_circle(fb,cursor+5,y+7,2,c)" in source
+assert "pixel(fb,cx-4,cy+16,face)" in source, "empty-state cloud should have a sad face"
+assert "draw_nav_icon(fb,68,yy+13,col,fg)" in source
+print("PS4 1080p safe-area, three-column geometry, metadata, empty state, navigation, and player-hook checks passed.")
+
+# UI polish regressions
+assert "g_search_index==13" in source
+assert "g_search_index>=8&&g_search_index<=12" in source
+assert "g_search_overlay" in source and "search_activate" in source
+assert 'text(fb,164,105,"SEARCH"' not in source
+assert 'text(fb,337,105,"PROFILE"' not in source
+assert "compact_stats" in source and "draw_ellipsis" in source
+assert "y+line*28" in source
+assert "g_show_debug_hud" in source and "g_default_quality" in source
+print("PS4 TV UI polish regression checks passed.")
+
+# Premium 1080p redesign checks: font assets, hierarchy, theme, hero, and unified footer.
+assert '#include "font_renderer.h"' in source
+assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
+assert "draw_ambient_glow(fb)" not in source
+assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
+assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
+assert "font_renderer_measure(chunk,px)>available" in source
+assert "rgb(15,17,21)" in source and "rgb(26,29,36)" in source
+assert "rgb(255,78,69)" in source and "rgb(35,43,59)" in source
+assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "#define STB_TRUETYPE_IMPLEMENTATION" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "static const uint8_t font[44][5]" not in source
+assert "TV_FOOTER_Y + 54" in source
+assert "stb_truetype.h" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert 'assets/Roboto.ttf' in Path("pkg.gp4").read_text(encoding="utf-8")
+assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
+assert "draw_round_rect(fb,main_x,982" in source
+assert "draw_round_rect(fb,main_x,yy,1412,76,16" in source
+assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
+assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
+assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
+print("Premium 1080p UI redesign checks passed.")
+
+# Cinema UI polish regressions
+main_source = source
+assert "const int shelf_y[2]={226,640};" in main_source
+assert 'snprintf(v->title,sizeof(v->title),"%s",item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
+assert 'snprintf(v->channel,sizeof(v->channel),"%s",item->channel);' in main_source
+assert "clean_video_text" not in main_source
+assert "thumb_texture" in main_source and "draw_card_texture" in main_source
+assert "rgb(15,17,21)" in main_source and "rgb(26,29,36)" in main_source
+assert "kw=88,gap=9" in main_source
+assert "selected?rgb(245,248,255)" in main_source
+font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
+assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
+worker_start = main_source.index("static void *thumbnail_worker_main")
+worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
+worker_source = main_source[worker_start:worker_end]
+decode_publish = worker_source[worker_source.index("smarttube_thumbnail_decode_jpeg"): ]
+assert decode_publish.index("make_card_texture(decoded,width,height)") < decode_publish.index("scePthreadMutexLock(&g_thumb_mutex)"), "thumbnail texture scaling must not hold the shared render mutex"
+print("Cinema UI spacing, original text preservation, larger type, focus frame, compact keyboard, and thumbnail texture cache checks passed.")
