@@ -67,6 +67,7 @@ typedef struct {
  char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
  uint8_t *thumb_pixels; int thumb_w, thumb_h;
  uint32_t *thumb_texture;
+ uint32_t *hero_texture;
 } VideoItem;
 static VideoItem g_videos[MAX_VIDEOS];
 static innertube_result_t g_results;
@@ -362,22 +363,44 @@ static void start_update_download(void) {
 
 static void fetch_feed(void);
 static void render(void);
-static uint32_t *make_card_texture(const uint8_t *rgba,int sw,int sh) {
+static uint32_t *make_scaled_texture(const uint8_t *rgba,int sw,int sh,int dw,int dh) {
     uint32_t *out; int x,y;
-    if(!rgba||sw<=0||sh<=0)return NULL;
-    out=(uint32_t *)malloc((size_t)TV_CARD_WIDTH*(size_t)TV_CARD_HEIGHT*sizeof(uint32_t));
+    if(!rgba||sw<=0||sh<=0||dw<=0||dh<=0)return NULL;
+    out=(uint32_t *)malloc((size_t)dw*(size_t)dh*sizeof(uint32_t));
     if(!out)return NULL;
-    for(y=0;y<TV_CARD_HEIGHT;y++)for(x=0;x<TV_CARD_WIDTH;x++) {
-        int sx=(x*sw)/TV_CARD_WIDTH,sy=(y*sh)/TV_CARD_HEIGHT;
-        const uint8_t *p=rgba+((size_t)sy*(size_t)sw+(size_t)sx)*4u;
-        out[(size_t)y*TV_CARD_WIDTH+(size_t)x]=0x80000000u|((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|(uint32_t)p[2];
+    for(y=0;y<dh;y++) {
+        float fy=((float)y+0.5f)*(float)sh/(float)dh-0.5f;
+        int y0=(int)fy; float wy=fy-(float)y0;
+        if(y0<0){y0=0;wy=0.0f;} if(y0>=sh-1){y0=sh-1;wy=0.0f;}
+        for(x=0;x<dw;x++) {
+            float fx=((float)x+0.5f)*(float)sw/(float)dw-0.5f;
+            int x0=(int)fx; float wx=fx-(float)x0;
+            int x1,y1,c; uint32_t channels[3];
+            if(x0<0){x0=0;wx=0.0f;} if(x0>=sw-1){x0=sw-1;wx=0.0f;}
+            x1=x0+1<sw?x0+1:x0; y1=y0+1<sh?y0+1:y0;
+            for(c=0;c<3;c++) {
+                float a=(float)rgba[((size_t)y0*sw+x0)*4u+(size_t)c];
+                float b=(float)rgba[((size_t)y0*sw+x1)*4u+(size_t)c];
+                float d=(float)rgba[((size_t)y1*sw+x0)*4u+(size_t)c];
+                float e=(float)rgba[((size_t)y1*sw+x1)*4u+(size_t)c];
+                float top=a+(b-a)*wx,bot=d+(e-d)*wx;
+                channels[c]=(uint32_t)(top+(bot-top)*wy+0.5f);
+            }
+            out[(size_t)y*dw+(size_t)x]=0x80000000u|(channels[0]<<16)|(channels[1]<<8)|channels[2];
+        }
     }
     return out;
 }
-static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
+static uint32_t *make_card_texture(const uint8_t *rgba,int sw,int sh) {
+    return make_scaled_texture(rgba,sw,sh,TV_CARD_WIDTH,TV_CARD_HEIGHT);
+}
+static void draw_texture_sized(uint32_t *fb,int x,int y,int w,int h,const uint32_t *texture) {
     int row;
-    if(!fb||!texture||x<0||y<0||x+TV_CARD_WIDTH>SCREEN_W||y+TV_CARD_HEIGHT>SCREEN_H)return;
-    for(row=0;row<TV_CARD_HEIGHT;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*TV_CARD_WIDTH,(size_t)TV_CARD_WIDTH*sizeof(uint32_t));
+    if(!fb||!texture||x<0||y<0||w<=0||h<=0||x+w>SCREEN_W||y+h>SCREEN_H)return;
+    for(row=0;row<h;row++)memcpy(fb+(size_t)(y+row)*SCREEN_W+(size_t)x,texture+(size_t)row*w,(size_t)w*sizeof(uint32_t));
+}
+static void draw_card_texture(uint32_t *fb,int x,int y,const uint32_t *texture) {
+    draw_texture_sized(fb,x,y,TV_CARD_WIDTH,TV_CARD_HEIGHT,texture);
 }
 
 static int thumbnail_fetch_locked(const char *url,uint8_t *encoded,size_t cap,size_t *size) {
@@ -415,14 +438,17 @@ static void *thumbnail_worker_main(void *unused) {
             if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
+            uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
                     g_videos[i].thumb_pixels=decoded; g_videos[i].thumb_w=width; g_videos[i].thumb_h=height;
-                    g_videos[i].thumb_texture=texture; texture=NULL; decoded=NULL; break;
+                    g_videos[i].thumb_texture=texture; texture=NULL;
+                    if(i==0){g_videos[i].hero_texture=hero_texture;hero_texture=NULL;}
+                    decoded=NULL; break;
                 }
             }
-            free(texture);
+            free(texture); free(hero_texture);
             scePthreadMutexUnlock(&g_thumb_mutex);
             }
         }
@@ -470,7 +496,7 @@ static void thumbnail_worker_stop(void) {
     }
     if(g_thumb_mutex_ready) {
         scePthreadMutexLock(&g_thumb_mutex);
-        for(i=0;i<g_video_count;i++) { smarttube_thumbnail_free(g_videos[i].thumb_pixels); free(g_videos[i].thumb_texture); g_videos[i].thumb_pixels=NULL; g_videos[i].thumb_texture=NULL; }
+        for(i=0;i<g_video_count;i++) { smarttube_thumbnail_free(g_videos[i].thumb_pixels); free(g_videos[i].thumb_texture); free(g_videos[i].hero_texture); g_videos[i].thumb_pixels=NULL; g_videos[i].thumb_texture=NULL; g_videos[i].hero_texture=NULL; }
         scePthreadMutexUnlock(&g_thumb_mutex);
         (void)scePthreadMutexDestroy(&g_thumb_mutex);
         g_thumb_mutex_ready=0;
@@ -647,7 +673,8 @@ static void fetch_feed(void) {
         for(old=0;old<g_video_count;old++) {
             smarttube_thumbnail_free(g_videos[old].thumb_pixels);
             free(g_videos[old].thumb_texture);
-            g_videos[old].thumb_pixels=NULL; g_videos[old].thumb_texture=NULL;
+            free(g_videos[old].hero_texture);
+            g_videos[old].thumb_pixels=NULL; g_videos[old].thumb_texture=NULL; g_videos[old].hero_texture=NULL;
         }
         g_video_count=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
@@ -882,11 +909,11 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(38,43,54));
     draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,28,36));
     if(g_video_count>0) {
-        const uint8_t *thumb=NULL;int tw=0,th=0;
+        const uint32_t *hero_texture=NULL;
         if(g_thumb_mutex_ready)scePthreadMutexLock(&g_thumb_mutex);
-        thumb=g_videos[0].thumb_pixels;tw=g_videos[0].thumb_w;th=g_videos[0].thumb_h;
+        hero_texture=g_videos[0].hero_texture;
         if(g_thumb_mutex_ready)scePthreadMutexUnlock(&g_thumb_mutex);
-        if(thumb)draw_thumbnail_scaled(fb,x+2,y+2,art_w-4,h-4,thumb,tw,th);
+        if(hero_texture)draw_texture_sized(fb,x+2,y+2,art_w-4,h-4,hero_texture);
         else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
     } else draw_round_rect(fb,x+2,y+2,art_w-4,h-4,16,rgb(28,35,48));
     for(i=0;i<190;i++) {
