@@ -63,8 +63,8 @@
 #define VIDEO_ASPECT_RATIO_16_9 0
 
 typedef struct {
- char id[32]; char title[TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
- char views[INNERTUBE_STAT_CAP]; char published_time[INNERTUBE_STAT_CAP]; char duration[INNERTUBE_DURATION_CAP];
+ char id[32]; char title[TITLE_CAPACITY]; char title_lines[2][TITLE_CAPACITY]; char channel[INNERTUBE_CHANNEL_CAP];
+ char views[INNERTUBE_STAT_CAP]; char views_compact[64]; char published_time[INNERTUBE_STAT_CAP]; char published_compact[48]; char duration[INNERTUBE_DURATION_CAP];
  char thumbnail_url[INNERTUBE_THUMBNAIL_CAP];
  uint8_t *thumb_pixels; int thumb_w, thumb_h;
  uint32_t *thumb_texture;
@@ -706,6 +706,52 @@ static void sanitize_display_text(char *out,size_t cap,const char *in) {
     out[n]='\\0';
 }
 
+static void compact_stats(const char *src,char *out,size_t cap,int published);
+static void layout_video_text(VideoItem *v) {
+    const char *p=v->title;
+    int line;
+    for(line=0;line<2;line++) {
+        char candidate[TITLE_CAPACITY];
+        int n=0,last_space=-1;
+        candidate[0]='\0';
+        while(p[n] && n<64 && n<(int)sizeof(candidate)-5) {
+            candidate[n]=p[n];candidate[n+1]='\0';
+            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH) {
+                if(last_space>0)n=last_space;
+                break;
+            }
+            if(p[n]==' ')last_space=n;
+            ++n;
+        }
+        if(p[n] && n>=64 && last_space>0)n=last_space;
+        while(n>0 && p[n-1]==' ')--n;
+        if(n<=0 && *p)n=1;
+        if(line==1 && p[n]) {
+            while(n>0) {
+                memcpy(candidate,p,(size_t)n);candidate[n]='\0';
+                if(strlen(candidate)+3<sizeof(candidate))strcat(candidate,"...");
+                if(font_renderer_measure(candidate,24)<=TV_CARD_WIDTH)break;
+                if(last_space>0 && n>last_space)n=last_space;
+                else --n;
+            }
+            if(n>0) {
+                memcpy(v->title_lines[line],p,(size_t)n);
+                v->title_lines[line][n]='\0';
+                strncat(v->title_lines[line],"...",sizeof(v->title_lines[line])-strlen(v->title_lines[line])-1);
+            }
+            break;
+        }
+        if(n>0) {
+            memcpy(v->title_lines[line],p,(size_t)n);
+            v->title_lines[line][n]='\0';
+        }
+        p+=n;
+        while(*p==' ')++p;
+    }
+    compact_stats(v->views,v->views_compact,sizeof(v->views_compact),0);
+    compact_stats(v->published_time,v->published_compact,sizeof(v->published_compact),1);
+}
+
 static int add_video(const innertube_video_t *item) {
     VideoItem *v;
     int i;
@@ -726,6 +772,7 @@ static int add_video(const innertube_video_t *item) {
     snprintf(v->published_time,sizeof(v->published_time),"%s",item->published_time);
     snprintf(v->duration,sizeof(v->duration),"%s",item->duration);
     snprintf(v->thumbnail_url,sizeof(v->thumbnail_url),"%s",item->thumbnail_url);
+    layout_video_text(v);
     return 1;
 }
 /* Cross opens the packaged, known-good local H.264/AAC test clip in
@@ -840,9 +887,8 @@ static void compact_stats(const char *src,char *out,size_t cap,int published) {
     }
 }
 static void draw_card_metadata(uint32_t *fb,int x,int y,const VideoItem *item,int right) {
-    char views[64],date[48];const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(150,150,150);
-    compact_stats(item->views,views,sizeof(views),0);compact_stats(item->published_time,date,sizeof(date),1);
-    parts[0]=item->channel;parts[1]=views;parts[2]=date;
+    const char *parts[3];int i,cursor=x,w;uint32_t c=rgb(150,150,150);
+    parts[0]=item->channel;parts[1]=item->views_compact;parts[2]=item->published_compact;
     for(i=0;i<3;i++){if(!parts[i][0]||cursor>=right)continue;
         if(i){draw_circle(fb,cursor+5,y+7,2,c);cursor+=14;}
         w=draw_ellipsis(fb,cursor,y,parts[i],1,c,right);cursor+=w;if(cursor>=right)break;}
@@ -986,7 +1032,7 @@ static void draw_pill(uint32_t *fb,int x,int y,int w,int h,uint32_t fill_color,
 }
 static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     const int art_w=392;
-    char views[64],published[48];
+    const char *views,*published;
     int i;
     draw_round_rect(fb,x,y,w,h,18,(g_selected==0&&!g_focus_sidebar)?rgb(255,78,69):rgb(38,43,54));
     draw_round_rect(fb,x+2,y+2,w-4,h-4,16,rgb(24,28,36));
@@ -1007,8 +1053,8 @@ static void draw_hero_banner(uint32_t *fb,int x,int y,int w,int h) {
     text(fb,x+art_w+58,y+30,"FEATURED",1,rgb(255,112,104));
     if(g_video_count>0) {
         draw_ellipsis(fb,x+art_w+42,y+68,g_videos[0].title,3,rgb(248,250,255),x+w-28);
-        compact_stats(g_videos[0].views,views,sizeof(views),0);
-        compact_stats(g_videos[0].published_time,published,sizeof(published),1);
+        views=g_videos[0].views_compact;
+        published=g_videos[0].published_compact;
         draw_pill(fb,x+art_w+42,y+130,190,34,rgb(24,28,36),rgb(48,59,77));
         text_clipped(fb,x+art_w+56,y+138,g_videos[0].channel,1,rgb(225,231,241),x+w-24);
         draw_pill(fb,x+art_w+244,y+130,170,34,rgb(24,28,36),rgb(48,59,77));
@@ -1146,8 +1192,10 @@ static void render(void) {
                     } else draw_pill(fb,bx,by,bw,28,rgb(15,17,21),rgb(65,76,96));
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
-                draw_wrapped_clipped(fb,x,y+thumb_h+16,g_videos[idx].title,64,2,2,
-                                      rgb(242,245,251),x+card_w);
+                text_clipped(fb,x,y+thumb_h+16,g_videos[idx].title_lines[0],2,
+                             rgb(242,245,251),x+card_w);
+                text_clipped(fb,x,y+thumb_h+44,g_videos[idx].title_lines[1],2,
+                             rgb(242,245,251),x+card_w);
                 if(g_videos[idx].channel[0]||g_videos[idx].views[0]||g_videos[idx].published_time[0])
                     draw_card_metadata(fb,x,y+thumb_h+76,&g_videos[idx],x+card_w);
             }
