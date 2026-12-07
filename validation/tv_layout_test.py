@@ -148,9 +148,15 @@ assert "kw=88,gap=9" in main_source
 assert "selected?rgb(245,248,255)" in main_source
 font_source = Path("native/src/font_renderer.c").read_text(encoding="utf-8")
 assert "g_font_sizes[FONT_SIZE_COUNT]={18,24,34,44}" in font_source
-assert 'text(fb,main_x+22,yy+7,labels[k],3' in source
-assert 'text_clipped(fb,main_x+22,yy+49,descriptions[k],2' in source
+assert 'text_clipped(fb,main_x+22,yy+5,labels[k],4' in source
+assert 'text_clipped(fb,main_x+22,yy+49,descriptions[k],3' in source
 assert 'draw_ellipsis(fb,main_x+1412-304,yy+26,values[k],2' in source
+update_worker_start = source.index("static void *update_check_worker")
+update_worker_end = source.index("static void start_update_check", update_worker_start)
+update_worker_source = source[update_worker_start:update_worker_end]
+assert 'body=(char *)malloc(65536u);' in update_worker_source
+assert 'free(body);' in update_worker_source
+assert 'char body[65536]' not in update_worker_source
 worker_start = main_source.index("static void *thumbnail_worker_main")
 worker_end = main_source.index("static int thumbnail_worker_start", worker_start)
 worker_source = main_source[worker_start:worker_end]
