@@ -9,6 +9,7 @@
 #include "google_oauth.h"
 #include "ps4_http_transport.h"
 #include "thumbnail_decode.h"
+#include "boot_log.h"
 #define YT_CHANNEL_URL "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
 #define YT_PROFILE_RESPONSE_CAP 65536u
 #define YT_AVATAR_ENCODED_CAP (512u * 1024u)
@@ -23,6 +24,10 @@ static volatile int s_cancel;
 static st_profile_snapshot_t s_profile={0,"",NULL,0,0};
 static uint8_t *s_avatar_pixels;
 static int s_avatar_width,s_avatar_height;
+/* Render snapshots may outlive the profile mutex unlock. Retain replaced
+   avatar buffers until shutdown instead of freeing memory another frame may read. */
+static uint8_t *s_retired_avatar_pixels[8];
+static unsigned s_retired_avatar_count;
 static void profile_set(int state,const char *name){
     if(s_mutex_ready)(void)scePthreadMutexLock(&s_mutex);
     s_profile.state=state;
@@ -66,16 +71,20 @@ static int load_cached_avatar(uint8_t **pixels,int *width,int *height){
     if(fseek(f,0,SEEK_END)!=0||(len=ftell(f))<=0||len>(long)YT_AVATAR_ENCODED_CAP){fclose(f);return -1;}
     rewind(f);data=(uint8_t *)malloc((size_t)len);if(!data){fclose(f);return -1;}
     if(fread(data,1,(size_t)len,f)!=(size_t)len){fclose(f);free(data);return -1;}
-    fclose(f);rc=smarttube_thumbnail_decode_jpeg(data,(size_t)len,pixels,width,height);
+    fclose(f);smarttube_boot_log("[PROFILE] cached avatar decode begin bytes=%ld",len);
+    rc=smarttube_thumbnail_decode_jpeg(data,(size_t)len,pixels,width,height);
+    smarttube_boot_log("[PROFILE] cached avatar decode rc=%d size=%dx%d",rc,rc==0?*width:0,rc==0?*height:0);
     memset(data,0,(size_t)len);free(data);return rc;
 }
 static int fetch_avatar(const char *url,uint8_t **pixels,int *width,int *height){
     uint8_t *encoded;size_t size=0;FILE *f;int rc;
     if(load_cached_avatar(pixels,width,height)==0)return 0;
     encoded=(uint8_t *)malloc(YT_AVATAR_ENCODED_CAP);if(!encoded)return -1;
+    smarttube_boot_log("[PROFILE] avatar HTTP download begin");
     smarttube_network_lock();
     rc=smarttube_avatar_http_get(url,encoded,YT_AVATAR_ENCODED_CAP,&size);
     smarttube_network_unlock();
+    smarttube_boot_log("[PROFILE] avatar HTTP download rc=%d bytes=%u",rc,(unsigned)size);
     if(rc==0&&size>0){
         (void)mkdir("/data/SmartTubePS4",0700);
         f=fopen(YT_AVATAR_TEMP,"wb");
@@ -86,7 +95,9 @@ static int fetch_avatar(const char *url,uint8_t **pixels,int *width,int *height)
             if(f)fclose(f);
             else (void)remove(YT_AVATAR_TEMP);
         }
+        smarttube_boot_log("[PROFILE] avatar image decode begin bytes=%u",(unsigned)size);
         rc=smarttube_thumbnail_decode_jpeg(encoded,size,pixels,width,height);
+        smarttube_boot_log("[PROFILE] avatar image decode rc=%d size=%dx%d",rc,rc==0?*width:0,rc==0?*height:0);
     }
     memset(encoded,0,YT_AVATAR_ENCODED_CAP);free(encoded);return rc;
 }
@@ -95,15 +106,19 @@ static void *profile_worker(void *unused){
     uint8_t *avatar_pixels=NULL;int avatar_width=0,avatar_height=0;
     size_t response_size=0;int32_t status=0,rc;
     (void)unused;memset(token,0,sizeof(token));name[0]=0;avatar_url[0]=0;
-    response=(char *)malloc(YT_PROFILE_RESPONSE_CAP);
+    smarttube_boot_log("[PROFILE] worker start");
+    response=(char *)malloc(YT_PROFILE_RESPONSE_CAP+1u);
     if(!response){profile_set(-1,NULL);return NULL;}
+    smarttube_boot_log("[PROFILE] requesting OAuth access token");
     if(s_cancel||smarttube_oauth_access_token(token,sizeof(token))!=0)goto failed;
+    smarttube_boot_log("[PROFILE] OAuth access token ready");
     if(s_cancel)goto failed;
     smarttube_network_lock();
     rc=smarttube_youtube_api_http_get(YT_CHANNEL_URL,token,response,
-            YT_PROFILE_RESPONSE_CAP,&response_size,&status);
+            YT_PROFILE_RESPONSE_CAP+1u,&response_size,&status);
     smarttube_network_unlock();
-    if(rc||status!=200||response_size==0)goto failed;
+    smarttube_boot_log("[PROFILE] channels API rc=%d http=%d bytes=%u",rc,status,(unsigned)response_size);
+    if(rc||status!=200||response_size==0||response_size>YT_PROFILE_RESPONSE_CAP)goto failed;
     response[response_size]=0;
     if(!json_string_value(response,"title",name,sizeof(name)))goto failed;
     {
@@ -113,16 +128,22 @@ static void *profile_worker(void *unused){
         if(quality)(void)json_string_value(quality,"url",avatar_url,sizeof(avatar_url));
     }
     if(avatar_url[0]&&fetch_avatar(avatar_url,&avatar_pixels,&avatar_width,&avatar_height)==0){
-        if(s_avatar_pixels){
-            memset(s_avatar_pixels,0,(size_t)s_avatar_width*(size_t)s_avatar_height*4u);
-            smarttube_thumbnail_free(s_avatar_pixels);
-        }
+        if(s_mutex_ready)(void)scePthreadMutexLock(&s_mutex);
+        if(s_avatar_pixels && s_retired_avatar_count<8u)
+            s_retired_avatar_pixels[s_retired_avatar_count++]=s_avatar_pixels;
+        /* If the small retirement list is full, intentionally retain the old
+           allocation rather than risk freeing a pointer held by the renderer. */
         s_avatar_pixels=avatar_pixels;s_avatar_width=avatar_width;s_avatar_height=avatar_height;
+        s_profile.avatar_pixels=s_avatar_pixels;s_profile.avatar_width=s_avatar_width;
+        s_profile.avatar_height=s_avatar_height;
+        if(s_mutex_ready)(void)scePthreadMutexUnlock(&s_mutex);
+        smarttube_boot_log("[PROFILE] avatar published to UI");
         avatar_pixels=NULL;
     }
     profile_set(2,name);
     goto done;
 failed:
+    smarttube_boot_log("[PROFILE] worker failed; preserving app and cached account data");
     profile_set(-1,NULL);
 done:
     if(avatar_pixels)smarttube_thumbnail_free(avatar_pixels);
@@ -150,8 +171,10 @@ void smarttube_profile_shutdown(void){
         s_cancel=1;(void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
     }
     if(s_avatar_pixels){
-        memset(s_avatar_pixels,0,(size_t)s_avatar_width*(size_t)s_avatar_height*4u);
         smarttube_thumbnail_free(s_avatar_pixels);s_avatar_pixels=NULL;
         s_avatar_width=s_avatar_height=0;
     }
+    { unsigned i; for(i=0;i<s_retired_avatar_count;i++)
+        if(s_retired_avatar_pixels[i])smarttube_thumbnail_free(s_retired_avatar_pixels[i]);
+      s_retired_avatar_count=0; }
 }
