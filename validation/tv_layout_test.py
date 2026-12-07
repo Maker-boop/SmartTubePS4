@@ -51,6 +51,9 @@ manifest = ET.parse("pkg.gp4").getroot()
 asset_paths = {node.attrib.get("targ_path") for node in manifest.findall("./files/file")}
 assert "assets/Roboto.ttf" in asset_paths
 assert "assets/Roboto-OFL.txt" in asset_paths
+assert "assets/test.mp4" not in asset_paths
+assert "test.mp4" not in Path("Makefile").read_text(encoding="utf-8")
+assert "test.mp4" not in Path(".github/workflows/build.yml").read_text(encoding="utf-8")
 
 # The navigation must move in three-column rows, not the former four-column grid.
 assert "g_selected>=3) g_selected-=3" in source
