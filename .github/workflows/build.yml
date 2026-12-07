@@ -171,7 +171,9 @@ jobs:
             echo "Expected exactly one PS4 PKG, found ${#packages[@]}."
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" "${packages[0]}" \
+          release_asset="SmartTubePS4-${GITHUB_REF_NAME}.pkg"
+          cp "${packages[0]}" "$release_asset"
+          gh release create "$GITHUB_REF_NAME" "$release_asset" \
             --title "SmartTubePS4 $GITHUB_REF_NAME" \
             --generate-notes \
             --latest
