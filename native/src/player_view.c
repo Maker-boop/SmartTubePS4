@@ -21,7 +21,7 @@ typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
    allocator is available in the OpenOrbis userland. */
 /* AvPlayer state values: 1=STOPPED, 2=READY, 3=PLAYING, 4=PAUSED.
    Unknown values are retained verbatim rather than guessing payload layout. */
-#define AVPLAYER_STATE_READY 2
+#define SCE_AVPLAYER_STATE_READY 2
 #define AVPLAYER_READY_TIMEOUT_US 15000000u
 
 static void avplayer_event_callback(void *object,int32_t event,
@@ -32,7 +32,7 @@ static void avplayer_event_callback(void *object,int32_t event,
     v->event_count++;
     v->event_last=event;
     v->event_source_last=source_id;
-    if(event==AVPLAYER_STATE_READY) v->event_ready=1;
+    if(event==SCE_AVPLAYER_STATE_READY) v->event_ready=1;
     fprintf(stderr,"[AVPLAYER EVENT] event=%d source=%d count=%u\\n",
             event,source_id,v->event_count);
 }
