@@ -76,7 +76,7 @@ static void *worker(void *unused){
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"device_code",device)||!pair(form,sizeof(form),"grant_type","urn:ietf:params:oauth:grant-type:device_code")||(secret[0]&&!pair(form,sizeof(form),"client_secret",secret))){state_set(-1,"OAUTH CONFIG ERROR",url,code);goto end;}
  while(elapsed<expiry){sceKernelUsleep((uint32_t)interval*1000000u);elapsed+=interval;n=0;status=0;rc=post("https://oauth2.googleapis.com/token",form,resp,RESP_CAP,&n,&status);
   if(rc){state_set(-1,"GOOGLE TOKEN REQUEST FAILED",url,code);goto end;}
-  if(status==200){state_set(save_tokens(resp)?3:-1,save_tokens(resp)?"SIGNED IN":"TOKEN SAVE FAILED",url,code);goto end;}
+  if(status==200){int saved=save_tokens(resp);state_set(saved?3:-1,saved?"SIGNED IN":"TOKEN SAVE FAILED",url,code);goto end;}
   err[0]=0;(void)json_str(resp,"error",err,sizeof(err));if(!strcmp(err,"authorization_pending"))continue;
   if(!strcmp(err,"slow_down")){interval+=5;continue;}if(!strcmp(err,"access_denied")){state_set(-1,"SIGN-IN DENIED",url,code);goto end;}
   if(!strcmp(err,"expired_token")){state_set(-1,"DEVICE CODE EXPIRED",url,code);goto end;}state_set(-1,"GOOGLE SIGN-IN FAILED",url,code);goto end;
