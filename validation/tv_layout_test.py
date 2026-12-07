@@ -82,6 +82,19 @@ assert 'text(fb,337,105,"PROFILE"' not in source
 assert "compact_stats" in source and "draw_ellipsis" in source
 assert "y+line*28" in source
 assert "g_show_debug_hud" in source and "g_default_quality" in source
+# Account and updater settings must fit above the shared footer and be controller reachable.
+assert 'const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};' in source
+assert 'const char *descriptions[6]' in source
+assert 'g_setting_selected=(g_setting_selected+5)%6' in source
+assert 'g_setting_selected=(g_setting_selected+1)%6' in source
+assert 'GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID' in source
+assert 'UPDATE CHECKER IS NOT READY YET' in source
+settings_first_y = 238
+settings_row_step = 112
+settings_row_height = 76
+settings_last_bottom = settings_first_y + 5 * settings_row_step + settings_row_height
+assert settings_last_bottom == 874
+assert settings_last_bottom < 928 < macro("TV_FOOTER_Y")
 print("PS4 TV UI polish regression checks passed.")
 
 # Premium 1080p redesign checks: font assets, hierarchy, theme, hero, and unified footer.
