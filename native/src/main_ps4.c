@@ -1443,7 +1443,7 @@ static void render_native_player(void) {
     text(fb,100,615,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"ADD SOURCE RC:%d START RC:%s%d MODE:%s",g_native_player.add_source_error,g_native_player.start_called?"":"N/A ",g_native_player.start_called?g_native_player.start_error:0,g_native_player.direct_path_mode?"DIRECT /app0":"FILE CALLBACKS");
     text(fb,100,645,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"EVENTS:%u LAST:%d SOURCE:%d READY:%s",g_native_player.event_count,g_native_player.event_last,g_native_player.event_source_last,g_native_player.event_ready?"YES":"NO");
+    snprintf(line,sizeof(line),"EVENTS:%u ERR:%u LAST:0x%X SRC:%d READY:%s",g_native_player.event_count,g_native_player.event_error_count,(unsigned)g_native_player.event_last,g_native_player.event_source_last,g_native_player.event_ready?"YES":"NO");
     text(fb,100,675,line,1,rgb(255,170,100));
     text(fb,100,695,"VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME",1,rgb(255,170,100));
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
