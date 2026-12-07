@@ -24,7 +24,7 @@ static OrbisPthread s_thread;
 static OrbisPthreadMutex s_mutex;
 static int s_mutex_ready,s_thread_started;
 static volatile int s_cancel;
-static st_oauth_snapshot_t s_state={0,"SETUP REQUIRED","",""};
+static st_oauth_snapshot_t s_state={0,"SETUP REQUIRED","","",""};
 static void state_set(int state,const char *msg,const char *url,const char *code){
  if(s_mutex_ready)scePthreadMutexLock(&s_mutex);
  s_state.state=state;snprintf(s_state.message,sizeof(s_state.message),"%s",msg?msg:"");
@@ -32,6 +32,7 @@ static void state_set(int state,const char *msg,const char *url,const char *code
  snprintf(s_state.user_code,sizeof(s_state.user_code),"%s",code?code:"");
  if(s_mutex_ready)scePthreadMutexUnlock(&s_mutex);
 }
+static void state_set_complete_url(const char *url){if(s_mutex_ready)scePthreadMutexLock(&s_mutex);snprintf(s_state.verification_url_complete,sizeof(s_state.verification_url_complete),"%s",url?url:"");if(s_mutex_ready)scePthreadMutexUnlock(&s_mutex);}
 void smarttube_oauth_snapshot(st_oauth_snapshot_t *out){if(!out)return;if(s_mutex_ready)scePthreadMutexLock(&s_mutex);*out=s_state;if(s_mutex_ready)scePthreadMutexUnlock(&s_mutex);}
 static int json_str(const char *j,const char *key,char *out,size_t cap){
  char needle[96];const char *p;size_t n=0;snprintf(needle,sizeof(needle),"\"%s\"",key);
@@ -91,13 +92,17 @@ static int save_tokens(const char *j){
 }
 static int post(const char *url,const char *form,char *out,size_t cap,size_t *n,int *status){int32_t h=0,rc;smarttube_network_lock();rc=smarttube_oauth_http_post(url,form,out,cap,n,&h);smarttube_network_unlock();*status=(int)h;return rc;}
 static void *worker(void *unused){
- char id[512],secret[512],form[FORM_CAP],device[1024],code[64],url[256],err[128];char *resp;
+ char id[512],secret[512],form[FORM_CAP],device[1024],code[64],url[256],complete_url[ST_OAUTH_URL_COMPLETE_CAP],err[128];char *resp;
  size_t n=0;int status=0,interval,expiry,elapsed=0,rc;(void)unused;
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return NULL;}
  resp=malloc(RESP_CAP);if(!resp){state_set(-1,"OAUTH MEMORY ERROR","","");return NULL;}
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"scope",SCOPE)){state_set(-1,"OAUTH CONFIG ERROR","","");goto end;}
+ complete_url[0]=0;
  rc=post("https://oauth2.googleapis.com/device/code",form,resp,RESP_CAP,&n,&status);
  if(rc||status!=200||!json_str(resp,"device_code",device,sizeof(device))||!json_str(resp,"user_code",code,sizeof(code))||!json_str(resp,"verification_url",url,sizeof(url))){state_set(-1,"GOOGLE DEVICE REQUEST FAILED","","");goto end;}
+ (void)json_str(resp,"verification_url_complete",complete_url,sizeof(complete_url));
+ if(!complete_url[0])snprintf(complete_url,sizeof(complete_url),"%s",url);
+ state_set_complete_url(complete_url);
  interval=json_int(resp,"interval",5);if(interval<1)interval=5;expiry=json_int(resp,"expires_in",1800);if(expiry<1)expiry=1800;
  state_set(2,"OPEN GOOGLE URL AND ENTER THIS CODE",url,code);
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"device_code",device)||!pair(form,sizeof(form),"grant_type","urn:ietf:params:oauth:grant-type:device_code")||(secret[0]&&!pair(form,sizeof(form),"client_secret",secret))){state_set(-1,"OAUTH CONFIG ERROR",url,code);goto end;}
@@ -119,7 +124,7 @@ int smarttube_oauth_start(void){
   (void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
  }
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return 0;}
- memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));s_cancel=0;state_set(1,"CONTACTING GOOGLE","","");
+ memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));s_cancel=0;state_set_complete_url("");state_set(1,"CONTACTING GOOGLE","","");
  if(scePthreadCreate(&s_thread,NULL,worker,NULL,"stb_oauth")!=0){state_set(-1,"OAUTH THREAD START FAILED","","");return -1;}s_thread_started=1;return 0;
 }
 

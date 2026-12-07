@@ -59,7 +59,8 @@ assert "g_selected%3<2" in source
 
 # Search is reachable with Triangle even from the player sub-view.
 assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
-assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
+assert "if((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && !g_oauth_page && g_search_index!=13) {" in source
+assert "if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
 
 # Preserve the existing Cross selected-card and Square direct-test launch hooks.
 assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
@@ -183,7 +184,17 @@ assert 'pill_fill=rgb(22,55,43)' in source
 assert 'pill_fill=rgb(62,46,24)' in source
 assert 'yy=232+k*110' in source
 assert 'yy+50,descriptions[k]' in source
-assert 'main_x,876,1412,100' in source
-assert 'main_x+20,886,' in source
-assert 'oauth.user_code,5' in source
+assert 'static int g_oauth_page;' in source
+assert 'else if(g_search_index==13 && !g_oauth_page)' in source
+assert 'else if(g_oauth_page)' in source
+assert '"Google TV sign-in"' in source
+assert 'ENTER THIS CODE' in source
+assert 'draw_oauth_qr(fb,panel_x+790,390)' in source
+assert 'fill(fb,x,y,(size+quiet*2)*scale,(size+quiet*2)*scale,rgb(255,255,255))' in source
+assert 'quiet=4,scale=5' in source
+assert 'if((size+quiet*2)*scale>340)scale=340/(size+quiet*2);' in source
+assert 'oauth.user_code,7' in source
+assert 'g_oauth_page=1;' in source
+assert 'if(pressed&ORBIS_PAD_BUTTON_CIRCLE) g_oauth_page=0;' in source
+assert 'g_oauth_page?"WAIT":"SELECT"' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
