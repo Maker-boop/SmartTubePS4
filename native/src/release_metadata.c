@@ -197,7 +197,8 @@ int st_release_metadata_parse(const char *json,size_t json_len,
                 char expected[ST_RELEASE_ASSET_NAME_CAP];
                 int n=snprintf(expected,sizeof(expected),"SmartTubePS4-v%s.pkg",out->version);
                 if(n>0&&(size_t)n<sizeof(expected)&&strcmp(asset_name,expected)==0) {
-                    if(found||asset_size==0||!valid_download_url(download,out->version)||
+                    if(found||asset_size==0||asset_size>ST_RELEASE_MAX_ASSET_SIZE||
+                       !valid_download_url(download,out->version)||
                        !valid_digest(digest_text,out->sha256)) return 0;
                     strcpy(out->asset_name,asset_name);
                     strcpy(out->download_url,download);
