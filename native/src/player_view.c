@@ -141,10 +141,11 @@ static int16_t clamp_s16(int32_t v) {
 }
 static void *avplayer_audio_worker(void *arg) {
     player_view_t *v=(player_view_t *)arg;
-    int16_t out[AUDIO_GRAIN_FRAMES*AUDIO_OUTPUT_CHANNELS];
+    int16_t pending[AUDIO_GRAIN_FRAMES*AUDIO_OUTPUT_CHANNELS];
+    uint32_t pending_frames=0;
     while(v && v->audio_running) {
         SceAvPlayerFrameInfo frame;
-        uint32_t channels,rate,input_frames,output_frames,base;
+        uint32_t channels,rate,input_frames,output_frames,i;
         const int16_t *input;
         memset(&frame,0,sizeof(frame));
         if(!v->get_audio_data_fn || !v->get_audio_data_fn(v->handle,&frame) ||
@@ -168,29 +169,30 @@ static void *avplayer_audio_worker(void *arg) {
         if(input_frames==0||input_frames>8192u) { v->audio_error=-3; continue; }
         output_frames=(uint32_t)(((uint64_t)input_frames*AUDIO_OUTPUT_RATE+rate/2u)/rate);
         if(output_frames==0||output_frames>12288u) { v->audio_error=-4; continue; }
-        for(base=0;base<output_frames;base+=AUDIO_GRAIN_FRAMES) {
-            uint32_t i;
-            memset(out,0,sizeof(out));
-            for(i=0;i<AUDIO_GRAIN_FRAMES && base+i<output_frames;i++) {
-                uint64_t pos=(uint64_t)(base+i)*rate;
-                uint32_t a=(uint32_t)(pos/AUDIO_OUTPUT_RATE);
-                uint32_t frac=(uint32_t)(pos%AUDIO_OUTPUT_RATE);
-                uint32_t b=a+1<input_frames?a+1:a;
-                uint32_t l0=(uint32_t)(a*channels);
-                uint32_t l1=(uint32_t)(b*channels);
-                int32_t left0=input[l0],left1=input[l1];
-                int32_t right0=channels==1?left0:input[l0+1];
-                int32_t right1=channels==1?left1:input[l1+1];
-                int32_t left=(int32_t)(((int64_t)left0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)left1*frac)/AUDIO_OUTPUT_RATE);
-                int32_t right=(int32_t)(((int64_t)right0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)right1*frac)/AUDIO_OUTPUT_RATE);
-                out[i*2]=clamp_s16(left);
-                out[i*2+1]=clamp_s16(right);
+        for(i=0;i<output_frames;i++) {
+            uint64_t pos=(uint64_t)i*rate;
+            uint32_t a=(uint32_t)(pos/AUDIO_OUTPUT_RATE);
+            uint32_t frac=(uint32_t)(pos%AUDIO_OUTPUT_RATE);
+            uint32_t b=a+1<input_frames?a+1:a;
+            uint32_t l0=(uint32_t)(a*channels);
+            uint32_t l1=(uint32_t)(b*channels);
+            int32_t left0=input[l0],left1=input[l1];
+            int32_t right0=channels==1?left0:input[l0+1];
+            int32_t right1=channels==1?left1:input[l1+1];
+            int32_t left=(int32_t)(((int64_t)left0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)left1*frac)/AUDIO_OUTPUT_RATE);
+            int32_t right=(int32_t)(((int64_t)right0*(AUDIO_OUTPUT_RATE-frac)+(int64_t)right1*frac)/AUDIO_OUTPUT_RATE);
+            pending[pending_frames*2]=clamp_s16(left);
+            pending[pending_frames*2+1]=clamp_s16(right);
+            pending_frames++;
+            if(pending_frames==AUDIO_GRAIN_FRAMES) {
+                if(v->audio_running && v->audio_output_handle>=0) {
+                    int rc=sceAudioOutOutput(v->audio_output_handle,pending);
+                    if(rc<0) { v->audio_error=rc; v->audio_running=0; break; }
+                    v->audio_output_frames+=AUDIO_GRAIN_FRAMES;
+                }
+                pending_frames=0;
             }
-            if(v->audio_running && v->audio_output_handle>=0) {
-                int rc=sceAudioOutOutput(v->audio_output_handle,out);
-                if(rc<0) { v->audio_error=rc; v->audio_running=0; break; }
-                v->audio_output_frames+=AUDIO_GRAIN_FRAMES;
-            }
+            if(!v->audio_running)break;
         }
     }
     return NULL;
@@ -274,7 +276,7 @@ static int nv12_to_argb(const uint8_t *src,const SceAvPlayerVideoEx *v,
 }
 int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int height) {
     int got=0;
-    if(!v||!v->handle||!rgba||width<=0||height<=0)return 0;
+    if(!v||!v->active||!v->handle||!rgba||width<=0||height<=0)return 0;
     if(v->get_video_data_ex_fn) {
         SceAvPlayerFrameInfoEx frame;
         memset(&frame,0,sizeof(frame));
