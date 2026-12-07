@@ -85,8 +85,9 @@ static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static OrbisPthreadMutex g_network_mutex;
 static int g_network_mutex_ready;
 static OrbisPthread g_update_thread;
-static int g_update_thread_started, g_update_checking;
+static int g_update_thread_started, g_update_checking, g_update_download_ready;
 static char g_update_value[64] = "PRESS X TO CHECK";
+static st_release_metadata_t g_update_release;
 static int g_thumb_page=-1;
 static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
@@ -146,31 +147,87 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
     }
 }
 
-static void *update_check_worker(void *unused) {
-    char body[65536];
-    size_t body_size=0;
-    int32_t http_status=0;
+typedef struct update_file_sink {
+    FILE *file;
+    int committed;
+} update_file_sink_t;
+
+#define UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"
+#define UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"
+
+static int update_file_write(void *context,const uint8_t *data,size_t size) {
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    return (!sink||!sink->file||fwrite(data,1,size,sink->file)!=size)?-1:0;
+}
+static int update_file_commit(void *context) {
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    if(!sink||!sink->file) return -1;
+    if(fflush(sink->file)!=0) return -1;
+    if(fclose(sink->file)!=0) { sink->file=NULL; return -1; }
+    sink->file=NULL;
+    if(rename(UPDATE_TEMP_PATH,UPDATE_FINAL_PATH)!=0) return -1;
+    sink->committed=1;
+    return 0;
+}
+static void update_file_abort(void *context) {
+    update_file_sink_t *sink=(update_file_sink_t *)context;
+    if(!sink) return;
+    if(sink->file) { (void)fclose(sink->file); sink->file=NULL; }
+    if(!sink->committed) (void)remove(UPDATE_TEMP_PATH);
+}
+static void update_download_progress(void *context,uint64_t received,uint64_t expected) {
+    unsigned percent;
+    (void)context;
+    if(expected==0) return;
+    percent=(unsigned)((received*100u)/expected);
+    scePthreadMutexLock(&g_thumb_mutex);
+    snprintf(g_update_value,sizeof(g_update_value),"DOWNLOADING %u%%",percent);
+    scePthreadMutexUnlock(&g_thumb_mutex);
+}
+static void *update_download_worker(void *unused) {
     st_release_metadata_t release;
-    int rc,cmp;
+    update_file_sink_t file_sink;
+    st_update_sink_t sink;
+    int32_t rc;
     (void)unused;
-    scePthreadMutexLock(&g_network_mutex);
-    rc=smarttube_release_metadata_http_get(body,sizeof(body),&body_size,&http_status);
-    scePthreadMutexUnlock(&g_network_mutex);
-    if(rc==0 && st_release_metadata_parse(body,body_size,&release)) {
-        cmp=st_release_version_compare(release.version,SMARTTUBE_APP_VERSION);
+    scePthreadMutexLock(&g_thumb_mutex);
+    release=g_update_release;
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    memset(&file_sink,0,sizeof(file_sink));
+    file_sink.file=fopen(UPDATE_TEMP_PATH,"wb");
+    if(!file_sink.file) {
         scePthreadMutexLock(&g_thumb_mutex);
-        if(cmp>0) snprintf(g_update_value,sizeof(g_update_value),"UPDATE v%s",release.version);
-        else if(cmp==0) snprintf(g_update_value,sizeof(g_update_value),"UP TO DATE");
-        else snprintf(g_update_value,sizeof(g_update_value),"VERSION CHECK ERROR");
+        snprintf(g_update_value,sizeof(g_update_value),"SAVE PATH ERROR");
         g_update_checking=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
-    } else {
+        return NULL;
+    }
+    sink.write=update_file_write;
+    sink.commit=update_file_commit;
+    sink.abort=update_file_abort;
+    sink.context=&file_sink;
+    scePthreadMutexLock(&g_network_mutex);
+    rc=smarttube_release_asset_http_download(release.download_url,
+            release.asset_size,release.sha256,&sink,
+            update_download_progress,NULL);
+    scePthreadMutexUnlock(&g_network_mutex);
+    if(rc==1) {
         scePthreadMutexLock(&g_thumb_mutex);
-        if(http_status) snprintf(g_update_value,sizeof(g_update_value),"HTTP %d ERROR",http_status);
-        else snprintf(g_update_value,sizeof(g_update_value),"CHECK FAILED");
-        g_update_checking=0;
+        g_update_download_ready=0;
+        snprintf(g_update_value,sizeof(g_update_value),"READY TO INSTALL");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),
+                 "VERIFIED PKG SAVED: %s",UPDATE_FINAL_PATH);
+    } else {
+        update_file_abort(&file_sink);
+        scePthreadMutexLock(&g_thumb_mutex);
+        snprintf(g_update_value,sizeof(g_update_value),
+                 rc==0?"VERIFY FAILED":"DOWNLOAD FAILED");
         scePthreadMutexUnlock(&g_thumb_mutex);
     }
+    scePthreadMutexLock(&g_thumb_mutex);
+    g_update_checking=0;
+    scePthreadMutexUnlock(&g_thumb_mutex);
     return NULL;
 }
 static void start_update_check(void) {
@@ -185,6 +242,7 @@ static void start_update_check(void) {
         return;
     }
     g_update_checking=1;
+    g_update_download_ready=0;
     snprintf(g_update_value,sizeof(g_update_value),"CHECKING...");
     scePthreadMutexUnlock(&g_thumb_mutex);
     if(g_update_thread_started) {
@@ -192,6 +250,30 @@ static void start_update_check(void) {
         g_update_thread_started=0;
     }
     if(scePthreadCreate(&g_update_thread,NULL,update_check_worker,NULL,"stb_update")!=0) {
+        scePthreadMutexLock(&g_thumb_mutex);
+        g_update_checking=0;
+        snprintf(g_update_value,sizeof(g_update_value),"THREAD START FAILED");
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        return;
+    }
+    g_update_thread_started=1;
+}
+static void start_update_download(void) {
+    if(!g_thumb_mutex_ready || !g_network_mutex_ready) return;
+    scePthreadMutexLock(&g_thumb_mutex);
+    if(g_update_checking || !g_update_download_ready) {
+        scePthreadMutexUnlock(&g_thumb_mutex);
+        snprintf(g_player_status,sizeof(g_player_status),"CHECK FOR AN UPDATE FIRST");
+        return;
+    }
+    g_update_checking=1;
+    snprintf(g_update_value,sizeof(g_update_value),"PREPARING DOWNLOAD");
+    scePthreadMutexUnlock(&g_thumb_mutex);
+    if(g_update_thread_started) {
+        (void)scePthreadJoin(g_update_thread,NULL);
+        g_update_thread_started=0;
+    }
+    if(scePthreadCreate(&g_update_thread,NULL,update_download_worker,NULL,"stb_update")!=0) {
         scePthreadMutexLock(&g_thumb_mutex);
         g_update_checking=0;
         snprintf(g_update_value,sizeof(g_update_value),"THREAD START FAILED");
@@ -901,7 +983,7 @@ static void render(void) {
         if(g_setting_selected==3) {
             text(fb,main_x,928,"Google device authorization is the planned sign-in method.",1,rgb(147,160,180));
         } else if(g_setting_selected==4) {
-            text(fb,main_x,928,"Press X to check the official release. Download support is next.",1,rgb(147,160,180));
+            text(fb,main_x,928,"Press X to check the official release. Press X to check, then X again to download an available update.",1,rgb(147,160,180));
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
@@ -1089,8 +1171,10 @@ int main(int argc,char **argv) {
                 else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
                 else if(g_setting_selected==3)
                     snprintf(g_player_status,sizeof(g_player_status),"GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID");
-                else if(g_setting_selected==4)
-                    start_update_check();
+                else if(g_setting_selected==4) {
+                    if(g_update_download_ready) start_update_download();
+                    else start_update_check();
+                }
             }
         } else if(!g_search_overlay) {
             if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
