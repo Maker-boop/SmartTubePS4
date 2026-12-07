@@ -18,6 +18,23 @@ typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
+/* AvPlayer state values: 1=STOPPED, 2=READY, 3=PLAYING, 4=PAUSED.
+   Unknown values are retained verbatim rather than guessing payload layout. */
+#define AVPLAYER_STATE_READY 2
+#define AVPLAYER_READY_TIMEOUT_US 15000000u
+
+static void avplayer_event_callback(void *object,int32_t event,
+                                    int32_t source_id,void *event_data) {
+    player_view_t *v=(player_view_t *)object;
+    (void)event_data; /* Event payload ABI varies; never dereference blindly. */
+    if(!v) return;
+    v->event_count++;
+    v->event_last=event;
+    v->event_source_last=source_id;
+    if(event==AVPLAYER_STATE_READY) v->event_ready=1;
+    fprintf(stderr,"[AVPLAYER EVENT] event=%d source=%d count=%u\\n",
+            event,source_id,v->event_count);
+}
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
     void *memory=NULL;
     size_t a=(size_t)alignment;
@@ -168,6 +185,9 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         data.file_replacement.read_offset=avplayer_read_offset_file;
         data.file_replacement.size=avplayer_size_file;
     }
+    data.event_replacement.object=v;
+    data.event_replacement.callback=avplayer_event_callback;
+    data.debug_level=1;
     data.num_output_video_framebuffers=3;
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
@@ -187,6 +207,22 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         return rc;
     }
     v->source_added=1;
+    /* AddSource can return before READY is dispatched. Start only after the
+       callback confirms the source is prepared. */
+    {
+        uint32_t waited=0;
+        while(!v->event_ready && waited<AVPLAYER_READY_TIMEOUT_US) {
+            sceKernelUsleep(1000);
+            waited+=1000;
+        }
+        if(!v->event_ready) {
+            v->last_error=-110; /* ETIMEDOUT */
+            snprintf(v->status,sizeof(v->status),
+                     "READY TIMEOUT - EVENT:%d COUNT:%u READ:%u",
+                     v->event_last,v->event_count,v->file_read_calls);
+            return v->last_error;
+        }
+    }
     v->start_called=1;
     rc=start_fn(v->handle);
     v->start_error=rc;
@@ -195,7 +231,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
         return rc;
     }
-    v->active=1; snprintf(v->status,sizeof(v->status),"SOURCE STARTED - OUTPUT NOT WIRED"); return 0;
+    v->active=1; snprintf(v->status,sizeof(v->status),"READY - SOURCE STARTED; OUTPUT NOT WIRED"); return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
