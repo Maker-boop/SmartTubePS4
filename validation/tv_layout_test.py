@@ -183,7 +183,13 @@ assert 'pill_fill=rgb(22,55,43)' in source
 assert 'pill_fill=rgb(62,46,24)' in source
 assert 'yy=232+k*110' in source
 assert 'yy+50,descriptions[k]' in source
-assert 'main_x,876,1412,100' in source
-assert 'main_x+20,886,' in source
-assert 'oauth.user_code,5' in source
+assert 'static int g_oauth_page;' in source
+assert 'else if(g_search_index==13 && !g_oauth_page)' in source
+assert 'else if(g_oauth_page)' in source
+assert '"Google TV sign-in"' in source
+assert '"ENTER THIS CODE"' in source
+assert 'oauth.user_code,7' in source
+assert 'g_oauth_page=1;' in source
+assert 'if(pressed&ORBIS_PAD_BUTTON_CIRCLE) g_oauth_page=0;' in source
+assert 'g_oauth_page?"WAIT":"SELECT"' in source
 print("Settings cinema theme, status badge colors, row spacing, and PS4 local RTC checks passed.")
