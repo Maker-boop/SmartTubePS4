@@ -1130,6 +1130,7 @@ static void render(void) {
         st_oauth_snapshot_t oauth;
         const int panel_x=main_x+120, panel_w=1160;
         smarttube_oauth_snapshot(&oauth);
+        oauth_qr_prepare(&oauth);
         text(fb,panel_x,142,"Google TV sign-in",4,rgb(245,248,255));
         text(fb,panel_x,202,"Connect your YouTube account using Google's secure device page",2,rgb(147,160,180));
         draw_round_rect(fb,panel_x,278,panel_w,570,24,rgb(24,28,36));
