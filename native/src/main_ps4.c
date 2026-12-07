@@ -1531,11 +1531,15 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT) (void)player_view_seek(&g_native_player,-10000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) (void)player_view_seek(&g_native_player,10000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_UP) (void)player_view_seek(&g_native_player,30000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) (void)player_view_seek(&g_native_player,-30000);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
             if(g_native_player.visible) {
-                player_view_poll_probe(&g_native_player);
-                render_native_player();
+                if(!player_view_render_video(&g_native_player,g_frames[g_frame_index],SCREEN_W,SCREEN_H))
+                    render_native_player();
                 (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
                 g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
                 prev=buttons;
