@@ -756,6 +756,57 @@ release_asset_done:
     return result;
 }
 
+/* Public ANDROID_VR player response. No OAuth tokens or account data are
+   sent; the endpoint and required headers are fixed to YouTube. */
+int32_t smarttube_youtube_player_http_post(const char *body,char *out,
+                                            size_t out_cap,size_t *out_size,
+                                            int32_t *http_status)
+{
+    static const char endpoint[]="https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+    int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
+    size_t total=0;
+    char chunk[4096];
+    if(out_size)*out_size=0;
+    if(http_status)*http_status=0;
+    if(!body||!out||out_cap<2||!out_size||!http_status)return -1;
+    if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
+    template_id=sceHttpCreateTemplate(g_http_id,
+      "com.google.android.youtube/19.09.37 (Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220705.003)",
+      ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0){rc=template_id;goto player_post_done;}
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);if(rc<0)goto player_post_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,endpoint,0);
+    if(conn_id<0){rc=conn_id;goto player_post_done;}
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_POST,endpoint,(uint64_t)strlen(body));
+    if(request_id<0){rc=request_id;goto player_post_done;}
+    rc=sceHttpAddRequestHeader(request_id,"Accept","application/json",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Content-Type","application/json",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Origin","https://www.youtube.com",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name","28",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version","1.60.19",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
+    rc=sceHttpSendRequest(request_id,body,strlen(body));if(rc<0)goto player_post_done;
+    rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto player_post_done;
+    *http_status=status;
+    if(status!=200){rc=-status;goto player_post_done;}
+    for(;;){
+        int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
+        if(got<0){rc=got;goto player_post_done;}
+        if(got==0)break;
+        if((size_t)got>out_cap-1-total){rc=-1;goto player_post_done;}
+        memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
+    }
+    out[total]='\\0';*out_size=total;rc=0;
+player_post_done:
+    if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
+
 /* Bounded POST used only for Google's official device authorization/token
    endpoints. No redirects are followed and the response is caller-owned. */
 int32_t smarttube_oauth_http_post(const char *url,const char *body,
