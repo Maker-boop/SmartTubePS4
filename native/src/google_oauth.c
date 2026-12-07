@@ -8,6 +8,7 @@
 #include <time.h>
 #include <orbis/libkernel.h>
 #include "google_oauth.h"
+#include "boot_log.h"
 #include "ps4_http_transport.h"
 #ifndef OAUTH_CLIENT_ID
 #define OAUTH_CLIENT_ID ""
@@ -136,20 +137,23 @@ static int save_tokens(const char *j){
 }
 static int post(const char *url,const char *form,char *out,size_t cap,size_t *n,int *status){int32_t h=0,rc;smarttube_network_lock();rc=smarttube_oauth_http_post(url,form,out,cap,n,&h);smarttube_network_unlock();*status=(int)h;return rc;}
 static void *worker(void *unused){
+ smarttube_boot_log("[OAUTH] worker start");
  char id[512],secret[512],form[FORM_CAP],device[1024],code[64],url[256],err[128];char *resp;
  size_t n=0;int status=0,interval,expiry,elapsed=0,rc;(void)unused;
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return NULL;}
  resp=malloc(RESP_CAP);if(!resp){state_set(-1,"OAUTH MEMORY ERROR","","");return NULL;}
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"scope",SCOPE)){state_set(-1,"OAUTH CONFIG ERROR","","");goto end;}
+ smarttube_boot_log("[OAUTH] requesting device code");
  rc=post("https://oauth2.googleapis.com/device/code",form,resp,RESP_CAP,&n,&status);
+ smarttube_boot_log("[OAUTH] device code response rc=%d http=%d bytes=%u",rc,status,(unsigned)n);
  if(rc||status!=200||!json_str(resp,"device_code",device,sizeof(device))||!json_str(resp,"user_code",code,sizeof(code))||!json_str(resp,"verification_url",url,sizeof(url))){state_set(-1,"GOOGLE DEVICE REQUEST FAILED","","");goto end;}
  interval=json_int(resp,"interval",5);if(interval<1)interval=5;expiry=json_int(resp,"expires_in",1800);if(expiry<1)expiry=1800;
  state_set(2,"OPEN GOOGLE URL AND ENTER THIS CODE",url,code);
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"device_code",device)||!pair(form,sizeof(form),"grant_type","urn:ietf:params:oauth:grant-type:device_code")||(secret[0]&&!pair(form,sizeof(form),"client_secret",secret))){state_set(-1,"OAUTH CONFIG ERROR",url,code);goto end;}
- while(elapsed<expiry&&!s_cancel){if(interval>60)interval=60;sceKernelUsleep((uint32_t)interval*1000000u);elapsed+=interval;if(s_cancel)break;n=0;status=0;rc=post("https://oauth2.googleapis.com/token",form,resp,RESP_CAP,&n,&status);
+ while(elapsed<expiry&&!s_cancel){if(interval>60)interval=60;sceKernelUsleep((uint32_t)interval*1000000u);elapsed+=interval;if(s_cancel)break;n=0;status=0;smarttube_boot_log("[OAUTH] token poll begin elapsed=%d interval=%d",elapsed,interval);rc=post("https://oauth2.googleapis.com/token",form,resp,RESP_CAP,&n,&status);smarttube_boot_log("[OAUTH] token poll result rc=%d http=%d bytes=%u",rc,status,(unsigned)n);
   if(rc){state_set(-1,"GOOGLE TOKEN REQUEST FAILED",url,code);goto end;}
   if(status==200){int saved=save_tokens(resp);state_set(saved?3:-1,saved?"SIGNED IN":"TOKEN SAVE FAILED",url,code);goto end;}
-  err[0]=0;(void)json_str(resp,"error",err,sizeof(err));if(!strcmp(err,"authorization_pending"))continue;
+  err[0]=0;(void)json_str(resp,"error",err,sizeof(err));smarttube_boot_log("[OAUTH] token poll state=%s",err[0]?err:"unknown");if(!strcmp(err,"authorization_pending"))continue;
   if(!strcmp(err,"slow_down")){interval+=5;continue;}if(!strcmp(err,"access_denied")){state_set(-1,"SIGN-IN DENIED",url,code);goto end;}
   if(!strcmp(err,"expired_token")){state_set(-1,"DEVICE CODE EXPIRED",url,code);goto end;}state_set(-1,"GOOGLE SIGN-IN FAILED",url,code);goto end;
  }
@@ -192,7 +196,9 @@ int smarttube_oauth_access_token(char *out,size_t out_cap){
     !pair(form,sizeof(form),"grant_type","refresh_token")||
     (secret[0]&&!pair(form,sizeof(form),"client_secret",secret)))goto token_done;
  memset(resp,0,sizeof(resp));
+ smarttube_boot_log("[OAUTH] refresh-token request begin");
  rc=post("https://oauth2.googleapis.com/token",form,resp,sizeof(resp),&n,&status);
+ smarttube_boot_log("[OAUTH] refresh-token result rc=%d http=%d bytes=%u",rc,status,(unsigned)n);
  if(rc||status!=200||!save_tokens(resp)||!json_str(resp,"access_token",access,sizeof(access))||strlen(access)>=out_cap){rc=-1;goto token_done;}
  snprintf(out,out_cap,"%s",access);rc=0;
 token_done:
