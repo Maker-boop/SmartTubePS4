@@ -149,6 +149,9 @@ static void draw_thumbnail_scaled(uint32_t *fb,int x,int y,int w,int h,
 
 typedef struct update_file_sink {
     FILE *file;
+    uint8_t prefix[4];
+    size_t prefix_size;
+    int header_valid;
     int committed;
 } update_file_sink_t;
 
@@ -156,12 +159,29 @@ typedef struct update_file_sink {
 #define UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"
 
 static int update_file_write(void *context,const uint8_t *data,size_t size) {
+    static const uint8_t pkg_magic[4]={0x7f,0x43,0x4e,0x54};
     update_file_sink_t *sink=(update_file_sink_t *)context;
-    return (!sink||!sink->file||fwrite(data,1,size,sink->file)!=size)?-1:0;
+    if(!sink||!sink->file||(!data&&size)) return -1;
+    if(!sink->header_valid) {
+        size_t need=sizeof(sink->prefix)-sink->prefix_size;
+        size_t take=size<need?size:need;
+        if(take) {
+            memcpy(sink->prefix+sink->prefix_size,data,take);
+            sink->prefix_size+=take;
+            data+=take;
+            size-=take;
+        }
+        if(sink->prefix_size<sizeof(sink->prefix)) return 0;
+        if(memcmp(sink->prefix,pkg_magic,sizeof(pkg_magic))!=0) return -1;
+        if(fwrite(sink->prefix,1,sizeof(sink->prefix),sink->file)!=sizeof(sink->prefix))
+            return -1;
+        sink->header_valid=1;
+    }
+    return size&&fwrite(data,1,size,sink->file)!=size?-1:0;
 }
 static int update_file_commit(void *context) {
     update_file_sink_t *sink=(update_file_sink_t *)context;
-    if(!sink||!sink->file) return -1;
+    if(!sink||!sink->file||!sink->header_valid) return -1;
     if(fflush(sink->file)!=0) return -1;
     if(fclose(sink->file)!=0) { sink->file=NULL; return -1; }
     sink->file=NULL;
@@ -1019,7 +1039,7 @@ static void render(void) {
         if(g_setting_selected==3) {
             text(fb,main_x,928,"Google device authorization is the planned sign-in method.",1,rgb(147,160,180));
         } else if(g_setting_selected==4) {
-            text(fb,main_x,928,"Press X to check the official release. Press X to check, then X again to download an available update.",1,rgb(147,160,180));
+            text(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",1,rgb(147,160,180));
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
