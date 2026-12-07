@@ -28,4 +28,8 @@ int st_release_version_compare(const char *a, const char *b);
 /* Validates HTTPS URLs for the one GitHub release asset and its known CDN hosts. */
 int st_release_asset_url_allowed(const char *url);
 
+/* Extracts exactly one absolute, allowlisted Location header. */
+int st_release_redirect_location(const char *headers, size_t headers_len,
+                                 char *out, size_t out_cap);
+
 #endif
