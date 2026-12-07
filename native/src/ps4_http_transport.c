@@ -552,7 +552,7 @@ int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file)
     if(!file) return -1;
     file->opened=0;
     file->size=0;
-    file->url[0]='\\0';
+    file->url[0]='\0';
     return 0;
 }
 
@@ -736,7 +736,7 @@ int32_t smarttube_oauth_http_post(const char *url,const char *body,
         if((size_t)got>out_cap-1-total){rc=-1;goto oauth_post_done;}
         memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
     }
-    out[total]='\\0';*out_size=total;rc=0;
+    out[total]='\0';*out_size=total;rc=0;
 oauth_post_done:
     if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
@@ -762,7 +762,7 @@ int32_t smarttube_youtube_api_http_get(const char *url,const char *bearer_token,
     if(token_len==0||token_len>4000)return -1;
     {size_t i;for(i=0;i<token_len;i++){unsigned char ch=(unsigned char)bearer_token[i];
       if(!((ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||
-           ch=='-'||ch=='_'||ch=='.'||ch=='~'||ch=='+||ch=='/'||ch=='='))return -1;}}
+           ch=='-'||ch=='_'||ch=='.'||ch=='~'||ch=='+'||ch=='/'||ch=='='))return -1;}}
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
     template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto youtube_api_done;}
@@ -789,7 +789,7 @@ int32_t smarttube_youtube_api_http_get(const char *url,const char *bearer_token,
         if((size_t)got>out_cap-1-total){rc=-1;goto youtube_api_done;}
         memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
     }
-    out[total]='\\0';*out_size=total;rc=0;
+    out[total]='\0';*out_size=total;rc=0;
 youtube_api_done:
     memset(auth,0,sizeof(auth));
     if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
