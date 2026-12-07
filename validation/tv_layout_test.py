@@ -210,7 +210,10 @@ print("Settings cinema theme, status badge colors, row spacing, and PS4 local RT
 
 assert "sceHttpsEnableOption(template_id, 0xA5u)" in transport
 assert "for (hop = 0; hop < 4; ++hop)" in transport
-assert "response_len = (uint64_t)response_len_native" in transport
+assert "content_len_type == ORBIS_HTTP_CONTENTLEN_EXIST" in transport
+assert "ORBIS_HTTP_CONTENTLEN_NOT_FOUND" in transport
+assert "ORBIS_HTTP_CONTENTLEN_CHUNK_ENC" in transport
+assert "st_update_download_verified(release_http_stream_read" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
 assert "stream->last_error = got" in transport
 
