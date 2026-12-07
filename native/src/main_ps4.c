@@ -925,8 +925,9 @@ static void render(void) {
         static const char *month[12]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
         TimeTable local_dt;
         char clock_text[32]="--:--",date_text[40]="";
-        if(sceRtcGetCurrentClockLocalTime(&local_dt)==0 &&
-           local_dt.month>=1 && local_dt.month<=12 &&
+        memset(&local_dt,0,sizeof(local_dt));
+        sceRtcGetCurrentClockLocalTime(&local_dt);
+        if(local_dt.month>=1 && local_dt.month<=12 &&
            local_dt.day>=1 && local_dt.day<=31) {
             int hour=local_dt.hour%12;
             int wday;
