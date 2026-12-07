@@ -1,5 +1,6 @@
 #include "release_metadata.h"
 
+#include <stdio.h>
 #include <string.h>
 
 typedef struct json_span { const char *start, *end; } json_span_t;
@@ -147,7 +148,6 @@ int st_release_metadata_parse(const char *json,size_t json_len,
                !decode(&url,download,sizeof(download))||
                !decode(&digest,digest_text,sizeof(digest_text))||
                !parse_u64(&size,&asset_size)) return 0;
-            if(strcmp(asset_name,"SmartTubePS4-v2.9.1.pkg")==0) { /* replaced below by version-aware check */ }
             {
                 char expected[ST_RELEASE_ASSET_NAME_CAP];
                 int n=snprintf(expected,sizeof(expected),"SmartTubePS4-v%s.pkg",out->version);
