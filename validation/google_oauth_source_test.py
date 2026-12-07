@@ -12,7 +12,7 @@ workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
 assert '#include "google_oauth.h"' in main
 assert "smarttube_network_lock(void)" in main and "smarttube_network_unlock(void)" in main
 assert "smarttube_oauth_snapshot(&oauth)" in main
-assert "g_player_status[0] && !(g_search_index==13 && g_setting_selected==3)" in main, "OAuth instructions must not be duplicated in the controller footer while the YouTube Account row is selected"
+assert "g_player_status[0] && g_search_index!=13" in main, "OAuth instructions must not be duplicated in the controller footer while the YouTube Account row is selected"
 assert 'oauth.state==3?"SIGNED IN"' in main
 assert "smarttube_oauth_start();" in main
 assert "smarttube_oauth_shutdown();" in main
