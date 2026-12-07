@@ -1084,17 +1084,22 @@ static void render(void) {
             }
         }
         if(g_setting_selected==3) {
+            /* Dedicated activation banner sits between the last Settings row and
+               the fixed controller legend; keep the code clear of the footer. */
+            draw_round_rect(fb,main_x,876,1412,100,16,rgb(17,21,30));
+            draw_round_rect(fb,main_x,876,1412,1,1,rgb(55,65,82));
             if(oauth.state==0) {
-                text(fb,main_x,906,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(147,160,180));
-                text(fb,main_x,932,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
-                text(fb,main_x,958,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
+                text(fb,main_x+20,886,"Upload /data/SmartTubePS4/oauth.json via FTP.",2,rgb(205,214,228));
+                text(fb,main_x+20,914,"USB auto-import: /mnt/usb0/oauth.json",2,rgb(147,160,180));
+                text(fb,main_x+20,944,"Format: {\"client_id\":\"YOUR_CLIENT_ID\",\"client_secret\":\"YOUR_CLIENT_SECRET\"}",1,rgb(147,160,180));
             } else if(oauth.state==2) {
-                text(fb,main_x,906,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
-                text_clipped(fb,main_x,934,oauth.verification_url,2,rgb(132,238,180),main_x+1412);
-                text(fb,main_x,960,"ENTER CODE:",2,rgb(147,160,180));
-                text(fb,main_x+230,950,oauth.user_code,4,rgb(255,255,255));
+                text(fb,main_x+20,884,"OPEN GOOGLE DEVICE PAGE",2,rgb(147,160,180));
+                text_clipped(fb,main_x+20,908,oauth.verification_url,2,rgb(132,238,180),main_x+1390);
+                text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
+                text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
+                text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
             } else {
-                text_clipped(fb,main_x,920,oauth.message,2,rgb(147,160,180),main_x+1412);
+                text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
             }
         } else if(g_setting_selected==4) {
             text_clipped(fb,main_x,928,"Press X to check for updates. Press X again to download an available update.",2,rgb(147,160,180),main_x+1412);
