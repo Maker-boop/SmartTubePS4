@@ -1497,7 +1497,7 @@ static void render_native_player(void) {
 }
 
 int main(int argc,char **argv) {
-    int running=1, retry_pad=0;
+    int running=1, retry_pad=0, startup_frame_logged=0;
     uint32_t prev=0;
     (void)argc; (void)argv;
     setvbuf(stdout,NULL,_IONBF,0);
@@ -1685,9 +1685,14 @@ int main(int argc,char **argv) {
         thumbnail_queue_visible();
         g_scroll=(g_selected/6)*6;
         render();
-        (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+        {
+            int32_t flip_rc = sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+            if (!startup_frame_logged) {
+                startup_diag("FIRST_FRAME_SUBMITTED", flip_rc);
+                startup_frame_logged=1;
+            }
+        }
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
-        if (g_startup_log) { startup_diag("FIRST_FRAME_SUBMITTED", 0); startup_diag_close(); }
         prev=buttons;
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
@@ -1701,5 +1706,7 @@ int main(int argc,char **argv) {
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
     shutdown_video();
     font_renderer_shutdown();
+    startup_diag("CLEAN_EXIT", 0);
+    startup_diag_close();
     return 0;
 }
