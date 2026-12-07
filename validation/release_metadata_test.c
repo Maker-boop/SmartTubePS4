@@ -48,6 +48,21 @@ int main(void) {
     assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com:443/file.pkg"));
     assert(!st_release_asset_url_allowed("https://evil.example/file.pkg"));
     assert(!st_release_asset_url_allowed("https://release-assets.githubusercontent.com/file.pkg\\r\\nHost: evil"));
+
+    {
+        const char headers[] =
+            "HTTP/1.1 302 Found\\r\\nLocation: https://release-assets.githubusercontent.com/file.pkg?sig=x\\r\\nContent-Length: 0\\r\\n\\r\\n";
+        char location[1024];
+        assert(st_release_redirect_location(headers,sizeof(headers)-1,location,sizeof(location)));
+        assert(strcmp(location,"https://release-assets.githubusercontent.com/file.pkg?sig=x")==0);
+        assert(!st_release_redirect_location(
+            "HTTP/1.1 302 Found\\r\\nLocation: https://evil.example/file.pkg\\r\\n\\r\\n",
+            91,location,sizeof(location)));
+        assert(!st_release_redirect_location(
+            "HTTP/1.1 302 Found\\r\\nLocation: https://github.com/file.pkg\\r\\nLocation: https://objects.githubusercontent.com/file.pkg\\r\\n",
+            sizeof("HTTP/1.1 302 Found\\r\\nLocation: https://github.com/file.pkg\\r\\nLocation: https://objects.githubusercontent.com/file.pkg\\r\\n")-1,
+            location,sizeof(location)));
+    }
     puts("release metadata tests passed");
     return 0;
 }
