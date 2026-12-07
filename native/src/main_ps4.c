@@ -246,8 +246,14 @@ static void *update_download_worker(void *unused) {
     } else {
         update_file_abort(&file_sink);
         scePthreadMutexLock(&g_thumb_mutex);
-        snprintf(g_update_value,sizeof(g_update_value),
-                 rc==0?"VERIFY FAILED":"DOWNLOAD FAILED");
+        if(rc==0) {
+            snprintf(g_update_value,sizeof(g_update_value),"VERIFY FAILED");
+        } else {
+            /* Preserve the transport/OS return code on the TV screen.  The
+               previous generic label hid whether the failure was HTTP,
+               redirect, TLS, read, or local I/O. */
+            snprintf(g_update_value,sizeof(g_update_value),"DOWNLOAD ERR %d",rc);
+        }
         scePthreadMutexUnlock(&g_thumb_mutex);
     }
     scePthreadMutexLock(&g_thumb_mutex);
