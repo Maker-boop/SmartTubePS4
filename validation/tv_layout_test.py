@@ -98,6 +98,8 @@ assert 'READY TO INSTALL' in source
 assert 'DOWNLOADING %u%%' in source
 assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4-update.pkg.part"' in source
 assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4-update.pkg"' in source
+assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
+assert 'READY TO INSTALL' in source
 assert 'smarttube_release_asset_http_download' in source
 assert 'scePthreadMutexLock(&g_network_mutex);' in source
 settings_first_y = 238
