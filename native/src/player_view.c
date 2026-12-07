@@ -209,6 +209,7 @@ static void avplayer_audio_start(player_view_t *v) {
                                            AUDIO_GRAIN_FRAMES,AUDIO_OUTPUT_RATE,
                                            ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
     if(v->audio_output_handle<0) { v->audio_error=v->audio_output_handle; return; }
+    v->audio_output_opened=1;
     v->audio_running=1;
     rc=scePthreadCreate(&v->audio_thread,NULL,avplayer_audio_worker,v,"stb_av_audio");
     if(rc!=0) {
@@ -216,6 +217,7 @@ static void avplayer_audio_start(player_view_t *v) {
         v->audio_error=rc;
         (void)sceAudioOutClose(v->audio_output_handle);
         v->audio_output_handle=-1;
+        v->audio_output_opened=0;
         return;
     }
     v->audio_thread_started=1;
@@ -227,9 +229,10 @@ static void avplayer_audio_stop(player_view_t *v) {
         (void)scePthreadJoin(v->audio_thread,NULL);
         v->audio_thread_started=0;
     }
-    if(v->audio_output_handle>=0) {
+    if(v->audio_output_opened && v->audio_output_handle>=0) {
         (void)sceAudioOutClose(v->audio_output_handle);
         v->audio_output_handle=-1;
+        v->audio_output_opened=0;
     }
 }
 static uint8_t clamp_u8(int value) {
