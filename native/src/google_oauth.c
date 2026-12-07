@@ -23,6 +23,7 @@ extern void smarttube_network_unlock(void);
 static OrbisPthread s_thread;
 static OrbisPthreadMutex s_mutex;
 static int s_mutex_ready,s_thread_started;
+static volatile int s_cancel;
 static st_oauth_snapshot_t s_state={0,"SETUP REQUIRED","",""};
 static void state_set(int state,const char *msg,const char *url,const char *code){
  if(s_mutex_ready)scePthreadMutexLock(&s_mutex);
@@ -99,14 +100,14 @@ static void *worker(void *unused){
  interval=json_int(resp,"interval",5);if(interval<1)interval=5;expiry=json_int(resp,"expires_in",1800);if(expiry<1)expiry=1800;
  state_set(2,"OPEN GOOGLE URL AND ENTER THIS CODE",url,code);
  form[0]=0;if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"device_code",device)||!pair(form,sizeof(form),"grant_type","urn:ietf:params:oauth:grant-type:device_code")||(secret[0]&&!pair(form,sizeof(form),"client_secret",secret))){state_set(-1,"OAUTH CONFIG ERROR",url,code);goto end;}
- while(elapsed<expiry){sceKernelUsleep((uint32_t)interval*1000000u);elapsed+=interval;n=0;status=0;rc=post("https://oauth2.googleapis.com/token",form,resp,RESP_CAP,&n,&status);
+ while(elapsed<expiry&&!s_cancel){if(interval>60)interval=60;sceKernelUsleep((uint32_t)interval*1000000u);elapsed+=interval;if(s_cancel)break;n=0;status=0;rc=post("https://oauth2.googleapis.com/token",form,resp,RESP_CAP,&n,&status);
   if(rc){state_set(-1,"GOOGLE TOKEN REQUEST FAILED",url,code);goto end;}
   if(status==200){int saved=save_tokens(resp);state_set(saved?3:-1,saved?"SIGNED IN":"TOKEN SAVE FAILED",url,code);goto end;}
   err[0]=0;(void)json_str(resp,"error",err,sizeof(err));if(!strcmp(err,"authorization_pending"))continue;
   if(!strcmp(err,"slow_down")){interval+=5;continue;}if(!strcmp(err,"access_denied")){state_set(-1,"SIGN-IN DENIED",url,code);goto end;}
   if(!strcmp(err,"expired_token")){state_set(-1,"DEVICE CODE EXPIRED",url,code);goto end;}state_set(-1,"GOOGLE SIGN-IN FAILED",url,code);goto end;
  }
- state_set(-1,"DEVICE CODE EXPIRED",url,code);
+ if(s_cancel)state_set(-1,"SIGN-IN CANCELLED",url,code);else state_set(-1,"DEVICE CODE EXPIRED",url,code);
 end:memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));memset(device,0,sizeof(device));memset(form,0,sizeof(form));memset(resp,0,RESP_CAP);free(resp);return NULL;
 }
 int smarttube_oauth_start(void){
@@ -117,6 +118,13 @@ int smarttube_oauth_start(void){
   (void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
  }
  if(!load_config(id,sizeof(id),secret,sizeof(secret))){state_set(0,"UPLOAD /data/SmartTubePS4/oauth.json","","");return 0;}
- memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));state_set(1,"CONTACTING GOOGLE","","");
+ memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));s_cancel=0;state_set(1,"CONTACTING GOOGLE","","");
  if(scePthreadCreate(&s_thread,NULL,worker,NULL,"stb_oauth")!=0){state_set(-1,"OAUTH THREAD START FAILED","","");return -1;}s_thread_started=1;return 0;
+}
+
+void smarttube_oauth_shutdown(void){
+ if(!s_thread_started)return;
+ s_cancel=1;
+ (void)scePthreadJoin(s_thread,NULL);
+ s_thread_started=0;
 }
