@@ -27,6 +27,7 @@ assert "verification_url_complete[0]?" in main
 assert "qrcodegen_encodeText(payload" in main
 assert "qrcodegen_Ecc_MEDIUM" in main
 assert "draw_oauth_qr(fb,panel_x+790,390)" in main
+assert "oauth.verification_url,3,rgb(132,238,180),panel_x+740" in main
 assert "qrcodegen_getModule(g_oauth_qr,px,py)" in main
 assert "quiet=4" in main
 assert "qrcodegen.o" in makefile
