@@ -900,6 +900,23 @@ static void draw_circle(uint32_t *fb,int cx,int cy,int radius,uint32_t color) {
     for(y=-radius;y<=radius;y++) for(x=-radius;x<=radius;x++)
         if(x*x+y*y<=radius*radius) pixel(fb,cx+x,cy+y,color);
 }
+static void draw_profile_avatar(uint32_t *fb,int cx,int cy,int radius,
+                                const uint8_t *rgba,int width,int height) {
+    int dx,dy,diameter=radius*2;
+    if(!rgba||width<=0||height<=0)return;
+    for(dy=-radius;dy<radius;dy++)for(dx=-radius;dx<radius;dx++){
+        int sx,sy;
+        if(dx*dx+dy*dy>=radius*radius)continue;
+        sx=((dx+radius)*width)/diameter;
+        sy=((dy+radius)*height)/diameter;
+        if(sx<0)sx=0;if(sx>=width)sx=width-1;
+        if(sy<0)sy=0;if(sy>=height)sy=height-1;
+        {
+            const uint8_t *p=rgba+((size_t)sy*(size_t)width+(size_t)sx)*4u;
+            pixel(fb,cx+dx,cy+dy,OPAQUE|((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|(uint32_t)p[2]);
+        }
+    }
+}
 static void draw_play_mark(uint32_t *fb,int cx,int cy,uint32_t color) {
     int dy;
     for(dy=-12;dy<=12;dy++) {
@@ -1027,6 +1044,8 @@ static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
 static void render(void) {
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
+    st_profile_snapshot_t current_profile;
+    smarttube_profile_snapshot(&current_profile);
     const int card_w=TV_CARD_WIDTH,thumb_h=TV_CARD_HEIGHT;
     const int main_x=TV_CARD_X0-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
     const int card_x[3]={main_x,main_x+TV_CARD_WIDTH+TV_CARD_GAP,
@@ -1046,9 +1065,17 @@ static void render(void) {
     fill(fb,116,113,13,3,rgb(236,241,249));
     draw_circle(fb,292,112,30,rgb(31,38,51));
     draw_circle(fb,292,112,28,rgb(18,22,29));
-    draw_circle(fb,292,102,9,rgb(236,241,249));
-    draw_round_rect(fb,276,113,32,16,8,rgb(236,241,249));
-    draw_round_rect(fb,281,116,22,10,5,rgb(18,22,29));
+    if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0) {
+        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
+                            current_profile.avatar_width,current_profile.avatar_height);
+        draw_circle(fb,292,112,28,rgb(255,78,69));
+        draw_profile_avatar(fb,292,112,25,current_profile.avatar_pixels,
+                            current_profile.avatar_width,current_profile.avatar_height);
+    } else {
+        draw_circle(fb,292,102,9,rgb(236,241,249));
+        draw_round_rect(fb,276,113,32,16,8,rgb(236,241,249));
+        draw_round_rect(fb,281,116,22,10,5,rgb(18,22,29));
+    }
 
     for(col=0;col<14;col++) {
         int yy=TV_SIDEBAR_ROW_START+col*TV_SIDEBAR_ROW_STEP;
@@ -1088,8 +1115,13 @@ static void render(void) {
         text(fb,1510,47,date_text,1,rgb(147,160,180));
         text(fb,1510,75,clock_text,2,rgb(242,245,251));
         draw_round_rect(fb,1780,48,72,64,18,rgb(255,78,69));
-        draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
-        text(fb,1801,62,"S",3,rgb(255,255,255));
+        if(current_profile.avatar_pixels && current_profile.avatar_width>0 && current_profile.avatar_height>0)
+            draw_profile_avatar(fb,1816,80,27,current_profile.avatar_pixels,
+                                current_profile.avatar_width,current_profile.avatar_height);
+        else {
+            draw_round_rect(fb,1782,50,68,30,15,rgb(255,112,103));
+            text(fb,1801,62,"S",3,rgb(255,255,255));
+        }
     }
 
     hero=(g_search_index==0 && g_selected==0 && !g_search_overlay);
@@ -1252,6 +1284,9 @@ static void render(void) {
                 text(fb,main_x+20,940,"ENTER CODE:",2,rgb(255,190,120));
                 text(fb,main_x+260,918,oauth.user_code,5,rgb(255,255,255));
                 text(fb,main_x+261,918,oauth.user_code,5,rgb(255,255,255));
+            } else if(oauth.state==3 && profile.state==2) {
+                text(fb,main_x+20,896,"YOUTUBE ACCOUNT CONNECTED",2,rgb(132,238,180));
+                text_clipped(fb,main_x+20,930,profile.channel_name,3,rgb(245,248,255),main_x+1390);
             } else {
                 text_clipped(fb,main_x+20,914,oauth.message,2,rgb(205,214,228),main_x+1390);
             }
