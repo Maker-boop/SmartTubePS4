@@ -5,4 +5,5 @@
 typedef struct st_oauth_snapshot { int state; char message[ST_OAUTH_TEXT_CAP]; char verification_url[ST_OAUTH_TEXT_CAP]; char user_code[ST_OAUTH_CODE_CAP]; } st_oauth_snapshot_t;
 int smarttube_oauth_start(void);
 void smarttube_oauth_snapshot(st_oauth_snapshot_t *out);
+void smarttube_oauth_shutdown(void);
 #endif
