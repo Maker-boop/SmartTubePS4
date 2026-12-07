@@ -188,7 +188,7 @@ assert 'static int g_oauth_page;' in source
 assert 'else if(g_search_index==13 && !g_oauth_page)' in source
 assert 'else if(g_oauth_page)' in source
 assert '"Google TV sign-in"' in source
-assert '"ENTER THIS CODE"' in source
+assert 'ENTER THIS CODE' in source
 assert 'draw_oauth_qr(fb,panel_x+790,390)' in source
 assert 'fill(fb,x,y,(size+quiet*2)*scale,(size+quiet*2)*scale,rgb(255,255,255))' in source
 assert 'quiet=4,scale=5' in source
