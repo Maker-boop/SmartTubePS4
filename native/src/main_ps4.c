@@ -175,8 +175,9 @@ static void *thumbnail_worker_main(void *unused) {
         if(encoded &&
            smarttube_thumbnail_http_get(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0 &&
            smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height)==0) {
-            scePthreadMutexLock(&g_thumb_mutex);
+            /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
             uint32_t *texture=make_card_texture(decoded,width,height);
+            scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
                     g_videos[i].thumb_pixels=decoded; g_videos[i].thumb_w=width; g_videos[i].thumb_h=height;
