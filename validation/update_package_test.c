@@ -8,6 +8,12 @@ typedef struct memory_stream {
     size_t size;
     size_t offset;
 } memory_stream_t;
+typedef struct memory_sink {
+    unsigned char data[32];
+    size_t size;
+    int committed;
+    int aborted;
+} memory_sink_t;
 
 static int memory_read(void *context, unsigned char *buffer,
                        size_t capacity, size_t *read_size) {
@@ -19,20 +25,45 @@ static int memory_read(void *context, unsigned char *buffer,
     *read_size = n;
     return 0;
 }
-
+static int memory_write(void *context, const unsigned char *data, size_t size) {
+    memory_sink_t *s = (memory_sink_t *)context;
+    if (size > sizeof(s->data) - s->size) return -1;
+    memcpy(s->data + s->size, data, size);
+    s->size += size;
+    return 0;
+}
+static int memory_commit(void *context) {
+    ((memory_sink_t *)context)->committed = 1;
+    return 0;
+}
+static void memory_abort(void *context) {
+    ((memory_sink_t *)context)->aborted = 1;
+}
+static void run_case(const unsigned char *data, size_t data_size,
+                     uint64_t expected_size, const char *digest, int expected) {
+    memory_stream_t stream = {data, data_size, 0};
+    memory_sink_t output = {{0}, 0, 0, 0};
+    st_update_sink_t sink = {memory_write, memory_commit, memory_abort, &output};
+    int rc = st_update_download_verified(memory_read, &stream, &sink,
+                                         expected_size, digest, NULL, NULL);
+    assert(rc == expected);
+    if (expected == 1) {
+        assert(output.committed == 1 && output.aborted == 0);
+        assert(output.size == expected_size);
+        assert(memcmp(output.data, data, output.size) == 0);
+    } else {
+        assert(output.committed == 0 && output.aborted == 1);
+    }
+}
 int main(void) {
     static const unsigned char abc[] = "abc";
     static const char abc_sha[] =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    memory_stream_t s = {abc, 3, 0};
-    assert(st_update_verify_stream(memory_read, &s, 3, abc_sha) == 1);
-    s.offset = 0;
-    assert(st_update_verify_stream(memory_read, &s, 4, abc_sha) == 0);
-    s.offset = 0;
-    assert(st_update_verify_stream(memory_read, &s, 2, abc_sha) == 0);
-    s.offset = 0;
-    assert(st_update_verify_stream(memory_read, &s, 3,
-        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD") == -1);
-    puts("update package stream verification tests passed");
+    run_case(abc, 3, 3, abc_sha, 1);
+    run_case(abc, 3, 4, abc_sha, 0); /* short stream */
+    run_case(abc, 3, 2, abc_sha, 0); /* extra byte */
+    run_case(abc, 3, 3,
+        "0000000000000000000000000000000000000000000000000000000000000000", 0);
+    puts("verified update download pipeline tests passed");
     return 0;
 }
