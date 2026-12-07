@@ -798,14 +798,15 @@ static void render(void) {
             }
         }
     } else if(g_search_index==13) {
-        const char *labels[4]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","About / Version"};
-        const char *descriptions[4]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Preferred quality (stream wiring later)","SmartTube PS4 native application"};
-        const char *values[3]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
-                               g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p")};
+        const char *labels[6]={"Safe-Area Margins","Playback Debug HUD","Default Video Quality","YouTube Account","App Updates","About / Version"};
+        const char *descriptions[6]={"Keep controls clear of TV overscan","Show player diagnostics while testing","Preferred quality (stream wiring later)","Connect subscriptions with Google TV sign-in","Check and download verified PS4 updates","SmartTube PS4 native application"};
+        const char *values[6]={g_safe_area_enabled?"ON":"OFF",g_show_debug_hud?"ON":"OFF",
+                               g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p"),
+                               "SETUP REQUIRED","SETUP IN PROGRESS","v2.9.1"};
         int k;
         text(fb,main_x,138,"Settings",3,rgb(245,248,255));
         text(fb,main_x,188,"Tune the living-room experience",1,rgb(147,160,180));
-        for(k=0;k<4;k++) {
+        for(k=0;k<6;k++) {
             int yy=238+k*112;
             if(k==g_setting_selected) {
                 draw_round_rect(fb,main_x-3,yy-3,1418,82,19,rgb(245,248,255));
@@ -815,10 +816,15 @@ static void render(void) {
             draw_round_rect(fb,main_x,yy,1,76,1,rgb(35,43,59));
             text(fb,main_x+22,yy+10,labels[k],2,rgb(242,245,251));
             text(fb,main_x+22,yy+43,descriptions[k],1,rgb(147,160,180));
-            draw_pill(fb,main_x+1412-220,yy+20,176,38,
+            draw_pill(fb,main_x+1412-250,yy+20,206,38,
                       k==g_setting_selected?rgb(41,51,70):rgb(22,27,38),rgb(52,64,84));
-            text(fb,main_x+1412-202,yy+29,
-                 k==3?"v2.9.1":values[k],1,k==g_setting_selected?rgb(255,122,112):rgb(221,229,241));
+            text(fb,main_x+1412-232,yy+29,values[k],1,
+                 k==g_setting_selected?rgb(255,122,112):rgb(221,229,241));
+        }
+        if(g_setting_selected==3) {
+            text(fb,main_x,928,"Google device authorization is the planned sign-in method.",1,rgb(147,160,180));
+        } else if(g_setting_selected==4) {
+            text(fb,main_x,928,"Updates will download a verified PKG for manual installation.",1,rgb(147,160,180));
         }
     } else if(g_video_count==0) {
         if(g_search_index>=8&&g_search_index<=12)draw_empty_state(fb,1150,380,"Nothing here yet");
@@ -991,12 +997,16 @@ int main(int argc,char **argv) {
                 }
             }
         } else if(!g_search_overlay && g_search_index==13) {
-            if(nav_pressed&ORBIS_PAD_BUTTON_UP) g_setting_selected=(g_setting_selected+3)%4;
-            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) g_setting_selected=(g_setting_selected+1)%4;
+            if(nav_pressed&ORBIS_PAD_BUTTON_UP) g_setting_selected=(g_setting_selected+5)%6;
+            if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) g_setting_selected=(g_setting_selected+1)%6;
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
                 if(g_setting_selected==0)g_safe_area_enabled=!g_safe_area_enabled;
                 else if(g_setting_selected==1)g_show_debug_hud=!g_show_debug_hud;
                 else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
+                else if(g_setting_selected==3)
+                    snprintf(g_player_status,sizeof(g_player_status),"GOOGLE DEVICE SIGN-IN NEEDS OAUTH CLIENT ID");
+                else if(g_setting_selected==4)
+                    snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER IS NOT READY YET");
             }
         } else if(!g_search_overlay) {
             if((nav_pressed&ORBIS_PAD_BUTTON_LEFT) && g_selected%3==0) {
