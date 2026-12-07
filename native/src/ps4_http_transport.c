@@ -797,3 +797,47 @@ youtube_api_done:
     if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
     return rc;
 }
+
+ 
+/* Download profile JPEGs only from Google's YouTube avatar image hosts. */
+int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,size_t *out_size)
+{
+    int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
+    size_t total=0;
+    char chunk[2048];
+    int allowed=0;
+    if(out_size)*out_size=0;
+    if(!url||!out||out_cap<4||!out_size)return -1;
+    if(strncmp(url,"https://yt3.ggpht.com/",22)==0||
+       strncmp(url,"https://yt3.googleusercontent.com/",34)==0)allowed=1;
+    if(!allowed||strchr(url,'\\r')||strchr(url,'\\n'))return -1;
+    if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
+    template_id=sceHttpCreateTemplate(g_http_id,FEED_USER_AGENT,ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0){rc=template_id;goto avatar_done;}
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto avatar_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto avatar_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);if(rc<0)goto avatar_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,url,0);
+    if(conn_id<0){rc=conn_id;goto avatar_done;}
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0);
+    if(request_id<0){rc=request_id;goto avatar_done;}
+    rc=sceHttpAddRequestHeader(request_id,"Accept","image/jpeg,image/*;q=0.8",0);if(rc<0)goto avatar_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto avatar_done;
+    rc=sceHttpSendRequest(request_id,NULL,0);if(rc<0)goto avatar_done;
+    rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto avatar_done;
+    if(status!=200){rc=-status;goto avatar_done;}
+    for(;;){
+        int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
+        if(got<0){rc=got;goto avatar_done;}
+        if(got==0)break;
+        if((size_t)got>out_cap-total){rc=-1;goto avatar_done;}
+        memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
+    }
+    if(total<4||out[0]!=0xff||out[1]!=0xd8||out[total-2]!=0xff||out[total-1]!=0xd9){rc=-1;goto avatar_done;}
+    *out_size=total;rc=0;
+avatar_done:
+    if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
+    return rc;
+}
