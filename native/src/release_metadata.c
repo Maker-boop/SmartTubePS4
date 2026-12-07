@@ -228,3 +228,32 @@ int st_release_asset_url_allowed(const char *url) {
     }
     return 0;
 }
+
+int st_release_redirect_location(const char *headers, size_t headers_len,
+                                 char *out, size_t out_cap) {
+    const char *p, *end;
+    size_t found = 0, value_len = 0;
+    if (!headers || !out || out_cap < 2 || headers_len == 0) return 0;
+    p = headers;
+    end = headers + headers_len;
+    while (p < end) {
+        const char *line = p, *line_end, *colon, *value, *value_end;
+        while (p < end && *p != '\\r' && *p != '\\n') ++p;
+        line_end = p;
+        while (p < end && (*p == '\\r' || *p == '\\n')) ++p;
+        colon = memchr(line, ':', (size_t)(line_end - line));
+        if (!colon || (size_t)(colon - line) != 8 ||
+            strncasecmp(line, "Location", 8) != 0) continue;
+        if (++found != 1) return 0;
+        value = colon + 1;
+        while (value < line_end && (*value == ' ' || *value == '\\t')) ++value;
+        value_end = line_end;
+        while (value_end > value &&
+               (value_end[-1] == ' ' || value_end[-1] == '\\t')) --value_end;
+        value_len = (size_t)(value_end - value);
+        if (value_len == 0 || value_len >= out_cap) return 0;
+        memcpy(out, value, value_len);
+        out[value_len] = '\\0';
+    }
+    return found == 1 && st_release_asset_url_allowed(out);
+}
