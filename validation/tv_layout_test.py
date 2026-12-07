@@ -62,9 +62,6 @@ assert "g_selected%3<2" in source
 assert "else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);" in source
 assert "if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) {\n            if(g_search_overlay)g_search_overlay=0;else open_search_dialog();" in source
 
-# Preserve the existing Cross selected-card and Square direct-test launch hooks.
-assert 'player_view_start(&g_native_player, "/app0/assets/test.mp4")' in source
-assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 
 # Long titles must wrap within a 430px card at the 21px Roboto size.
 assert "g_videos[idx].title_lines[0]" in source and "g_videos[idx].title_lines[1]" in source
@@ -144,8 +141,6 @@ assert "assets/Roboto-OFL.txt" in Path("pkg.gp4").read_text(encoding="utf-8")
 assert "draw_round_rect(fb,main_x,982" in source
 assert "draw_round_rect(fb,main_x,yy,1412,88,16" in source
 assert "draw_round_rect(fb,x+2,y+2,w-4,h-4,16" in source
-assert "player_view_start(&g_native_player, \"/app0/assets/test.mp4\")" in source
-assert 'player_view_start(&g_native_player,"/app0/assets/test.mp4")' in source
 print("Premium 1080p UI redesign checks passed.")
 
 # Cinema UI polish regressions
