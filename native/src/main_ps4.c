@@ -756,7 +756,7 @@ static void layout_video_text(VideoItem *v) {
         candidate[0]='\0';
         while(p[n] && n<64 && n<(int)sizeof(candidate)-5) {
             candidate[n]=p[n];candidate[n+1]='\0';
-            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH) {
+            if(font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52) {
                 if(last_space>0)n=last_space;
                 break;
             }
@@ -1209,9 +1209,17 @@ static void render(void) {
                     } else draw_pill(fb,bx,by,bw,28,rgb(15,17,21),rgb(65,76,96));
                     text(fb,bx+12,by+6,badge_text,1,rgb(255,255,255));
                 }
-                text_clipped(fb,x,y+thumb_h+16,g_videos[idx].title_lines[0],2,
+                /* Channel monogram avatar anchors the two-line title block. */
+                draw_circle(fb,x+19,y+thumb_h+44,19,rgb(38,42,52));
+                draw_circle(fb,x+19,y+thumb_h+44,16,rgb(24,26,32));
+                if(g_videos[idx].channel[0]) {
+                    char channel_initial[2]={g_videos[idx].channel[0],0};
+                    int initial_width=font_renderer_measure(channel_initial,24);
+                    text(fb,x+19-initial_width/2,y+thumb_h+33,channel_initial,2,rgb(248,250,252));
+                } else draw_circle(fb,x+19,y+thumb_h+44,5,rgb(255,0,51));
+                text_clipped(fb,x+48,y+thumb_h+16,g_videos[idx].title_lines[0],2,
                              rgb(248,250,252),x+card_w);
-                text_clipped(fb,x,y+thumb_h+44,g_videos[idx].title_lines[1],2,
+                text_clipped(fb,x+48,y+thumb_h+44,g_videos[idx].title_lines[1],2,
                              rgb(248,250,252),x+card_w);
                 if(g_videos[idx].channel[0]||g_videos[idx].views[0]||g_videos[idx].published_time[0])
                     draw_card_metadata(fb,x,y+thumb_h+76,&g_videos[idx],x+card_w);
