@@ -126,7 +126,7 @@ assert 'font_renderer_init("/app0/assets/Roboto.ttf")' in source
 assert "draw_ambient_glow(fb)" not in source
 assert "draw_hero_banner(fb,main_x,132" in source and "int shelf_first=hero?1+row*3" in source
 assert "hero=(g_search_index==0 && g_selected==0 && !g_search_overlay)" in source
-assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH" in source
+assert "font_renderer_measure(candidate,24)>TV_CARD_WIDTH-52" in source
 assert "rgb(11,13,17)" in source and "rgb(24,26,32)" in source
 assert "rgb(255,0,51)" in source and "rgb(38,42,52)" in source
 assert "font_renderer_draw" in Path("native/src/font_renderer.c").read_text(encoding="utf-8")
@@ -145,7 +145,7 @@ print("Premium 1080p UI redesign checks passed.")
 
 # Cinema UI polish regressions
 main_source = source
-assert "const int shelf_y[2]={226,640};" in main_source
+assert "const int shelf_y[2]={226,620};" in main_source
 assert 'sanitize_display_text(v->title,sizeof(v->title),item->title[0]?item->title:"YOUTUBE VIDEO");' in main_source
 assert 'sanitize_display_text(v->channel,sizeof(v->channel),item->channel);' in main_source
 assert "static void sanitize_display_text(" in main_source
@@ -222,3 +222,9 @@ assert "pill_text=rgb(245,158,11)" in source
 assert "draw_profile_avatar(fb,main_x+1048,yy+44,20" in source
 assert 'SMARTTUBE_APP_VERSION "2.10.0"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
 assert "VERSION := 2.10.0" in Path("Makefile").read_text(encoding="utf-8")
+
+assert "draw_circle(fb,x+19,y+thumb_h+44,19" in source
+assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source
+assert "draw_texture_bilinear(fb,ix+1,iy+1,iw-2,ih-2" in source
+assert "rows_to_draw=hero?1:2;" in source
+assert "hero?420:shelf_y[row]" in source
