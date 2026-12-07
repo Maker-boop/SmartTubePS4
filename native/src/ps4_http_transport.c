@@ -596,21 +596,30 @@ static int release_http_stream_read(void *context, uint8_t *buffer,
     return 0;
 }
 
+static void release_stage_set(char *out, size_t cap, const char *stage) {
+    if (out && cap) (void)snprintf(out, cap, "%s", stage);
+}
+
 int32_t smarttube_release_asset_http_download(const char *url,
                                                uint64_t expected_size,
                                                const char expected_sha256[65],
                                                const st_update_sink_t *sink,
                                                st_update_progress_fn progress_fn,
-                                               void *progress_context) {
+                                               void *progress_context,
+                                               char *failure_stage,
+                                               size_t failure_stage_cap) {
     char current_url[ST_RELEASE_URL_CAP];
     int hop;
     int32_t result = -1;
+    release_stage_set(failure_stage, failure_stage_cap, "VALIDATE");
     if (!url || strlen(url) >= sizeof(current_url) ||
         !st_release_asset_url_allowed(url) || expected_size == 0 ||
         !sink || !sink->write || !sink->commit) return -1;
     strcpy(current_url, url);
+    release_stage_set(failure_stage, failure_stage_cap, "TLS_INIT");
     result = ssl_stage_init();
     if (result < 0) return result;
+    release_stage_set(failure_stage, failure_stage_cap, "HTTP_INIT");
     result = http_stage_init();
     if (result < 0) return result;
 
@@ -625,11 +634,14 @@ int32_t smarttube_release_asset_http_download(const char *url,
             result = -1;
             break;
         }
+        release_stage_set(failure_stage, failure_stage_cap, "TEMPLATE");
         template_id = sceHttpCreateTemplate(g_http_id, FEED_USER_AGENT,
                                               ORBIS_HTTP_VERSION_1_1, 1);
         if (template_id < 0) { result = template_id; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "CONNECT_TO");
         rc = sceHttpSetConnectTimeOut(template_id, AVPLAYER_HTTP_TIMEOUT_US);
         if (rc < 0) { result = rc; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "RECV_TO");
         rc = sceHttpSetRecvTimeOut(template_id, AVPLAYER_HTTP_TIMEOUT_US);
         if (rc < 0) { result = rc; goto release_asset_done; }
         /* Keep certificate verification enabled and explicitly request SNI.
@@ -640,33 +652,42 @@ int32_t smarttube_release_asset_http_download(const char *url,
            checks here; some PS4 firmware/RTC configurations reject GitHub's
            release CDN despite a valid verified chain. The default 0xA5 policy
            retains peer, name, CA and SNI verification. */
+        release_stage_set(failure_stage, failure_stage_cap, "TLS_OPTION");
         rc = sceHttpsEnableOption(template_id, 0xA5u);
         if (rc < 0) { result = rc; goto release_asset_done; }
         /* Redirects are handled manually below so every HTTPS destination is
            checked against the strict release-asset host allowlist. */
+        release_stage_set(failure_stage, failure_stage_cap, "REDIR_OFF");
         rc = sceHttpSetAutoRedirect(template_id, 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "CONNECT");
         conn_id = sceHttpCreateConnectionWithURL(template_id, current_url, 0);
         if (conn_id < 0) { result = conn_id; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "REQUEST");
         request_id = sceHttpCreateRequestWithURL(conn_id, ORBIS_METHOD_GET,
                                                   current_url, 0);
         if (request_id < 0) { result = request_id; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "HEADER");
         rc = sceHttpAddRequestHeader(request_id, "User-Agent", FEED_USER_AGENT, 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
         rc = sceHttpAddRequestHeader(request_id, "Accept", "application/octet-stream", 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
         rc = sceHttpAddRequestHeader(request_id, "Accept-Encoding", "identity", 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "SEND");
         rc = sceHttpSendRequest(request_id, NULL, 0);
         if (rc < 0) { result = rc; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "STATUS");
         rc = sceHttpGetStatusCode(request_id, &status);
         if (rc < 0) { result = rc; goto release_asset_done; }
 
         if (status == 301 || status == 302 || status == 303 ||
             status == 307 || status == 308) {
             char redirect[ST_RELEASE_URL_CAP];
+            release_stage_set(failure_stage, failure_stage_cap, "REDIR_HDR");
             rc = sceHttpGetAllResponseHeaders(request_id, &headers, &header_size);
             if (rc < 0) { result = rc; goto release_asset_done; }
+            release_stage_set(failure_stage, failure_stage_cap, "REDIR_CHECK");
             if (!headers || !st_release_redirect_location(headers, header_size,
                                                redirect, sizeof(redirect))) {
                 result = -1;
@@ -680,6 +701,7 @@ int32_t smarttube_release_asset_http_download(const char *url,
             goto release_asset_done;
         }
         if (status != 200) { result = -status; goto release_asset_done; }
+        release_stage_set(failure_stage, failure_stage_cap, "LENGTH");
         rc = sceHttpGetResponseContentLength(request_id, &content_len_type,
                                               &response_len_native);
         response_len = (uint64_t)response_len_native;
@@ -691,6 +713,7 @@ int32_t smarttube_release_asset_http_download(const char *url,
             result = -1;
             goto release_asset_done;
         }
+        release_stage_set(failure_stage, failure_stage_cap, "STREAM");
         stream.request_id = request_id;
         stream.last_error = 0;
         result = st_update_download_verified(release_http_stream_read, &stream,
@@ -698,6 +721,8 @@ int32_t smarttube_release_asset_http_download(const char *url,
                                              expected_sha256, progress_fn,
                                              progress_context);
         if (result < 0 && stream.last_error < 0) result = stream.last_error;
+        if (result == 0) release_stage_set(failure_stage, failure_stage_cap, "VERIFY");
+        if (result == 1) release_stage_set(failure_stage, failure_stage_cap, "COMPLETE");
         goto release_asset_done;
 
 release_asset_done:
