@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "feed.h"
+#include "update_package.h"
 
 /* Feed transport adapter; feed callbacks initialize PS4 networking lazily. */
 const feed_transport_t *smarttube_http_transport(void);
@@ -14,6 +15,15 @@ void smarttube_http_transport_shutdown(void);
    Returns HTTP status separately; body is caller-owned and never exceeds cap. */
 int32_t smarttube_release_metadata_http_get(char *out, size_t out_cap,
                                              size_t *out_size, int32_t *http_status);
+
+/* Downloads one allowlisted official release asset, follows at most one
+   validated HTTPS redirect, and commits the sink only after size/SHA-256 pass. */
+int32_t smarttube_release_asset_http_download(const char *url,
+                                               uint64_t expected_size,
+                                               const char expected_sha256[65],
+                                               const st_update_sink_t *sink,
+                                               st_update_progress_fn progress_fn,
+                                               void *progress_context);
 
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
