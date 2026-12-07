@@ -33,7 +33,7 @@ static void avplayer_event_callback(void *object,int32_t event,
     v->event_last=event;
     v->event_source_last=source_id;
     if(event==SCE_AVPLAYER_STATE_READY) v->event_ready=1;
-    fprintf(stderr,"[AVPLAYER EVENT] event=%d source=%d count=%u\\n",
+    fprintf(stderr,"[AVPLAYER EVENT] event=%d source=%d count=%u\n",
             event,source_id,v->event_count);
 }
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
