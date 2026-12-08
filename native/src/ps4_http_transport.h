@@ -27,6 +27,9 @@ int32_t smarttube_release_asset_http_download(const char *url,
                                                char *failure_stage,
                                                size_t failure_stage_cap);
 
+/* Fetch and cache YouTube visitorData in memory; no token is persisted. */
+int32_t smarttube_youtube_visitor_data(char *out,size_t out_cap);
+
 /* Public InnerTube player endpoint; POST body/response are caller-owned. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,
