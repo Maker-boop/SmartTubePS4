@@ -788,7 +788,7 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
     static const char home[]="https://www.youtube.com/";
     int32_t tid=-1,cid=-1,rid=-1,rc=-1,status=0;
     char *page=NULL,chunk[4096];size_t total=0;
-    const char *keys[]={"\\"visitorData\\":\\"","\\"VISITOR_DATA\\":\\""};
+    const char *keys[]={"visitorData","VISITOR_DATA"};
     unsigned k;
     if(!out||cap<8)return -1;out[0]=0;
     page=(char *)malloc(256u*1024u+1u);if(!page)return -1;
@@ -808,8 +808,12 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
     page[total]=0;
     for(k=0;k<sizeof(keys)/sizeof(keys[0]);k++){
         char *p=strstr(page,keys[k]);size_t n=0;
-        if(!p)continue;p+=strlen(keys[k]);
+        if(!p)continue;
+        p=strchr(p,':');if(!p)continue;p++;
+        while(*p==' '||*p=='\t')p++;
+        if(*p!='"')continue;p++;
         while(p[n]&&p[n]!='"'&&n<cap-1)n++;
+        if(n>0&&p[n]=='"'){memcpy(out,p,n);out[n]=0;rc=0;break;}
         if(n>0&&p[n]=='"'){memcpy(out,p,n);out[n]=0;rc=0;break;}
     }
 visitor_done:
