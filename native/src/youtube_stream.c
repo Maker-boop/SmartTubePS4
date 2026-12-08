@@ -21,7 +21,7 @@ typedef struct client_profile {
 static const client_profile_t clients[] = {
  {"IOS","21.26.4",
   "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-  "WATCH",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
+  "",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
  {"ANDROID_VR","1.60.19",
   "com.google.android.youtube/1.60.19 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "WATCH",
@@ -130,12 +130,21 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
     if(!response){snprintf(reason,reason_cap,"NO MEMORY");return -1;}
     for(i=0;i<sizeof(clients)/sizeof(clients[0]);i++) {
         const client_profile_t *cl=&clients[i];
-        int n=snprintf(body,sizeof(body),
-            "{\"context\":{\"client\":{\"clientName\":\"%s\","
-            "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\","
-            "\"clientScreen\":\"%s\"%s}},\"videoId\":\"%s\","
-            "\"contentCheckOk\":true,\"racyCheckOk\":true%s}",
-            cl->name,cl->version,cl->screen,cl->client_fields,video_id,cl->request_fields);
+        int n;
+        if(cl->screen[0]) {
+            n=snprintf(body,sizeof(body),
+                "{\"context\":{\"client\":{\"clientName\":\"%s\","
+                "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\","
+                "\"clientScreen\":\"%s\"%s}},\"videoId\":\"%s\","
+                "\"contentCheckOk\":true,\"racyCheckOk\":true%s}",
+                cl->name,cl->version,cl->screen,cl->client_fields,video_id,cl->request_fields);
+        } else {
+            n=snprintf(body,sizeof(body),
+                "{\"context\":{\"client\":{\"clientName\":\"%s\","
+                "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\"%s}},"
+                "\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s}",
+                cl->name,cl->version,cl->client_fields,video_id,cl->request_fields);
+        }
         if(n<0||(size_t)n>=sizeof(body)) {
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=REQUEST_BUILD_FAILED reason=REQUEST TOO LARGE",cl->name);
             continue;
