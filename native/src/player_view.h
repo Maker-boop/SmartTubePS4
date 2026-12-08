@@ -42,6 +42,7 @@ typedef struct player_view {
     uint32_t last_video_width,last_video_height;
     int video_output_error;
     char status[128];
+    int32_t (*start_fn)(SceAvPlayerHandle);
     int32_t (*pause_fn)(SceAvPlayerHandle);
     int32_t (*resume_fn)(SceAvPlayerHandle);
     int32_t (*jump_fn)(SceAvPlayerHandle,uint64_t);
