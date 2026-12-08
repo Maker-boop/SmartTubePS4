@@ -9,6 +9,7 @@ extern "C" {
 #endif
 typedef struct player_view {
     struct player_view *sync_peer;
+    uint64_t sync_last_check_ms;
     uint32_t module_id; SceAvPlayerHandle handle;
     smarttube_avplayer_http_file_t http_file;
     void *local_file;
