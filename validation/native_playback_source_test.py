@@ -85,7 +85,11 @@ assert "X-Goog-Visitor-Id" in transport and "Authorization" in transport
 player_post = transport.split("int32_t smarttube_youtube_player_http_post",1)[1].split("player_post_done:",1)[0]
 assert "Authorization" not in player_post
 assert "fetch_youtube_visitor_id" in transport and 'client_id="56"' in transport
-assert "HTTP %d exact response body bytes=%u" in resolver
+assert "HTTP %d response_body_bytes=%u (body omitted)" in resolver
+assert "%.*s" not in resolver
+assert "adaptive pair begin video=%s audio=%s" not in player
+assert "adaptive pair begin video_bytes=%u audio_bytes=%u" in player
+assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile
 assert "image/jpeg, image/png" in transport
