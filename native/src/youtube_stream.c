@@ -124,7 +124,7 @@ static void log_player_http_error(const char *client,const char *response,
     smarttube_boot_log("[STREAM] client=%s HTTP %d transport_rc=%d response_body_bytes=%u error_code=%lu error_status=%s (body omitted)",
         client?client:"UNKNOWN",status,rc,(unsigned)response_size,api_code,api_status);
 }
-int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
+int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
                                 size_t url_cap,char *audio_url,size_t audio_url_cap,
                                 char *reason,size_t reason_cap) {
     char body[1024],*response,visitor_id[512]={0};
@@ -181,16 +181,4 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
     }
     free(response);memset(visitor_id,0,sizeof(visitor_id));
     return -1;
-}
-int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
-                                size_t url_cap,char *reason,size_t reason_cap) {
-    char audio_url[PLAYER_URL_CAP];
-    int32_t rc=youtube_stream_resolve_ex(video_id,quality,url,url_cap,
-        audio_url,sizeof(audio_url),reason,reason_cap);
-    if(rc==2) {
-        url[0]=0;
-        snprintf(reason,reason_cap,"ADAPTIVE H264/AAC PAIR REQUIRES DUAL AVPLAYER");
-        return -1;
-    }
-    return rc;
 }
