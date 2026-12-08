@@ -17,6 +17,9 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     else {assert(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0);idx=2;}
     assert(client_version && user_agent && *user_agent);
     assert(strstr(body,client_name));
+    if(idx==0)assert(strstr(user_agent,"com.google.android.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
+    if(idx==1)assert(strstr(user_agent,"com.google.ios.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
+    if(idx==2)assert(strstr(user_agent,"SMART-TV")&&strstr(body,"\"clientScreen\":\"EMBED\""));
     g_calls++;
     n=strlen(g_responses[idx] ? g_responses[idx] : "{}");
     assert(n<out_cap);
@@ -48,11 +51,11 @@ int main(void) {
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[]}}";
-    g_responses[1]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
+    g_responses[2]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://rr4---sn.googlevideo.com/videoplayback?itag=18\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
-    assert(rc==0 && strstr(url,"itag=18") && g_calls==2);
+    assert(rc==0 && strstr(url,"itag=18") && g_calls==3);
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
