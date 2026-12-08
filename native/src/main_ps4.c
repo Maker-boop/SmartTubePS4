@@ -1559,11 +1559,11 @@ static void render_native_player(void) {
             used+=(size_t)snprintf(bytes+used,sizeof(bytes)-used," %02X",g_native_player.probe_video_bytes[i]);
         text(fb,100,830,bytes,1,rgb(190,200,215));
     }
-    snprintf(line,sizeof(line),"AUDIO CALLS/FRAMES: %u / %u",g_native_player.audio_probe_calls,g_native_player.audio_probe_frames);
+    snprintf(line,sizeof(line),"AUDIO CALLS/FRAMES: %u / %u",__atomic_load_n(&g_native_player.audio_probe_calls,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.audio_probe_frames,__ATOMIC_RELAXED));
     text(fb,100,860,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",g_native_player.probe_audio_channels,g_native_player.probe_audio_sample_rate,g_native_player.probe_audio_size);
+    snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",__atomic_load_n(&g_native_player.probe_audio_channels,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.probe_audio_sample_rate,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.probe_audio_size,__ATOMIC_ACQUIRE));
     text(fb,100,890,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"AUDIO OUT RC:%d GRAINS:%u",g_native_player.audio_error,g_native_player.audio_output_frames);
+    snprintf(line,sizeof(line),"AUDIO OUT RC:%d GRAINS:%u",__atomic_load_n(&g_native_player.audio_error,__ATOMIC_ACQUIRE),__atomic_load_n(&g_native_player.audio_output_frames,__ATOMIC_RELAXED));
     text(fb,100,915,line,1,rgb(190,200,215));
     fill(fb,90,940,1740,2,rgb(55,75,100));
     text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
