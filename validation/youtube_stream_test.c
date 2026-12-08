@@ -7,7 +7,7 @@ int smarttube_oauth_access_token(char *out,size_t cap){if(out&&cap)out[0]=0;retu
 
 static const char *g_responses[4];
 static int g_calls;
-static char g_audio_url[4096];
+static char g_audio_url[16384];
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
@@ -64,7 +64,7 @@ static int resolve_for_test(const char *video_id,int quality,char *url,size_t ur
                                   g_audio_url,sizeof(g_audio_url),reason,reason_cap);
 }
 int main(void) {
-    char url[4096],reason[160];
+    char url[16384],reason[160];
     int rc;
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
@@ -115,7 +115,7 @@ int main(void) {
       "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
       "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\"}]}}";
     {
-        char audio_url[4096];
+        char audio_url[16384];
         rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),
                                    audio_url,sizeof(audio_url),reason,sizeof(reason));
         assert(rc==2);
@@ -152,6 +152,28 @@ int main(void) {
         assert(strstr(audio_url,"a256.googlevideo.com")!=NULL);
         assert(strstr(reason,"ADAPTIVE H264/AAC PAIR")!=NULL);
         assert(g_calls==1);
+    }
+    /* Current YouTube signed URLs can exceed the old 4095-byte limit.
+       Verify that both the resolver and its output buffers preserve them. */
+    {
+        static char long_response[12000];
+        const char *prefix="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":[{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"url\":\"https://vlong.googlevideo.com/videoplayback?sig=";
+        const char *suffix="\"},{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=\\\"mp4a.40.2\\\"\",\"url\":\"https://along.googlevideo.com/videoplayback?itag=140\"}]}}";
+        size_t pos=strlen(prefix);
+        memcpy(long_response,prefix,pos);
+        memset(long_response+pos,'x',5000);pos+=5000;
+        memcpy(long_response+pos,suffix,strlen(suffix)+1);
+        g_responses[0]=long_response;
+        clear_responses();
+        g_responses[0]=long_response;
+        {
+            char audio_url[16384];
+            rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),
+                                       audio_url,sizeof(audio_url),reason,sizeof(reason));
+            assert(rc==2);
+            assert(strlen(url)>4096 && strstr(url,"vlong.googlevideo.com"));
+            assert(strstr(audio_url,"along.googlevideo.com"));
+        }
     }
     puts("YouTube iOS-first multi-client HLS-first stream resolver tests passed");
     return 0;
