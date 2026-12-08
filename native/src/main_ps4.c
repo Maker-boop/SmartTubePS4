@@ -105,6 +105,7 @@ static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
+static player_view_t g_native_audio_player;
 static OrbisPthread g_playback_thread;
 static int g_playback_busy;
 static int g_playback_thread_started;
@@ -885,29 +886,43 @@ static int add_video(const innertube_video_t *item) {
    resolution and the potentially slow AvPlayer READY wait. */
 static void *playback_start_worker(void *unused) {
     int rc;
-    char stream_url[4096],reason[112];
+    char stream_url[4096],audio_url[4096],reason[112];
     (void)unused;
+    player_view_stop(&g_native_player);
     smarttube_network_lock();
-    rc=youtube_stream_resolve(g_playback_video_id,g_playback_quality,
-                              stream_url,sizeof(stream_url),reason,sizeof(reason));
+    rc=youtube_stream_resolve_ex(g_playback_video_id,g_playback_quality,
+                              stream_url,sizeof(stream_url),
+                              audio_url,sizeof(audio_url),reason,sizeof(reason));
     smarttube_network_unlock();
-    if(rc!=0) {
+    if(rc<0) {
         player_status_setf("STREAM RESOLVE FAILED: %.96s",reason);
+        smarttube_boot_log("[STREAM] resolve failed video=%s rc=%d reason=%s",
+                           g_playback_video_id,rc,reason);
         playback_busy_store(0);
         return NULL;
     }
-    player_status_setf("%s",
+    if(rc==2) {
+        player_status_setf("OPENING ADAPTIVE VIDEO + AUDIO...");
+        smarttube_boot_log("[STREAM] starting dual AvPlayer adaptive pair");
+        rc=player_view_start_adaptive(&g_native_player,&g_native_audio_player,
+                                      stream_url,audio_url);
+    } else {
+        player_status_setf("%s",
              strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
-    rc=strstr(reason,"HLS MANIFEST")
-       ?player_view_start_direct(&g_native_player,stream_url)
-       :player_view_start(&g_native_player,stream_url);
+        rc=strstr(reason,"HLS MANIFEST")
+           ?player_view_start_direct(&g_native_player,stream_url)
+           :player_view_start(&g_native_player,stream_url);
+    }
     if(rc!=0) {
-        /* AddSource/READY failures can leave an initialized AvPlayer handle.
-           Close it here so the next selection cannot leak or overwrite it. */
+        /* A READY or Start failure can leave one or both handles initialized. */
         player_view_stop(&g_native_player);
+        player_view_stop(&g_native_audio_player);
         player_status_setf("AVPLAYER ERROR: %d",rc);
+        smarttube_boot_log("[AVPLAYER] playback start failed rc=%d",rc);
     } else {
         player_status_setf("PLAYING");
+        smarttube_boot_log("[AVPLAYER] playback start complete mode=%s",
+                           strstr(reason,"ADAPTIVE")?"DUAL_ADAPTIVE":"SINGLE_SOURCE");
     }
     playback_busy_store(0);
     return NULL;
