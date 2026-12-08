@@ -133,7 +133,7 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=REQUEST_BUILD_FAILED reason=REQUEST TOO LARGE",cl->name);
             continue;
         }
-        response_size=0;status=0;
+        response_size=0;status=0;response[0]=0;
         rc=smarttube_youtube_player_http_post(body,cl->name,cl->version,
              cl->user_agent,access_token,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
@@ -148,7 +148,7 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
         response[response_size]=0;
         rc=extract_streaming(response,response_size,quality,cl->name,
                              url,url_cap,reason,reason_cap);
-        if(rc==0||rc==1){free(response);return 0;}
+        if(rc==0||rc==1){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return 0;}
         if(rc==-2)have_adaptive_pair=1;
         smarttube_boot_log("[STREAM] client=%s resolver_attempt=FAILED detail=%s",
                            cl->name,reason);
