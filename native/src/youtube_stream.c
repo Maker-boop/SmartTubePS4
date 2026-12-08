@@ -142,7 +142,7 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
         }
         response_size=0;status=0;response[0]=0;
         rc=smarttube_youtube_player_http_post(body,cl->name,cl->version,
-             cl->user_agent,NULL,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
+             cl->user_agent,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
             smarttube_boot_log("[STREAM] client=%s HTTP %d exact response body bytes=%u: %.*s",
