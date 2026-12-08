@@ -23,23 +23,23 @@ typedef struct client_profile {
 static const client_profile_t clients[] = {
  {"IOS","21.26.4",
   "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-  "","",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
+  "",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
  {"ANDROID_VR","1.61.48",
   "com.google.android.youtube/1.61.48 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "WATCH",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
  {"ANDROID_TESTSUITE","1.9",
   "com.google.android.youtube/1.9 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
-  "","",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
+  "",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
  {"MWEB","2.20250101.00.00",
   "Mozilla/5.0 (Linux; Android 12; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
   "","","",""},
  {"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0",
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36",
-  "EMBED","","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
+  "EMBED","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
  {"WEB_EMBEDDED_PLAYER","1.20250101.01.00",
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  "EMBED","","",""}
-};;
+  "EMBED","",""}
+};
 static int valid_id(const char *s) {
  size_t i; if(!s||strlen(s)!=11)return 0;
  for(i=0;i<11;i++){unsigned char c=(unsigned char)s[i];if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return 0;} return 1;
