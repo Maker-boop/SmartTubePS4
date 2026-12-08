@@ -82,7 +82,7 @@ int main(void) {
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\",\"url\":\"https://r1.googlevideo.com/videoplayback\"},"
       "{\"itag\":22,\"height\":720,\"mimeType\":\"video/mp4; codecs=avc1.64001F, mp4a.40.2\",\"url\":\"https://r2.googlevideo.com/videoplayback\"},"
       "{\"itag\":18,\"height\":480,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\",\"url\":\"https://r3.googlevideo.com/videoplayback?quality=480\"}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",3,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",3,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"quality=480"));
 
     clear_responses();
@@ -91,7 +91,7 @@ int main(void) {
     g_responses[2]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://rr4---sn.googlevideo.com/videoplayback?itag=18\"}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"itag=18") && g_calls==3);
 
     clear_responses();
@@ -124,7 +124,6 @@ int main(void) {
         assert(strstr(reason,"ADAPTIVE H264/AAC PAIR")!=NULL);
         assert(g_calls==1);
     }
-    /* Legacy single-URL callers must not mistake an adaptive pair for muxed media. */
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
       "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
