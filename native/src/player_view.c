@@ -288,6 +288,7 @@ static int nv12_to_argb(const uint8_t *src,const SceAvPlayerVideoEx *v,
 int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int height) {
     int got=0;
     if(!v||!v->active||!v->handle||!rgba||width<=0||height<=0)return 0;
+    player_view_sync(v);
     if(v->get_video_data_ex_fn) {
         SceAvPlayerFrameInfoEx frame;
         memset(&frame,0,sizeof(frame));
@@ -352,7 +353,7 @@ int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int heigh
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
-static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks) {
+static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks,int enable_audio_output) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
     if(!v||!url)return -1;
@@ -458,8 +459,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         return rc;
     }
     v->active=1;
-    avplayer_audio_start(v);
-    if(__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
+    if(enable_audio_output) avplayer_audio_start(v);
+    if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
         snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
     else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");
     /* Release-publish only after every field consumed by the UI is initialized. */
@@ -469,10 +470,34 @@ fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
 int player_view_start(player_view_t *v,const char *url) {
-    return player_view_start_internal(v,url,1);
+    return player_view_start_internal(v,url,1,1);
 }
 int player_view_start_direct(player_view_t *v,const char *path) {
-    return player_view_start_internal(v,path,0);
+    return player_view_start_internal(v,path,0,1);
+}
+int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
+                               const char *video_url,const char *audio_url) {
+    int rc;
+    if(!video||!audio||video==audio||!video_url||!audio_url||
+       !video_url[0]||!audio_url[0]) return -1;
+    smarttube_boot_log("[AVPLAYER] adaptive pair begin video=%s audio=%s",video_url,audio_url);
+    rc=player_view_start_internal(video,video_url,1,0);
+    smarttube_boot_log("[AVPLAYER] adaptive video prepare/start rc=%d ready=%d events=%u",
+        rc,__atomic_load_n(&video->event_ready,__ATOMIC_ACQUIRE),
+        __atomic_load_n(&video->event_count,__ATOMIC_RELAXED));
+    if(rc<0) { player_view_stop(video); return rc; }
+    rc=player_view_start_internal(audio,audio_url,1,1);
+    smarttube_boot_log("[AVPLAYER] adaptive audio prepare/start rc=%d ready=%d events=%u",
+        rc,__atomic_load_n(&audio->event_ready,__ATOMIC_ACQUIRE),
+        __atomic_load_n(&audio->event_count,__ATOMIC_RELAXED));
+    if(rc<0) { player_view_stop(audio); player_view_stop(video); return rc; }
+    video->sync_peer=audio;
+    audio->sync_peer=video;
+    player_view_sync(video);
+    smarttube_boot_log("[AVPLAYER] adaptive pair active video_handle=%p audio_handle=%p",
+        (void *)video->handle,(void *)audio->handle);
+    snprintf(video->status,sizeof(video->status),"PLAYING - DUAL AVPLAYER");
+    return 0;
 }
 void player_view_poll_probe(player_view_t *v) {
     if(!v || !v->active || !v->handle) return;
@@ -527,21 +552,72 @@ void player_view_poll_probe(player_view_t *v) {
     }
 }
 int player_view_toggle_pause(player_view_t *v) {
-    int rc; if(!v||!v->active)return -1;
+    int rc,peer_rc=0;
+    if(!v||!v->active)return -1;
     rc=v->paused?v->resume_fn(v->handle):v->pause_fn(v->handle);
-    if(rc==0) { v->paused=!v->paused; snprintf(v->status,sizeof(v->status),"%s",v->paused?"PAUSED":"PLAYING - OUTPUT NOT WIRED"); }
-    else { v->last_error=rc; snprintf(v->status,sizeof(v->status),"PAUSE / RESUME ERROR: %d",rc); }
-    return rc;
+    if(v->sync_peer&&v->sync_peer->active) {
+        player_view_t *p=v->sync_peer;
+        peer_rc=v->paused?p->resume_fn(p->handle):p->pause_fn(p->handle);
+        if(peer_rc==0)p->paused=!p->paused;
+    }
+    if(rc==0&&peer_rc==0) {
+        v->paused=!v->paused;
+        snprintf(v->status,sizeof(v->status),"%s",v->paused?"PAUSED":"PLAYING - DUAL AVPLAYER");
+    } else {
+        v->last_error=rc<0?rc:peer_rc;
+        snprintf(v->status,sizeof(v->status),"PAUSE / RESUME ERROR: %d",v->last_error);
+    }
+    smarttube_boot_log("[AVPLAYER] pause_toggle rc=%d peer_rc=%d paused=%d",rc,peer_rc,v->paused);
+    return rc<0?rc:peer_rc;
 }
 int player_view_seek(player_view_t *v,int64_t delta) {
-    uint64_t now,target; int rc; if(!v||!v->active)return -1; now=player_view_current_time(v);
-    if(delta<0) { uint64_t n=(uint64_t)(-delta); target=now>n?now-n:0; } else target=now+(uint64_t)delta;
-    rc=v->jump_fn(v->handle,target); if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SEEK ERROR: %d",rc); } return rc;
+    uint64_t now,target; int rc,peer_rc=0;
+    if(!v||!v->active)return -1;
+    now=player_view_current_time(v);
+    if(delta<0) { uint64_t n=(uint64_t)(-delta); target=now>n?now-n:0; }
+    else target=now+(uint64_t)delta;
+    rc=v->jump_fn(v->handle,target);
+    if(v->sync_peer&&v->sync_peer->active&&v->sync_peer->jump_fn)
+        peer_rc=v->sync_peer->jump_fn(v->sync_peer->handle,target);
+    smarttube_boot_log("[AVPLAYER] seek target_ms=%llu video_or_primary_rc=%d peer_rc=%d",
+        (unsigned long long)target,rc,peer_rc);
+    if(rc<0||peer_rc<0) {
+        v->last_error=rc<0?rc:peer_rc;
+        snprintf(v->status,sizeof(v->status),"SEEK ERROR: %d",v->last_error);
+    }
+    return rc<0?rc:peer_rc;
+}
+void player_view_sync(player_view_t *v) {
+    player_view_t *peer;
+    uint64_t primary_ms,peer_ms,diff,target;
+    int rc;
+    if(!v||!v->active||(peer=v->sync_peer)==NULL||!peer->active||
+       !v->current_time_fn||!peer->current_time_fn||!peer->jump_fn)return;
+    primary_ms=player_view_current_time(v);
+    peer_ms=player_view_current_time(peer);
+    diff=primary_ms>peer_ms?primary_ms-peer_ms:peer_ms-primary_ms;
+    /* Independent AvPlayer clocks can drift. Correct only material drift to
+       avoid continuously flushing decoder queues for normal scheduling jitter. */
+    if(diff<120u)return;
+    target=primary_ms;
+    rc=peer->jump_fn(peer->handle,target);
+    smarttube_boot_log("[AVPLAYER] sync primary_ms=%llu peer_ms=%llu drift_ms=%llu jump_rc=%d",
+        (unsigned long long)primary_ms,(unsigned long long)peer_ms,
+        (unsigned long long)diff,rc);
+    if(rc<0) {
+        v->last_error=rc;
+        snprintf(v->status,sizeof(v->status),"A/V SYNC ERROR: %d",rc);
+    }
 }
 uint64_t player_view_current_time(const player_view_t *v) { return v&&v->active&&v->current_time_fn?v->current_time_fn(v->handle):0; }
 const char *player_view_status(const player_view_t *v) { return v&&v->status[0]?v->status:"PLAYER NOT STARTED"; }
 void player_view_stop(player_view_t *v) {
+    player_view_t *peer;
     if(!v)return;
+    peer=v->sync_peer;
+    v->sync_peer=NULL;
+    if(peer&&peer->sync_peer==v)peer->sync_peer=NULL;
+    if(peer&&peer->handle)player_view_stop(peer);
     avplayer_audio_stop(v);
     if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
     if(v->local_file) { (void)fclose((FILE *)v->local_file); v->local_file=NULL; }
