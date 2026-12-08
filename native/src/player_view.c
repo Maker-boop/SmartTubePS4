@@ -72,7 +72,9 @@ static void avplayer_deallocate_texture(void *object,void *memory) {
 }
 
 /* The callback object is player_view_t: count opens and support both
-   packaged /app0 files and remote HTTP sources. */
+   packaged /app0 files and remote HTTP sources.
+   The callback ABI returns an int32 token directly (there is no out-parameter):
+   nonnegative means open succeeded, with 0 a valid token; negative means error. */
 static int32_t avplayer_open_file(void *object,const char *name) {
     smarttube_boot_log("[AVPLAYER CALLBACK] openFile ENTER object=%p name=%s",object,name?name:"(null)");
     fflush(stderr);
@@ -111,7 +113,7 @@ static int32_t avplayer_close_file(void *object) {
     smarttube_boot_log("[AVPLAYER CALLBACK] closeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] closeFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_close_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) { rc=fclose((FILE *)v->local_file); v->local_file=NULL; }
     { int32_t http_rc=smarttube_avplayer_http_close(&v->http_file); if(rc==0) rc=http_rc; }
