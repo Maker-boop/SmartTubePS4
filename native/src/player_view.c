@@ -353,7 +353,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
     if(!v||!url)return -1;
-    memset(v,0,sizeof(*v)); v->visible=0; v->audio_output_handle=-1;
+    memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED); v->audio_output_handle=-1;
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
     rc=sceSysmoduleLoadModule((uint16_t)ORBIS_SYSMODULE_AV_PLAYER);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYSMODULE LOAD ERROR: %d",rc); return rc; }
@@ -454,10 +454,11 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         return rc;
     }
     v->active=1;
-    v->visible=1; /* Publish the player view only after startup is complete. */
     avplayer_audio_start(v);
     if(v->audio_error) snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",v->audio_error);
     else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");
+    /* Release-publish only after every field consumed by the UI is initialized. */
+    __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
     return 0;
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
@@ -540,6 +541,6 @@ void player_view_stop(player_view_t *v) {
     if(v->handle) { if(v->stop_fn)(void)v->stop_fn(v->handle); if(v->close_fn)(void)v->close_fn(v->handle); }
     if(v->local_file) { (void)fclose((FILE *)v->local_file); v->local_file=NULL; }
     (void)smarttube_avplayer_http_close(&v->http_file);
-    v->handle=0; v->active=0; v->visible=0; v->paused=0;
+    v->handle=0; v->active=0; __atomic_store_n(&v->visible,0,__ATOMIC_RELEASE); v->paused=0;
     free(v->last_video_rgba);v->last_video_rgba=NULL;v->last_video_rgba_bytes=0;
 }
