@@ -7,6 +7,7 @@ int smarttube_oauth_access_token(char *out,size_t cap){if(out&&cap)out[0]=0;retu
 
 static const char *g_responses[4];
 static int g_calls;
+static char g_audio_url[4096];
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
@@ -56,7 +57,12 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     memcpy(out,g_responses[idx] ? g_responses[idx] : "{}",n);
     *out_size=n;*http_status=200;return 0;
 }
-static void clear_responses(void){g_responses[0]=g_responses[1]=g_responses[2]=g_responses[3]="{}";g_calls=0;}
+static void clear_responses(void){g_responses[0]=g_responses[1]=g_responses[2]=g_responses[3]="{}";g_calls=0;g_audio_url[0]=0;}
+static int resolve_for_test(const char *video_id,int quality,char *url,size_t url_cap,char *reason,size_t reason_cap) {
+    g_audio_url[0]=0;
+    return youtube_stream_resolve(video_id,quality,url,url_cap,
+                                  g_audio_url,sizeof(g_audio_url),reason,reason_cap);
+}
 int main(void) {
     char url[4096],reason[160];
     int rc;
@@ -68,7 +74,7 @@ int main(void) {
       "\"url\":\"https://rr2---sn.googlevideo.com/videoplayback?itag=22\",\"bitrate\":1000000},"
       "{\"itag\":37,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028, mp4a.40.2\","
       "\"url\":\"https://rr3---sn.googlevideo.com/videoplayback?itag=37\",\"bitrate\":2000000}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",2,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",2,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"itag=22") && strstr(reason,"H264/AAC") && g_calls==1);
 
     clear_responses();
@@ -110,8 +116,8 @@ int main(void) {
       "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\"}]}}";
     {
         char audio_url[4096];
-        rc=youtube_stream_resolve_ex("dQw4w9WgXcQ",0,url,sizeof(url),
-                                     audio_url,sizeof(audio_url),reason,sizeof(reason));
+        rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),
+                                   audio_url,sizeof(audio_url),reason,sizeof(reason));
         assert(rc==2);
         assert(strstr(url,"v1.googlevideo.com")!=NULL);
         assert(strstr(audio_url,"a1.googlevideo.com")!=NULL);
