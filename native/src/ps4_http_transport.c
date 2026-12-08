@@ -832,7 +832,7 @@ visitor_done:
    the client context in the POST body; Android VR may use account/visitor headers. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,
-                                            const char *bearer_token,const char *visitor_id,
+                                            const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status)
 {
@@ -873,17 +873,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version",client_version,0);if(rc<0)goto player_post_done;
-    if(strcmp(client_name,"ANDROID_VR")==0) {
-        char auth[4200];
-        if(bearer_token&&bearer_token[0]) {
-            int auth_len=snprintf(auth,sizeof(auth),"Bearer %s",bearer_token);
-            if(auth_len<0||(size_t)auth_len>=sizeof(auth)){rc=-1;goto player_post_done;}
-            rc=sceHttpAddRequestHeader(request_id,"Authorization",auth,0);
-            memset(auth,0,sizeof(auth));if(rc<0)goto player_post_done;
-        }
-        if(visitor_to_send&&visitor_to_send[0]) {
-            rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0);if(rc<0)goto player_post_done;
-        }
+    if(strcmp(client_name,"ANDROID_VR")==0&&visitor_to_send&&visitor_to_send[0]) {
+        rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0);if(rc<0)goto player_post_done;
     }
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
     rc=sceHttpSendRequest(request_id,body,strlen(body));if(rc<0)goto player_post_done;
