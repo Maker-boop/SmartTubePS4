@@ -782,6 +782,42 @@ release_asset_done:
     return result;
 }
 
+static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
+{
+    static const char home[]="https://www.youtube.com/";
+    int32_t tid=-1,cid=-1,rid=-1,rc=-1,status=0;
+    char *page=NULL,chunk[4096];size_t total=0;
+    const char *keys[]={"\\"visitorData\\":\\"","\\"VISITOR_DATA\\":\\""};
+    unsigned k;
+    if(!out||cap<8)return -1;out[0]=0;
+    page=(char *)malloc(256u*1024u+1u);if(!page)return -1;
+    tid=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
+    if(tid<0){rc=tid;goto visitor_done;}
+    (void)sceHttpSetConnectTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    (void)sceHttpSetRecvTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    (void)sceHttpSetAutoRedirect(tid,1);
+    cid=sceHttpCreateConnectionWithURL(tid,home,0);if(cid<0){rc=cid;goto visitor_done;}
+    rid=sceHttpCreateRequestWithURL(cid,ORBIS_METHOD_GET,home,0);if(rid<0){rc=rid;goto visitor_done;}
+    rc=sceHttpAddRequestHeader(rid,"Accept","text/html",0);if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);if(rc<0)goto visitor_done;
+    rc=sceHttpSendRequest(rid,NULL,0);if(rc<0)goto visitor_done;
+    rc=sceHttpGetStatusCode(rid,&status);if(rc<0||status!=200){rc=-status;goto visitor_done;}
+    for(;;){int32_t got=sceHttpReadData(rid,chunk,sizeof(chunk));if(got<0){rc=got;goto visitor_done;}if(!got)break;
+        if((size_t)got>256u*1024u-total){rc=-1;goto visitor_done;}memcpy(page+total,chunk,(size_t)got);total+=(size_t)got;}
+    page[total]=0;
+    for(k=0;k<sizeof(keys)/sizeof(keys[0]);k++){
+        char *p=strstr(page,keys[k]);size_t n=0;
+        if(!p)continue;p+=strlen(keys[k]);
+        while(p[n]&&p[n]!='"'&&n<cap-1)n++;
+        if(n>0&&p[n]=='"'){memcpy(out,p,n);out[n]=0;rc=0;break;}
+    }
+visitor_done:
+    if(rid>=0)(void)sceHttpDeleteRequest(rid);
+    if(cid>=0)(void)sceHttpDeleteConnection(cid);
+    if(tid>=0)(void)sceHttpDeleteTemplate(tid);
+    free(page);return rc;
+}
+
 /* Public InnerTube player response. Client identity and User-Agent must match
    the client context in the POST body; no OAuth/account data is sent. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
@@ -793,7 +829,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     const char *client_id="28";
     int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
     size_t total=0;
-    char chunk[4096];
+    char chunk[4096],visitor_fetched[512]={0};
+    const char *visitor_to_send=visitor_id;
     if(out_size)*out_size=0;
     if(http_status)*http_status=0;
     if(!body||!client_name||!client_version||!user_agent||!out||out_cap<2||!out_size||!http_status)return -1;
@@ -803,6 +840,9 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)client_id="56";
     else return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
+    if(strcmp(client_name,"ANDROID_VR")==0&&(!visitor_to_send||!visitor_to_send[0])){
+        if(fetch_youtube_visitor_id(visitor_fetched,sizeof(visitor_fetched))==0)visitor_to_send=visitor_fetched;
+    }
     template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto player_post_done;}
     rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
@@ -829,8 +869,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
             rc=sceHttpAddRequestHeader(request_id,"Authorization",auth,0);
             memset(auth,0,sizeof(auth));if(rc<0)goto player_post_done;
         }
-        if(visitor_id&&visitor_id[0]) {
-            rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_id,0);if(rc<0)goto player_post_done;
+        if(visitor_to_send&&visitor_to_send[0]) {
+            rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0);if(rc<0)goto player_post_done;
         }
     }
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
