@@ -33,7 +33,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     assert(visitor_id && strcmp(visitor_id,"visitor-test-123")==0);
     assert(strstr(body,client_name));
     assert(strstr(body,"\"visitorData\":\"visitor-test-123\""));
-    if(idx==1) {
+    if(strcmp(client_name,"ANDROID_VR")==0) {
         assert(strcmp(client_version,"1.61.48")==0);
         assert(strstr(user_agent,"com.google.android.youtube/1.61.48"));
         assert(strstr(user_agent,"Android 12L")&&strstr(user_agent,"Quest 3"));
