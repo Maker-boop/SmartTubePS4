@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+int smarttube_oauth_access_token(char *out,size_t cap){if(out&&cap)out[0]=0;return -1;}
+
 static const char *g_responses[4];
 static int g_calls;
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
