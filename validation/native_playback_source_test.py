@@ -59,6 +59,12 @@ assert "smarttube_youtube_player_http_post" in resolver
 assert "smarttube_oauth_access_token" not in resolver
 assert "cl->user_agent,visitor_id,response" in resolver
 assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
+assert "adaptive candidate client=%s itag=%lu mimeType=%s has_direct_url=%d has_signatureCipher=%d url_len=%u rejection_reason=%s" in resolver
+assert "SIGNATURE_CIPHER_UNSUPPORTED" in resolver
+assert "URL_HOST_NOT_ALLOWED" in resolver
+assert "URL_DECODE_FAILED_OR_TOO_LONG" in resolver
+assert "ACCEPTED_H264_VIDEO" in resolver and "ACCEPTED_AAC_AUDIO" in resolver
+assert "json_string_decode(url_value,url_end,c->url,sizeof(c->url))" in resolver
 assert resolver.index('{"IOS","21.26.4"') < resolver.index('{"ANDROID_VR","1.60.19"')
 assert resolver.index('{"ANDROID_VR","1.60.19"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
 assert resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"') < resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"')
