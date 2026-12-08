@@ -5,6 +5,14 @@
 
 int smarttube_oauth_access_token(char *out,size_t cap){if(out&&cap)out[0]=0;return -1;}
 
+int32_t smarttube_youtube_visitor_data(char *out,size_t cap)
+{
+    static const char value[]="visitor-test-123";
+    if(!out||cap<=sizeof(value))return -1;
+    memcpy(out,value,sizeof(value));
+    return 0;
+}
+
 static const char *g_responses[4];
 static int g_calls;
 static char g_audio_url[16384];
@@ -17,20 +25,35 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     assert(body && strstr(body,"dQw4w9WgXcQ"));
     if(strcmp(client_name,"IOS")==0)idx=0;
     else if(strcmp(client_name,"ANDROID_VR")==0)idx=1;
+    else if(strcmp(client_name,"ANDROID_TESTSUITE")==0)idx=1;
+    else if(strcmp(client_name,"MWEB")==0)idx=1;
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=2;
     else {assert(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0);idx=3;}
     assert(client_version && user_agent && *user_agent);
-    (void)visitor_id;
+    assert(visitor_id && strcmp(visitor_id,"visitor-test-123")==0);
     assert(strstr(body,client_name));
+    assert(strstr(body,"\"visitorData\":\"visitor-test-123\""));
     if(idx==1) {
-        assert(strcmp(client_version,"1.60.19")==0);
-        assert(strstr(user_agent,"com.google.android.youtube/1.60.19"));
+        assert(strcmp(client_version,"1.61.48")==0);
+        assert(strstr(user_agent,"com.google.android.youtube/1.61.48"));
         assert(strstr(user_agent,"Android 12L")&&strstr(user_agent,"Quest 3"));
         assert(strstr(body,"\"clientName\":\"ANDROID_VR\""));
         assert(strstr(body,"\"deviceMake\":\"Oculus\""));
         assert(strstr(body,"\"deviceModel\":\"Quest 3\""));
         assert(strstr(body,"\"osName\":\"Android\""));
         assert(strstr(body,"\"osVersion\":\"12L\""));
+    }
+    if(strcmp(client_name,"ANDROID_TESTSUITE")==0) {
+        assert(strcmp(client_version,"1.9")==0);
+        assert(strstr(user_agent,"com.google.android.youtube/1.9"));
+        assert(strstr(body,"\"clientName\":\"ANDROID_TESTSUITE\""));
+        assert(strstr(body,"\"visitorData\":\"visitor-test-123\""));
+    }
+    if(strcmp(client_name,"MWEB")==0) {
+        assert(strcmp(client_version,"2.20250101.00.00")==0);
+        assert(strstr(user_agent,"Mobile Safari"));
+        assert(strstr(body,"\"clientName\":\"MWEB\""));
+        assert(strstr(body,"\"visitorData\":\"visitor-test-123\""));
     }
     if(idx==2) {
         assert(strcmp(client_version,"2.0")==0);
@@ -92,7 +115,7 @@ int main(void) {
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://rr4---sn.googlevideo.com/videoplayback?itag=18\"}]}}";
     rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
-    assert(rc==0 && strstr(url,"itag=18") && g_calls==3);
+    assert(rc==0 && strstr(url,"itag=18") && g_calls==5);
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
