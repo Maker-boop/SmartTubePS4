@@ -12,14 +12,21 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     int idx;
     size_t n;
     assert(body && strstr(body,"dQw4w9WgXcQ"));
-    if(strcmp(client_name,"ANDROID_VR")==0)idx=0;
-    else if(strcmp(client_name,"IOS")==0)idx=1;
+    if(strcmp(client_name,"IOS")==0)idx=0;
+    else if(strcmp(client_name,"ANDROID_VR")==0)idx=1;
     else {assert(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0);idx=2;}
     assert(client_version && user_agent && *user_agent);
     assert(strstr(body,client_name));
-    if(idx==0)assert(strstr(user_agent,"com.google.android.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
-    if(idx==1)assert(strstr(user_agent,"com.google.ios.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
+    if(idx==0) {
+        assert(strcmp(client_version,"19.29.1")==0);
+        assert(strstr(user_agent,"com.google.ios.youtube/19.29.1"));
+        assert(strstr(body,"\"clientName\":\"IOS\""));
+        assert(strstr(body,"\"clientVersion\":\"19.29.1\""));
+        assert(strstr(body,"\"clientScreen\":\"WATCH\""));
+    }
+    if(idx==1)assert(strstr(user_agent,"com.google.android.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
     if(idx==2)assert(strstr(user_agent,"SMART-TV")&&strstr(body,"\"clientScreen\":\"EMBED\""));
+    if(g_calls==0)assert(idx==0); /* IOS must be queried first. */
     g_calls++;
     n=strlen(g_responses[idx] ? g_responses[idx] : "{}");
     assert(n<out_cap);
@@ -51,11 +58,20 @@ int main(void) {
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[]}}";
+    g_responses[1]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[]}}";
     g_responses[2]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://rr4---sn.googlevideo.com/videoplayback?itag=18\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"itag=18") && g_calls==3);
+
+    clear_responses();
+    g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
+      "{\"itag\":22,\"height\":720,\"mimeType\":\"video/mp4; codecs=avc1.64001F, mp4a.40.2\","
+      "\"url\":\"https://progressive.googlevideo.com/videoplayback\"}],"
+      "\"hlsManifestUrl\":\"https://manifest.googlevideo.com/api/manifest/hls_variant/priority\"}}";
+    rc=youtube_stream_resolve("dQw4w9WgXcQ",2,url,sizeof(url),reason,sizeof(reason));
+    assert(rc==0 && strstr(url,"hls_variant/priority") && strstr(reason,"HLS MANIFEST") && g_calls==1);
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
@@ -83,6 +99,6 @@ int main(void) {
       "\"signatureCipher\":\"s=encrypted&url=https%3A%2F%2Frr1.googlevideo.com\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
-    puts("YouTube modern streamingData resolver tests passed");
+    puts("YouTube iOS HLS-first stream resolver tests passed");
     return 0;
 }
