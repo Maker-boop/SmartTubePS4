@@ -1338,8 +1338,10 @@ static void render(void) {
            array.  The old order stored an uninitialized stack buffer pointer
            in values[4], making the Settings badge unreliable. */
         scePthreadMutexLock(&g_thumb_mutex);
+        /* g_update_checking covers both metadata checks and downloads.
+           update_value already contains the precise phase/progress text; do
+           not mask PREPARING DOWNLOAD or DOWNLOADING with CHECKING. */
         snprintf(update_value,sizeof(update_value),"%s",g_update_value);
-        if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
         scePthreadMutexUnlock(&g_thumb_mutex);
         values[0]=g_safe_area_enabled?"ON":"OFF";
         values[1]=g_show_debug_hud?"ON":"OFF";
