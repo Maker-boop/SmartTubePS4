@@ -594,10 +594,13 @@ void player_view_sync(player_view_t *v) {
     if(!v||!v->active||(peer=v->sync_peer)==NULL||!peer->active||
        !v->current_time_fn||!peer->current_time_fn||!peer->jump_fn)return;
     primary_ms=player_view_current_time(v);
+    if(primary_ms<v->sync_last_check_ms ||
+       primary_ms-v->sync_last_check_ms<500u)return;
+    v->sync_last_check_ms=primary_ms;
     peer_ms=player_view_current_time(peer);
     diff=primary_ms>peer_ms?primary_ms-peer_ms:peer_ms-primary_ms;
-    /* Independent AvPlayer clocks can drift. Correct only material drift to
-       avoid continuously flushing decoder queues for normal scheduling jitter. */
+    /* Independent AvPlayer clocks can drift. Correct at most twice per second
+       and only material drift to avoid repeatedly flushing decoder queues. */
     if(diff<120u)return;
     target=primary_ms;
     rc=peer->jump_fn(peer->handle,target);
