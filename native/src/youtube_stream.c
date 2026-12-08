@@ -102,17 +102,27 @@ static unsigned target_height(int quality){return quality==1?1080u:quality==2?72
 static int candidate_better(const stream_candidate_t*a,const stream_candidate_t*b,unsigned target){if(!b->valid)return 1;if(a->has_height&&b->has_height){if(!target)return a->height>b->height||(a->height==b->height&&a->bitrate>b->bitrate);{int aa=a->height<=target,bb=b->height<=target;if(aa!=bb)return aa>bb;if(aa)return a->height>b->height||(a->height==b->height&&a->bitrate>b->bitrate);return a->height<b->height||(a->height==b->height&&a->bitrate>b->bitrate);}}return a->bitrate>b->bitrate;}
 static void candidate_read(const char*o,const char*e,stream_candidate_t*c){char q[32];memset(c,0,sizeof(*c));if(!json_get_string(o,e,"mimeType",c->mime,sizeof(c->mime))||!json_get_string(o,e,"url",c->url,sizeof(c->url))||!allowed_media_url(c->url)){c->valid=0;return;}c->itag=json_get_number(o,e,"itag");c->bitrate=json_get_number(o,e,"bitrate");c->height=json_get_number(o,e,"height");c->has_height=c->height>0;if(!c->has_height&&json_get_string(o,e,"qualityLabel",q,sizeof(q))){c->height=strtoul(q,NULL,10);c->has_height=c->height>0;}c->valid=1;}
 static void scan_formats(const char*arr,const char*end,unsigned target,int allow_mux,stream_candidate_t*mux,stream_candidate_t*video,stream_candidate_t*audio){const char*p;if(!arr||arr>=end||*arr!='[')return;p=arr+1;while(p<end){const char*oe;stream_candidate_t c;p=skip_ws(p,end);if(p>=end||*p==']')break;if(*p==','){p++;continue;}oe=skip_json_value(p,end);if(!oe)break;if(*p=='{'){candidate_read(p,oe,&c);if(c.valid){int is_video=strstr(c.mime,"video/mp4")&&strstr(c.mime,"avc1");int is_audio=strstr(c.mime,"audio/mp4")&&strstr(c.mime,"mp4a");int is_mux=is_video&&strstr(c.mime,"mp4a");if(allow_mux&&is_mux&&candidate_better(&c,mux,target))*mux=c;else if(is_video&&!is_mux&&candidate_better(&c,video,target))*video=c;if(is_audio&&(!audio->valid||c.bitrate>audio->bitrate))*audio=c;}}p=oe;}}
-static int extract_streaming(const char*json,size_t len,int quality,const char*client,char*out,size_t outcap,char*reason,size_t reasoncap){const char*end=json+len,*sd,*sde,*f,*fe,*af,*afe,*ps,*pse;char status[64]="UNKNOWN",playability_reason[512]="",hls[PLAYER_URL_CAP]={0};stream_candidate_t mux={0},video={0},audio={0};unsigned nf=0,na=0,target=target_height(quality);if(object_member(json,end,"playabilityStatus",&ps,&pse)){(void)json_get_string(ps,pse,"status",status,sizeof(status));(void)json_get_string(ps,pse,"reason",playability_reason,sizeof(playability_reason));}if(object_member(json,end,"streamingData",&sd,&sde)){if(object_member(sd,sde,"formats",&f,&fe)){nf=array_count(f,fe);scan_formats(f,fe,target,1,&mux,&video,&audio);}if(object_member(sd,sde,"adaptiveFormats",&af,&afe)){na=array_count(af,afe);scan_formats(af,afe,target,0,&mux,&video,&audio);} (void)json_get_string(sd,sde,"hlsManifestUrl",hls,sizeof(hls));}smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=%s reason=%s formats=%u adaptiveFormats=%u",client?client:"UNKNOWN",status,playability_reason[0]?playability_reason:"(none)",nf,na);if(video.valid&&audio.valid)smarttube_boot_log("[STREAM] adaptive pair video itag=%lu mime=%s audio itag=%lu mime=%s (separate tracks)",video.itag,video.mime,audio.itag,audio.mime);/* HLS is the preferred single-source stream. It can carry HD video and AAC audio without requiring a client-side muxer. */if(hls[0]&&allowed_media_url(hls)){if(strlen(hls)>=outcap){snprintf(reason,reasoncap,"HLS URL TOO LONG");return -1;}strcpy(out,hls);smarttube_boot_log("[STREAM] selected itag=0 mime=application/vnd.apple.mpegurl source=hlsManifestUrl priority=1");snprintf(reason,reasoncap,"HLS MANIFEST");return 1;}if(mux.valid){if(strlen(mux.url)>=outcap){snprintf(reason,reasoncap,"STREAM URL TOO LONG");return -1;}strcpy(out,mux.url);smarttube_boot_log("[STREAM] selected itag=%lu mime=%s source=progressive priority=2",mux.itag,mux.mime);snprintf(reason,reasoncap,"H264/AAC PROGRESSIVE MP4");return 0;}if(video.valid&&audio.valid){snprintf(reason,reasoncap,"ADAPTIVE H264/AAC PAIR FOUND; NO MUXED SOURCE OR HLS");return -2;}snprintf(reason,reasoncap,"NO DIRECT PROGRESSIVE OR HLS SOURCE");return -1;}
-int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
-                                size_t url_cap,char *reason,size_t reason_cap) {
+static int extract_streaming(const char*json,size_t len,int quality,const char*client,char*out,size_t outcap,char*audio_out,size_t audio_cap,char*reason,size_t reasoncap){const char*end=json+len,*sd,*sde,*f,*fe,*af,*afe,*ps,*pse;char status[64]="UNKNOWN",playability_reason[512]="",hls[PLAYER_URL_CAP]={0};stream_candidate_t mux={0},video={0},audio={0};unsigned nf=0,na=0,target=target_height(quality);if(object_member(json,end,"playabilityStatus",&ps,&pse)){(void)json_get_string(ps,pse,"status",status,sizeof(status));(void)json_get_string(ps,pse,"reason",playability_reason,sizeof(playability_reason));}if(object_member(json,end,"streamingData",&sd,&sde)){if(object_member(sd,sde,"formats",&f,&fe)){nf=array_count(f,fe);scan_formats(f,fe,target,1,&mux,&video,&audio);}if(object_member(sd,sde,"adaptiveFormats",&af,&afe)){na=array_count(af,afe);scan_formats(af,afe,target,0,&mux,&video,&audio);} (void)json_get_string(sd,sde,"hlsManifestUrl",hls,sizeof(hls));}smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=%s reason=%s formats=%u adaptiveFormats=%u",client?client:"UNKNOWN",status,playability_reason[0]?playability_reason:"(none)",nf,na);if(video.valid&&audio.valid)smarttube_boot_log("[STREAM] adaptive pair video itag=%lu mime=%s audio itag=%lu mime=%s (separate tracks)",video.itag,video.mime,audio.itag,audio.mime);/* HLS is the preferred single-source stream. It can carry HD video and AAC audio without requiring a client-side muxer. */if(hls[0]&&allowed_media_url(hls)){if(strlen(hls)>=outcap){snprintf(reason,reasoncap,"HLS URL TOO LONG");return -1;}strcpy(out,hls);smarttube_boot_log("[STREAM] selected itag=0 mime=application/vnd.apple.mpegurl source=hlsManifestUrl priority=1");snprintf(reason,reasoncap,"HLS MANIFEST");return 1;}if(mux.valid){if(strlen(mux.url)>=outcap){snprintf(reason,reasoncap,"STREAM URL TOO LONG");return -1;}strcpy(out,mux.url);smarttube_boot_log("[STREAM] selected itag=%lu mime=%s source=progressive priority=2",mux.itag,mux.mime);snprintf(reason,reasoncap,"H264/AAC PROGRESSIVE MP4");return 0;}if(video.valid&&audio.valid){
+ if(strlen(video.url)>=outcap||strlen(audio.url)>=audio_cap){snprintf(reason,reasoncap,"ADAPTIVE URL TOO LONG");return -1;}
+ strcpy(out,video.url);strcpy(audio_out,audio.url);
+ smarttube_boot_log("[STREAM] selected adaptive video itag=%lu bitrate=%lu height=%lu url_bytes=%u; audio itag=%lu bitrate=%lu url_bytes=%u",
+   video.itag,video.bitrate,video.height,(unsigned)strlen(video.url),
+   audio.itag,audio.bitrate,(unsigned)strlen(audio.url));
+ snprintf(reason,reasoncap,"ADAPTIVE H264/AAC PAIR");
+ return 2;
+}snprintf(reason,reasoncap,"NO DIRECT PROGRESSIVE OR HLS SOURCE");return -1;}
+int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
+                                size_t url_cap,char *audio_url,size_t audio_url_cap,
+                                char *reason,size_t reason_cap) {
     char body[1024],*response,access_token[4096]={0},visitor_id[512]={0};
     size_t response_size=0;
     int32_t status=0,rc;
     unsigned i;
     int have_adaptive_pair=0;
     if(url&&url_cap)url[0]=0;
+    if(audio_url&&audio_url_cap)audio_url[0]=0;
     if(reason&&reason_cap)reason[0]=0;
-    if(!valid_id(video_id)||!url||url_cap<32||!reason||reason_cap<8)return -1;
+    if(!valid_id(video_id)||!url||url_cap<32||!audio_url||audio_url_cap<32||!reason||reason_cap<8)return -1;
     (void)smarttube_oauth_access_token(access_token,sizeof(access_token));
     { FILE *vf=fopen("/data/SmartTubePS4/visitor_id.txt","rb");
       if(vf){size_t vn=fread(visitor_id,1,sizeof(visitor_id)-1,vf);visitor_id[vn]=0;fclose(vf);
@@ -145,14 +155,25 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
         }
         response[response_size]=0;
         rc=extract_streaming(response,response_size,quality,cl->name,
-                             url,url_cap,reason,reason_cap);
-        if(rc==0||rc==1){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return 0;}
-        if(rc==-2)have_adaptive_pair=1;
+                             url,url_cap,audio_url,audio_url_cap,reason,reason_cap);
+        if(rc==0||rc==1||rc==2){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return rc;}
         smarttube_boot_log("[STREAM] client=%s resolver_attempt=FAILED detail=%s",
                            cl->name,reason);
     }
     free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));
     if(have_adaptive_pair)
-        snprintf(reason,reason_cap,"ADAPTIVE H264/AAC PAIR FOUND; AVPLAYER NEEDS A MUXED MP4 OR HLS MANIFEST");
+        snprintf(reason,reason_cap,"ADAPTIVE H264/AAC PAIR FOUND BUT URL HANDOFF FAILED");
     return -1;
+}
+int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
+                                size_t url_cap,char *reason,size_t reason_cap) {
+    char audio_url[PLAYER_URL_CAP];
+    int32_t rc=youtube_stream_resolve_ex(video_id,quality,url,url_cap,
+        audio_url,sizeof(audio_url),reason,reason_cap);
+    if(rc==2) {
+        url[0]=0;
+        snprintf(reason,reason_cap,"ADAPTIVE H264/AAC PAIR REQUIRES DUAL AVPLAYER");
+        return -1;
+    }
+    return rc;
 }
