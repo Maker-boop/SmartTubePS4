@@ -37,6 +37,12 @@ assert "data.event_replacement.callback=avplayer_event_callback" in player
 assert "player_view_start_adaptive" in player and "player_view_sync" in player
 assert "youtube_stream_resolve_ex" not in resolver
 assert "ADAPTIVE H264/AAC PAIR REQUIRES DUAL AVPLAYER" not in resolver
+assert "char *audio_url,size_t audio_url_cap" in resolver
+assert "int32_t youtube_stream_resolve(const char *video_id,int quality,char *url," in resolver
+stream_test = (root / "validation/youtube_stream_test.c").read_text()
+assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
+assert "Legacy single-URL callers" not in stream_test
+assert "player_view_activate" in player
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
 assert adaptive.index("player_view_start_internal(video,video_url,1,0,0)") < adaptive.index("player_view_start_internal(audio,audio_url,1,1,0)")
 assert adaptive.index("player_view_start_internal(audio,audio_url,1,1,0)") < adaptive.index("player_view_activate(video,0)")
