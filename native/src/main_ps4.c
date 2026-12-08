@@ -1568,7 +1568,7 @@ int main(int argc,char **argv) {
         OrbisPadData d;
         uint32_t buttons=0, pressed, nav_pressed;
         memset(&d,0,sizeof(d));
-        if(g_native_player.visible) {
+        if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
             /* The diagnostic view owns a fresh controller poll every frame.
                Re-open immediately after a dropped handle so Back never strands
                the user on the player screen waiting for the grid's slow retry. */
@@ -1592,12 +1592,12 @@ int main(int argc,char **argv) {
                 g_pad_handle=-1;
             }
         }
-        if(!g_native_player.visible && g_pad_handle<0 && (++retry_pad%60)==0)
+        if(!__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE) && g_pad_handle<0 && (++retry_pad%60)==0)
             init_controller();
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
-        if(g_native_player.visible) {
+        if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
@@ -1607,7 +1607,7 @@ int main(int argc,char **argv) {
             else if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) (void)player_view_seek(&g_native_player,-30000);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
-            if(g_native_player.visible) {
+            if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
                 if(!player_view_render_video(&g_native_player,g_frames[g_frame_index],SCREEN_W,SCREEN_H))
                     render_native_player();
                 (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
