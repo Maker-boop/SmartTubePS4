@@ -230,7 +230,7 @@ assert "pill_border=rgb(34,197,94)" in source
 assert "pill_text=rgb(245,158,11)" in source
 assert "draw_profile_avatar(fb,main_x+1048,yy+44,20" in source
 assert 'SMARTTUBE_APP_VERSION "2.11.2"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
-assert "VERSION := 2.11.1" in Path("Makefile").read_text(encoding="utf-8")
+assert "VERSION := 2.11.2" in Path("Makefile").read_text(encoding="utf-8")
 
 assert "draw_circle(fb,x+19,y+thumb_h+44,19" in source
 assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source
