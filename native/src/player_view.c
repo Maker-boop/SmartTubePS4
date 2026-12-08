@@ -480,6 +480,10 @@ static int player_view_start_internal(player_view_t *v,const char *url,
         return -1;
     }
     {
+        int memory_valid=data.memory_replacement.allocate==avplayer_allocate &&
+            data.memory_replacement.deallocate==avplayer_deallocate &&
+            data.memory_replacement.allocate_texture==avplayer_allocate_texture &&
+            data.memory_replacement.deallocate_texture==avplayer_deallocate_texture;
         int callbacks_valid=!with_file_callbacks ||
             (data.file_replacement.object!=NULL &&
              data.file_replacement.open==avplayer_open_file &&
@@ -488,13 +492,17 @@ static int player_view_start_internal(player_view_t *v,const char *url,
              data.file_replacement.size==avplayer_size_file);
         int event_valid=data.event_replacement.object==v &&
                         data.event_replacement.callback==avplayer_event_callback;
-        smarttube_boot_log("[AVPLAYER] source setup uri=%s uri_bytes=%u source_type=ADD_SOURCE callbacks=%d file_object=%p open=%p close=%p readOffset=%p size=%p event_object=%p event_callback=%p valid=%d",
+        smarttube_boot_log("[AVPLAYER] source setup uri=%s uri_bytes=%u source_type=ADD_SOURCE callbacks=%d memory_object=%p alloc=%p dealloc=%p alloc_texture=%p dealloc_texture=%p file_object=%p open=%p close=%p readOffset=%p size=%p event_object=%p event_callback=%p debug=%u framebuffers=%d auto_start=%d default_language=%p valid=%d",
             add_source_uri,(unsigned)strlen(add_source_uri),with_file_callbacks,
-            data.file_replacement.object,(void *)data.file_replacement.open,
-            (void *)data.file_replacement.close,(void *)data.file_replacement.read_offset,
-            (void *)data.file_replacement.size,data.event_replacement.object,
-            (void *)data.event_replacement.callback,callbacks_valid&&event_valid);
-        if(!callbacks_valid || !event_valid) {
+            data.memory_replacement.object,(void *)data.memory_replacement.allocate,
+            (void *)data.memory_replacement.deallocate,(void *)data.memory_replacement.allocate_texture,
+            (void *)data.memory_replacement.deallocate_texture,data.file_replacement.object,
+            (void *)data.file_replacement.open,(void *)data.file_replacement.close,
+            (void *)data.file_replacement.read_offset,(void *)data.file_replacement.size,
+            data.event_replacement.object,(void *)data.event_replacement.callback,
+            data.debug_level,data.num_output_video_framebuffers,data.auto_start,
+            (const void *)data.default_language,memory_valid&&callbacks_valid&&event_valid);
+        if(!memory_valid || !callbacks_valid || !event_valid) {
             v->last_error=-1;
             snprintf(v->status,sizeof(v->status),"AVPLAYER CALLBACK CONFIG INVALID");
             return -1;
