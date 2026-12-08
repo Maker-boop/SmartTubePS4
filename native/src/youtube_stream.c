@@ -23,18 +23,23 @@ typedef struct client_profile {
 static const client_profile_t clients[] = {
  {"IOS","21.26.4",
   "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-  "",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
- {"ANDROID_VR","1.60.19",
-  "com.google.android.youtube/1.60.19 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
-  "WATCH",
-  ",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
+  "","",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
+ {"ANDROID_VR","1.61.48",
+  "com.google.android.youtube/1.61.48 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
+  "WATCH",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
+ {"ANDROID_TESTSUITE","1.9",
+  "com.google.android.youtube/1.9 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
+  "","",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
+ {"MWEB","2.20250101.00.00",
+  "Mozilla/5.0 (Linux; Android 12; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  "","","",""},
  {"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0",
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36",
-  "EMBED","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
+  "EMBED","","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
  {"WEB_EMBEDDED_PLAYER","1.20250101.01.00",
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  "EMBED","",""}
-};
+  "EMBED","","",""}
+};;
 static int valid_id(const char *s) {
  size_t i; if(!s||strlen(s)!=11)return 0;
  for(i=0;i<11;i++){unsigned char c=(unsigned char)s[i];if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return 0;} return 1;
@@ -217,7 +222,7 @@ static void log_player_http_error(const char *client,const char *response,
 int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
                                 size_t url_cap,char *audio_url,size_t audio_url_cap,
                                 char *reason,size_t reason_cap) {
-    char body[1024],*response,visitor_id[512]={0};
+    char body[2048],*response,visitor_id[512]={0},visitor_field[600]={0};
     size_t response_size=0;
     int32_t status=0,rc;
     unsigned i;
@@ -225,11 +230,19 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
     if(audio_url&&audio_url_cap)audio_url[0]=0;
     if(reason&&reason_cap)reason[0]=0;
     if(!valid_id(video_id)||!url||url_cap<32||!audio_url||audio_url_cap<32||!reason||reason_cap<8)return -1;
-    { FILE *vf=fopen("/data/SmartTubePS4/visitor_id.txt","rb");
-      if(vf){size_t vn=fread(visitor_id,1,sizeof(visitor_id)-1,vf);visitor_id[vn]=0;fclose(vf);
-        while(vn&&((unsigned char)visitor_id[vn-1]<=0x20))visitor_id[--vn]=0;
-      }
+    if(smarttube_youtube_visitor_data(visitor_id,sizeof(visitor_id))==0) {
+        size_t vn;int safe=1;
+        for(vn=0;visitor_id[vn];vn++) {
+            unsigned char c=(unsigned char)visitor_id[vn];
+            if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||
+                 (c>='0'&&c<='9')||c=='_'||c=='-'||c=='=')) {safe=0;break;}
+        }
+        if(!safe)visitor_id[0]=0;
+        else if(snprintf(visitor_field,sizeof(visitor_field),",\"visitorData\":\"%s\"",visitor_id)>=(int)sizeof(visitor_field))
+            visitor_id[0]=visitor_field[0]=0;
     }
+    smarttube_boot_log("[STREAM] visitorData available=%d length=%u",
+                       visitor_id[0]!=0,(unsigned)strlen(visitor_id));
     response=(char *)malloc(PLAYER_RESPONSE_CAP+1u);
     if(!response){snprintf(reason,reason_cap,"NO MEMORY");return -1;}
     for(i=0;i<sizeof(clients)/sizeof(clients[0]);i++) {
@@ -239,15 +252,15 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
             n=snprintf(body,sizeof(body),
                 "{\"context\":{\"client\":{\"clientName\":\"%s\","
                 "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\","
-                "\"clientScreen\":\"%s\"%s}},\"videoId\":\"%s\","
+                "\"clientScreen\":\"%s\"%s%s}},\"videoId\":\"%s\","
                 "\"contentCheckOk\":true,\"racyCheckOk\":true%s}",
-                cl->name,cl->version,cl->screen,cl->client_fields,video_id,cl->request_fields);
+                cl->name,cl->version,cl->screen,cl->client_fields,visitor_field,video_id,cl->request_fields);
         } else {
             n=snprintf(body,sizeof(body),
                 "{\"context\":{\"client\":{\"clientName\":\"%s\","
-                "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\"%s}},"
+                "\"clientVersion\":\"%s\",\"hl\":\"en\",\"gl\":\"US\"%s%s}},"
                 "\"videoId\":\"%s\",\"contentCheckOk\":true,\"racyCheckOk\":true%s}",
-                cl->name,cl->version,cl->client_fields,video_id,cl->request_fields);
+                cl->name,cl->version,cl->client_fields,visitor_field,video_id,cl->request_fields);
         }
         if(n<0||(size_t)n>=sizeof(body)) {
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=REQUEST_BUILD_FAILED reason=REQUEST TOO LARGE",cl->name);
@@ -255,7 +268,7 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
         }
         response_size=0;status=0;response[0]=0;
         rc=smarttube_youtube_player_http_post(body,cl->name,cl->version,
-             cl->user_agent,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
+             cl->user_agent,visitor_id[0]?visitor_id:NULL,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
             log_player_http_error(cl->name,response,response_size,status,rc);
