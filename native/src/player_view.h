@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 typedef struct player_view {
+    struct player_view *sync_peer;
     uint32_t module_id; SceAvPlayerHandle handle;
     smarttube_avplayer_http_file_t http_file;
     void *local_file;
@@ -62,8 +63,10 @@ typedef struct player_view {
 } player_view_t;
 int player_view_start(player_view_t *,const char *);
 int player_view_start_direct(player_view_t *,const char *);
+int player_view_start_adaptive(player_view_t *,player_view_t *,const char *,const char *);
 int player_view_toggle_pause(player_view_t *);
 int player_view_seek(player_view_t *,int64_t);
+void player_view_sync(player_view_t *);
 uint64_t player_view_current_time(const player_view_t *);
 const char *player_view_status(const player_view_t *);
 void player_view_stop(player_view_t *);
