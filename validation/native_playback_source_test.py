@@ -18,6 +18,10 @@ assert "event_replacement" in player
 assert "avc1" in resolver and "mp4a" in resolver
 assert ".googlevideo.com" in resolver
 assert "smarttube_youtube_player_http_post" in resolver
+assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
+assert "ANDROID_VR" in resolver and "TVHTML5_SIMPLY_EMBEDDED_PLAYER" in resolver
+assert "playabilityStatus.status" in resolver
+assert "g_default_quality" in main and "480p" in main
 assert "Range" in transport and "sceHttpSetAutoRedirect(template_id,1)" in transport
 assert "sceAudioOutOpen" in player and "sceAudioOutOutput" in player
 assert "nv12_to_argb" in player and "player_view_render_video" in player
@@ -25,3 +29,7 @@ assert "youtube_stream.o" in makefile
 assert ".mp4" not in manifest
 assert "volatile uint32_t event_count" in header
 print("Native YouTube playback source invariants passed.")
+
+assert 'sceHttpCreateTemplate(g_http_id,user_agent' in transport
+assert 'X-YouTube-Client-Name' in transport
+assert 'player_view_start_direct(&g_native_player,stream_url)' in main

@@ -28,8 +28,9 @@ int32_t smarttube_release_asset_http_download(const char *url,
                                                size_t failure_stage_cap);
 
 /* Public InnerTube player endpoint; POST body/response are caller-owned. */
-int32_t smarttube_youtube_player_http_post(const char *body,char *out,
-                                            size_t out_cap,size_t *out_size,
+int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
+                                            const char *client_version,const char *user_agent,
+                                            char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status);
 
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */

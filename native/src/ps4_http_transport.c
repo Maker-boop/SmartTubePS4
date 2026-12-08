@@ -782,23 +782,27 @@ release_asset_done:
     return result;
 }
 
-/* Public ANDROID_VR player response. No OAuth tokens or account data are
-   sent; the endpoint and required headers are fixed to YouTube. */
-int32_t smarttube_youtube_player_http_post(const char *body,char *out,
-                                            size_t out_cap,size_t *out_size,
+/* Public InnerTube player response. Client identity and User-Agent must match
+   the client context in the POST body; no OAuth/account data is sent. */
+int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
+                                            const char *client_version,const char *user_agent,
+                                            char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status)
 {
     static const char endpoint[]="https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+    const char *client_id="28";
     int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
     size_t total=0;
     char chunk[4096];
     if(out_size)*out_size=0;
     if(http_status)*http_status=0;
-    if(!body||!out||out_cap<2||!out_size||!http_status)return -1;
+    if(!body||!client_name||!client_version||!user_agent||!out||out_cap<2||!out_size||!http_status)return -1;
+    if(strcmp(client_name,"ANDROID_VR")==0)client_id="28";
+    else if(strcmp(client_name,"IOS")==0)client_id="5";
+    else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)client_id="85";
+    else return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
-    template_id=sceHttpCreateTemplate(g_http_id,
-      "com.google.android.youtube/19.09.37 (Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220705.003)",
-      ORBIS_HTTP_VERSION_1_1,1);
+    template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto player_post_done;}
     rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
     rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
@@ -811,8 +815,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,char *out,
     rc=sceHttpAddRequestHeader(request_id,"Content-Type","application/json",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Origin","https://www.youtube.com",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
-    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name","28",0);if(rc<0)goto player_post_done;
-    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version","1.60.19",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version",client_version,0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
     rc=sceHttpSendRequest(request_id,body,strlen(body));if(rc<0)goto player_post_done;
     rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto player_post_done;

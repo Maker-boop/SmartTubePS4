@@ -857,15 +857,15 @@ static int launch_selected_video(void) {
     }
     snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE STREAM...");
     smarttube_network_lock();
-    rc=youtube_stream_resolve(g_videos[g_selected].id,stream_url,sizeof(stream_url),
+    rc=youtube_stream_resolve(g_videos[g_selected].id,g_default_quality,stream_url,sizeof(stream_url),
                               reason,sizeof(reason));
     smarttube_network_unlock();
     if(rc!=0) {
         snprintf(g_player_status,sizeof(g_player_status),"STREAM RESOLVE FAILED: %.96s",reason);
         return rc;
     }
-    snprintf(g_player_status,sizeof(g_player_status),"OPENING H264/AAC STREAM");
-    rc=player_view_start(&g_native_player,stream_url);
+    snprintf(g_player_status,sizeof(g_player_status),"%s",strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
+    rc=strstr(reason,"HLS MANIFEST")?player_view_start_direct(&g_native_player,stream_url):player_view_start(&g_native_player,stream_url);
     if(rc!=0) {
         snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
     }
@@ -1343,7 +1343,7 @@ static void render(void) {
         scePthreadMutexUnlock(&g_thumb_mutex);
         values[0]=g_safe_area_enabled?"ON":"OFF";
         values[1]=g_show_debug_hud?"ON":"OFF";
-        values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p");
+        values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":(g_default_quality==2?"720p":"480p"));
         values[3]=oauth.state==3?profile_value:oauth_value;
         values[4]=update_value;
         values[5]=SMARTTUBE_APP_VERSION_TAG;
@@ -1603,7 +1603,7 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
                 if(g_setting_selected==0)g_safe_area_enabled=!g_safe_area_enabled;
                 else if(g_setting_selected==1)g_show_debug_hud=!g_show_debug_hud;
-                else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
+                else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%4;
                 else if(g_setting_selected==3) {
                     (void)smarttube_oauth_start();
                     { st_oauth_snapshot_t oauth; smarttube_oauth_snapshot(&oauth);
