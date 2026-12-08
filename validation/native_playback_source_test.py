@@ -151,7 +151,8 @@ assert "typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);"
 assert "sceHttpAbortRequest(request_id)" in transport
 assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player and "[AVPLAYER CALLBACK] eventCallback EXIT" in player
 assert "[STREAM] playback source selected result=%d mode=%s reason=%s" in main
-assert "if(!buffer || length==0 || length>(uint32_t)INT32_MAX) goto done;" in player
+assert "if(length==0) { rc=0; goto done; }" in player
+assert "if(length>(uint32_t)INT32_MAX) goto done;" in player
 assert "offset>(uint64_t)INT64_MAX" in player
 assert "sceHttpAbortRequest(request_id)" in transport
 assert "[AVPLAYER HTTP] size probe cleanup complete" in transport
