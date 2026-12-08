@@ -8,7 +8,7 @@ int smarttube_oauth_access_token(char *out,size_t cap){if(out&&cap)out[0]=0;retu
 static const char *g_responses[4];
 static int g_calls;
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
-                                            const char *client_version,const char *user_agent,const char *bearer_token,const char *visitor_id,
+                                            const char *client_version,const char *user_agent,const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status) {
     int idx;
@@ -19,7 +19,6 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=2;
     else {assert(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0);idx=3;}
     assert(client_version && user_agent && *user_agent);
-    assert(bearer_token==NULL); /* Account OAuth must never be sent to the public player endpoint. */
     (void)visitor_id;
     assert(strstr(body,client_name));
     if(idx==1) {
