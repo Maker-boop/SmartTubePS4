@@ -218,7 +218,7 @@ assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
 assert "stream->last_error = got" in transport
 
-# v2.11.2 neutral cinema theme and collapsible 10-foot navigation.
+# v2.11.3 neutral cinema theme and collapsible 10-foot navigation.
 assert "#define TV_SIDEBAR_ROW_START 250" in source
 assert "#define TV_SIDEBAR_ROW_STEP 54" in source
 assert "sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72" in source
@@ -229,8 +229,8 @@ assert "rgb(148,163,184)" in source and "rgb(255,0,51)" in source
 assert "pill_border=rgb(34,197,94)" in source
 assert "pill_text=rgb(245,158,11)" in source
 assert "draw_profile_avatar(fb,main_x+1048,yy+44,20" in source
-assert 'SMARTTUBE_APP_VERSION "2.11.2"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
-assert "VERSION := 2.11.2" in Path("Makefile").read_text(encoding="utf-8")
+assert 'SMARTTUBE_APP_VERSION "2.11.3"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
+assert "VERSION := 2.11.3" in Path("Makefile").read_text(encoding="utf-8")
 
 assert "draw_circle(fb,x+19,y+thumb_h+44,19" in source
 assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source
