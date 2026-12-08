@@ -44,8 +44,8 @@ assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
-assert adaptive.index('player_view_start_internal(video,video_url,"http://stream/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"http://stream/stream/audio.mp4",1,1,0)')
-assert adaptive.index('player_view_start_internal(audio,audio_url,"http://stream/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
+assert adaptive.index('player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)')
+assert adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
 assert adaptive.index("player_view_activate(video,0)") < adaptive.index("player_view_activate(audio,1)")
 assert "video->sync_peer=audio" in player and "audio->sync_peer=video" in player
 assert "peer->jump_fn(peer->handle,target)" in player
@@ -125,8 +125,8 @@ assert "%.*s" not in resolver
 assert "adaptive pair begin video=%s audio=%s" not in player
 assert "adaptive pair begin video_bytes=%u audio_bytes=%u" in player
 assert "char stream_url[16384]" in header and "char source_name[64]" in header
-assert '"http://stream/stream/video.mp4"' in player and '"http://stream/stream/audio.mp4"' in player
-assert '"http://stream/stream/media.mp4"' in player
+assert '"http://stream%s"' in player
+assert '"http://stream%s"' in player
 assert "add_source_uri= v->source_name" not in player
 assert "add_source_uri=v->source_name" in player
 assert "rc=add_fn(v->handle,add_source_uri)" in player
