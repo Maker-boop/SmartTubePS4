@@ -10,7 +10,7 @@ transport = (root / "native/src/ps4_http_transport.c").read_text()
 assert "struct token_work" in oauth and "calloc(1,sizeof(*w))" in oauth
 assert "struct save_work" in oauth and "calloc(1,sizeof(*w))" in oauth
 assert "char token_json[8192]" in oauth
-assert "char resp[RESP_CAP]" in oauth
+assert "form[FORM_CAP],resp[RESP_CAP]" in oauth
 assert "refresh response has no refresh_token; loading saved token" in oauth
 assert 'json_str(w->old,"refresh_token",w->r,sizeof(w->r))' in oauth
 assert "refresh response access_token parse complete" in oauth
