@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include "boot_log.h"
 
 /* Enforce the dimension ceiling inside stb_image before it allocates the
  * decoded image. The post-decode checks below remain as defense in depth. */
@@ -30,10 +31,14 @@ int smarttube_thumbnail_decode_jpeg(const uint8_t *encoded, size_t encoded_size,
         encoded_size > (size_t)INT_MAX || !pixels || !width || !height)
         return -1;
 
+    smarttube_boot_log("[IMAGE] stb_image decode begin bytes=%u",(unsigned)encoded_size);
     decoded = stbi_load_from_memory(encoded, (int)encoded_size,
                                     &w, &h, &channels, 4);
-    if (!decoded)
+    if (!decoded) {
+        smarttube_boot_log("[IMAGE] stb_image decode failed");
         return -2;
+    }
+    smarttube_boot_log("[IMAGE] stb_image decode produced %dx%d channels=%d",w,h,channels);
 
     if (w <= 0 || h <= 0 || w > THUMBNAIL_MAX_WIDTH ||
         h > THUMBNAIL_MAX_HEIGHT || (size_t)w > SIZE_MAX / 4u / (size_t)h) {

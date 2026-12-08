@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -21,11 +22,13 @@
 #include "thumbnail_decode.h"
 #include "thumbnail_queue.h"
 #include "player_view.h"
+#include "youtube_stream.h"
 #include "font_renderer.h"
 #include "release_metadata.h"
 #include "app_version.h"
 #include "google_oauth.h"
 #include "youtube_profile.h"
+#include "boot_log.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -123,6 +126,40 @@ static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
+static player_view_t g_native_audio_player;
+static OrbisPthread g_playback_thread;
+static int g_playback_busy;
+static int g_playback_thread_started;
+static char g_playback_video_id[32];
+static int g_playback_quality;
+static int g_player_status_lock;
+static void player_status_lock(void) {
+    while(__atomic_exchange_n(&g_player_status_lock,1,__ATOMIC_ACQUIRE))
+        sceKernelUsleep(100);
+}
+static void player_status_unlock(void) {
+    __atomic_store_n(&g_player_status_lock,0,__ATOMIC_RELEASE);
+}
+static void player_status_setf(const char *format,...) {
+    va_list args;
+    player_status_lock();
+    va_start(args,format);
+    vsnprintf(g_player_status,sizeof(g_player_status),format,args);
+    va_end(args);
+    player_status_unlock();
+}
+static void player_status_copy(char *out,size_t capacity) {
+    if(!out||capacity==0)return;
+    player_status_lock();
+    snprintf(out,capacity,"%s",g_player_status);
+    player_status_unlock();
+}
+static int playback_busy_load(void) {
+    return __atomic_load_n(&g_playback_busy,__ATOMIC_ACQUIRE);
+}
+static void playback_busy_store(int value) {
+    __atomic_store_n(&g_playback_busy,value,__ATOMIC_RELEASE);
+}
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -268,7 +305,7 @@ static void *update_download_worker(void *unused) {
         g_update_download_ready=0;
         snprintf(g_update_value,sizeof(g_update_value),"READY TO INSTALL");
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),
+        player_status_setf(
                  "VERIFIED PKG SAVED: %s",UPDATE_FINAL_PATH);
     } else {
         update_file_abort(&file_sink);
@@ -339,13 +376,13 @@ static void *update_check_worker(void *unused) {
 }
 static void start_update_check(void) {
     if(!g_thumb_mutex_ready || !g_network_mutex_ready) {
-        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER INIT FAILED");
+        player_status_setf("UPDATE CHECKER INIT FAILED");
         return;
     }
     scePthreadMutexLock(&g_thumb_mutex);
     if(g_update_checking) {
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECK ALREADY RUNNING");
+        player_status_setf("UPDATE CHECK ALREADY RUNNING");
         return;
     }
     g_update_checking=1;
@@ -370,7 +407,7 @@ static void start_update_download(void) {
     scePthreadMutexLock(&g_thumb_mutex);
     if(g_update_checking || !g_update_download_ready) {
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),"CHECK FOR AN UPDATE FIRST");
+        player_status_setf("CHECK FOR AN UPDATE FIRST");
         return;
     }
     g_update_checking=1;
@@ -584,7 +621,9 @@ static void *thumbnail_worker_main(void *unused) {
         encoded=(uint8_t *)malloc(THUMBNAIL_ENCODED_CAP);
         if(encoded) {
             int fetched=thumbnail_fetch_locked(job.url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size);
+            smarttube_boot_log("[THUMB] primary decode begin id=%s fetched=%d bytes=%u",job.video_id,fetched,(unsigned)encoded_size);
             int decoded_ok=(fetched==0)?smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height):-1;
+            smarttube_boot_log("[THUMB] primary decode rc=%d size=%dx%d",decoded_ok,decoded_ok==0?width:0,decoded_ok==0?height:0);
             if(decoded_ok!=0) {
                 static const char *fallback_quality[]={"hqdefault","mqdefault"};
                 char fallback_url[INNERTUBE_THUMBNAIL_CAP];
@@ -593,15 +632,21 @@ static void *thumbnail_worker_main(void *unused) {
                     encoded_size=0;
                     (void)snprintf(fallback_url,sizeof(fallback_url),
                         "https://i.ytimg.com/vi/%s/%s.jpg",job.video_id,fallback_quality[quality]);
-                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0)
+                    if(thumbnail_fetch_locked(fallback_url,encoded,THUMBNAIL_ENCODED_CAP,&encoded_size)==0) {
+                        smarttube_boot_log("[THUMB] fallback decode begin quality=%s bytes=%u",fallback_quality[quality],(unsigned)encoded_size);
                         decoded_ok=smarttube_thumbnail_decode_jpeg(encoded,encoded_size,&decoded,&width,&height);
+                        smarttube_boot_log("[THUMB] fallback decode rc=%d",decoded_ok);
+                    }
                 }
             }
             if(decoded_ok==0) {
             /* Scaling is CPU-heavy; keep it outside the render/worker mutex. */
+            smarttube_boot_log("[THUMB] texture generation begin id=%s decoded=%dx%d",job.video_id,width,height);
             uint32_t *texture=make_card_texture(decoded,width,height);
             uint32_t *hero_texture=make_scaled_texture(decoded,width,height,388,216);
+            smarttube_boot_log("[THUMB] texture generation result card=%s hero=%s",texture?"ok":"failed",hero_texture?"ok":"failed");
             if(texture&&hero_texture)thumbnail_cache_save(job.video_id,texture,hero_texture);
+            smarttube_boot_log("[THUMB] publishing prepared textures id=%s",job.video_id);
             scePthreadMutexLock(&g_thumb_mutex);
             for(i=0;i<g_video_count;i++) {
                 if(strcmp(g_videos[i].id,job.video_id)==0 && !g_videos[i].thumb_pixels) {
@@ -613,6 +658,7 @@ static void *thumbnail_worker_main(void *unused) {
             }
             free(texture); free(hero_texture);
             scePthreadMutexUnlock(&g_thumb_mutex);
+            smarttube_boot_log("[THUMB] texture publish complete id=%s",job.video_id);
             }
         }
         if(decoded) smarttube_thumbnail_free(decoded);
@@ -874,21 +920,87 @@ static int add_video(const innertube_video_t *item) {
     layout_video_text(v);
     return 1;
 }
-/* Cross opens the packaged, known-good local H.264/AAC test clip in
-   the native AvPlayer view. The selected card and scroll state stay in the
-   grid globals, so Circle returns to the exact browse position. */
-static int launch_selected_video(void) {
+/* Resolve and initialize AvPlayer away from the render/controller loop.
+   The UI thread owns input and frame submission; this worker owns network
+   resolution and the potentially slow AvPlayer READY wait. */
+static void *playback_start_worker(void *unused) {
     int rc;
-    if (g_selected < 0 || g_selected >= g_video_count) {
-        snprintf(g_player_status, sizeof(g_player_status), "NO VIDEO SELECTED");
+    char stream_url[16384],audio_url[16384],reason[112];
+    (void)unused;
+    player_view_stop(&g_native_player);
+    smarttube_network_lock();
+    rc=youtube_stream_resolve(g_playback_video_id,g_playback_quality,
+                              stream_url,sizeof(stream_url),
+                              audio_url,sizeof(audio_url),reason,sizeof(reason));
+    smarttube_network_unlock();
+    if(rc<0) {
+        player_status_setf("STREAM RESOLVE FAILED: %.96s",reason);
+        smarttube_boot_log("[STREAM] resolve failed video=%s rc=%d reason=%s",
+                           g_playback_video_id,rc,reason);
+        playback_busy_store(0);
+        return NULL;
+    }
+    if(rc==2) {
+        player_status_setf("OPENING ADAPTIVE VIDEO + AUDIO...");
+        smarttube_boot_log("[STREAM] starting dual AvPlayer adaptive pair");
+        rc=player_view_start_adaptive(&g_native_player,&g_native_audio_player,
+                                      stream_url,audio_url);
+    } else {
+        player_status_setf("%s",
+             strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
+        rc=strstr(reason,"HLS MANIFEST")
+           ?player_view_start_direct(&g_native_player,stream_url)
+           :player_view_start(&g_native_player,stream_url);
+    }
+    if(rc!=0) {
+        /* A READY or Start failure can leave one or both handles initialized. */
+        player_view_stop(&g_native_player);
+        player_view_stop(&g_native_audio_player);
+        player_status_setf("AVPLAYER ERROR: %d / 0x%08X",rc,(uint32_t)rc);
+        smarttube_boot_log("[AVPLAYER] playback start failed rc=%d hex=0x%08X",rc,(uint32_t)rc);
+    } else {
+        player_status_setf("PLAYING");
+        smarttube_boot_log("[AVPLAYER] playback start complete mode=%s",
+                           strstr(reason,"ADAPTIVE")?"DUAL_ADAPTIVE":"SINGLE_SOURCE");
+    }
+    playback_busy_store(0);
+    return NULL;
+}
+static int launch_selected_video(void) {
+    if(g_selected<0||g_selected>=g_video_count) {
+        player_status_setf("NO VIDEO SELECTED");
         return -1;
     }
-    snprintf(g_player_status, sizeof(g_player_status), "OPENING LOCAL NATIVE TEST CLIP");
-    rc = player_view_start(&g_native_player, "/app0/assets/test.mp4");
-    if (rc != 0) {
-        snprintf(g_player_status, sizeof(g_player_status), "PLAYER INIT FAILED - HUD FALLBACK");
+    if(playback_busy_load()) {
+        player_status_setf("VIDEO START ALREADY IN PROGRESS");
+        return -1;
     }
-    return rc;
+    if(g_playback_thread_started) {
+        (void)scePthreadJoin(g_playback_thread,NULL);
+        g_playback_thread_started=0;
+    }
+    snprintf(g_playback_video_id,sizeof(g_playback_video_id),"%s",g_videos[g_selected].id);
+    g_playback_quality=g_default_quality;
+    player_status_setf("RESOLVING YOUTUBE STREAM...");
+    playback_busy_store(1);
+    {
+        OrbisPthreadAttr attr;
+        int attr_rc=scePthreadAttrInit(&attr);
+        if(attr_rc==0) {
+            attr_rc=scePthreadAttrSetstacksize(&attr,512u*1024u);
+            if(attr_rc==0) {
+                attr_rc=scePthreadCreate(&g_playback_thread,&attr,playback_start_worker,NULL,"stb_playback");
+            }
+            (void)scePthreadAttrDestroy(&attr);
+        }
+        if(attr_rc!=0) {
+            playback_busy_store(0);
+            player_status_setf("PLAYBACK WORKER START FAILED: %d",attr_rc);
+            return -1;
+        }
+    }
+    g_playback_thread_started=1;
+    return 0;
 }
 
 static void fetch_feed(void) {
@@ -1154,10 +1266,15 @@ static void draw_empty_state(uint32_t *fb,int x,int y,const char *title) {
     text(fb,x-215,y+222,"3. TRY AGAIN LATER",1,rgb(148,163,184));
 }
 static void render(void) {
+    static int last_logged_page=-1;
     uint32_t *fb=g_frames[g_frame_index];
     int row,col,first,hero,rows_to_draw;
     st_profile_snapshot_t current_profile;
     smarttube_profile_snapshot(&current_profile);
+    if(last_logged_page!=g_search_index) {
+        smarttube_boot_log("[UI] entering page index=%d (%s)",g_search_index,g_search_index==13?"SETTINGS":"HOME/FEED");
+        last_logged_page=g_search_index;
+    }
     const int sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72;
     const int card_w=TV_CARD_WIDTH,thumb_h=TV_CARD_HEIGHT;
     const int main_x=sidebar_w+TV_SAFE_HORIZONTAL-(g_safe_area_enabled?0:TV_SAFE_HORIZONTAL);
@@ -1354,12 +1471,14 @@ static void render(void) {
            array.  The old order stored an uninitialized stack buffer pointer
            in values[4], making the Settings badge unreliable. */
         scePthreadMutexLock(&g_thumb_mutex);
+        /* g_update_checking covers both metadata checks and downloads.
+           update_value already contains the precise phase/progress text; do
+           not mask PREPARING DOWNLOAD or DOWNLOADING with CHECKING. */
         snprintf(update_value,sizeof(update_value),"%s",g_update_value);
-        if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");
         scePthreadMutexUnlock(&g_thumb_mutex);
         values[0]=g_safe_area_enabled?"ON":"OFF";
         values[1]=g_show_debug_hud?"ON":"OFF";
-        values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":"720p");
+        values[2]=g_default_quality==0?"AUTO":(g_default_quality==1?"1080p":(g_default_quality==2?"720p":"480p"));
         values[3]=oauth.state==3?profile_value:oauth_value;
         values[4]=update_value;
         values[5]=SMARTTUBE_APP_VERSION_TAG;
@@ -1446,15 +1565,19 @@ static void render(void) {
     text(fb,main_x+348,1000,"SEARCH",1,rgb(148,163,184));
     /* OAuth instructions already live in the dedicated Settings banner.  Do not
        echo that same message into the controller footer where it crowds the legend. */
-    if(g_player_status[0] && g_search_index!=13)
-        text_clipped(fb,main_x+620,1000,g_player_status,1,rgb(255,190,120),1760);
+    {
+        char status_snapshot[STATUS_CAPACITY];
+        player_status_copy(status_snapshot,sizeof(status_snapshot));
+        if(status_snapshot[0] && g_search_index!=13)
+            text_clipped(fb,main_x+620,1000,status_snapshot,1,rgb(255,190,120),1760);
+    }
 }
 static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
     if(!g_show_debug_hud){fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));text(fb,100,100,"SMARTTUBE PLAYER",3,rgb(255,255,255));text(fb,100,190,player_view_status(&g_native_player),2,rgb(245,220,140));text(fb,100,970,"CROSS PAUSE/RESUME     CIRCLE BACK",2,rgb(220,230,245));return;}
     fill(fb,0,0,SCREEN_W,SCREEN_H,rgb(8,12,20));
     fill(fb,0,0,SCREEN_W,8,rgb(35,120,220));
-    text(fb,90,72,"SMARTTUBE NATIVE PLAYER TEST",3,rgb(255,255,255));
+    text(fb,90,72,"SMARTTUBE VIDEO PLAYER",3,rgb(255,255,255));
     fill(fb,90,150,1740,2,rgb(55,75,100));
     text(fb,100,210,"LIBSCEAVPLAYER MODULE STATUS",2,rgb(110,190,255));
     text(fb,100,285,player_view_status(&g_native_player),2,rgb(245,220,140));
@@ -1464,22 +1587,24 @@ static void render_native_player(void) {
     text(fb,100,425,line,2,rgb(190,200,215));
     snprintf(line,sizeof(line),"POSITION: %llu MS",(unsigned long long)player_view_current_time(&g_native_player));
     text(fb,100,480,line,2,rgb(190,200,215));
-    snprintf(line,sizeof(line),"FILE OPEN: %u OK:%u RC:%d",g_native_player.file_open_calls,g_native_player.file_open_successes,g_native_player.file_open_last_return);
+    snprintf(line,sizeof(line),"FILE OPEN: %u OK:%u RC:%d",__atomic_load_n(&g_native_player.file_open_calls,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.file_open_successes,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.file_open_last_return,__ATOMIC_ACQUIRE));
     text(fb,100,525,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"FILE CLOSE: %u RC:%d",g_native_player.file_close_calls,g_native_player.file_close_last_return);
+    snprintf(line,sizeof(line),"FILE CLOSE: %u RC:%d",__atomic_load_n(&g_native_player.file_close_calls,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.file_close_last_return,__ATOMIC_ACQUIRE));
     text(fb,100,555,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"SIZE CALLBACKS: %u LAST SIZE:%llu",g_native_player.file_size_calls,(unsigned long long)g_native_player.file_size_last_return);
+    snprintf(line,sizeof(line),"SIZE CALLBACKS: %u LAST SIZE:%llu",__atomic_load_n(&g_native_player.file_size_calls,__ATOMIC_RELAXED),(unsigned long long)__atomic_load_n(&g_native_player.file_size_last_return,__ATOMIC_ACQUIRE));
     text(fb,100,585,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"READ CALLBACKS: %u RC:%d OFFSET:%llu WANT:%u",g_native_player.file_read_calls,g_native_player.file_read_last_return,(unsigned long long)g_native_player.file_read_last_offset,g_native_player.file_read_last_length);
+    snprintf(line,sizeof(line),"READ CALLBACKS: %u RC:%d OFFSET:%llu WANT:%u",__atomic_load_n(&g_native_player.file_read_calls,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.file_read_last_return,__ATOMIC_ACQUIRE),(unsigned long long)__atomic_load_n(&g_native_player.file_read_last_offset,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.file_read_last_length,__ATOMIC_RELAXED));
     text(fb,100,615,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"ADD SOURCE RC:%d START RC:%s%d MODE:%s",g_native_player.add_source_error,g_native_player.start_called?"":"N/A ",g_native_player.start_called?g_native_player.start_error:0,g_native_player.direct_path_mode?"DIRECT /app0":"FILE CALLBACKS");
     text(fb,100,645,line,1,rgb(190,200,215));
-    text(fb,100,675,"DECODED OUTPUT SUBMISSION DISABLED - DIAGNOSTIC PROBE ONLY",1,rgb(255,170,100));
+    snprintf(line,sizeof(line),"EVENTS:%u ERR:%u LAST:0x%X SRC:%d DATA:%llX READY:%s",__atomic_load_n(&g_native_player.event_count,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.event_error_count,__ATOMIC_RELAXED),(unsigned)__atomic_load_n(&g_native_player.event_last,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.event_source_last,__ATOMIC_RELAXED),(unsigned long long)__atomic_load_n(&g_native_player.event_data_last,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.event_ready,__ATOMIC_ACQUIRE)?"YES":"NO");
+    text(fb,100,675,line,1,rgb(255,170,100));
+    text(fb,100,695,"VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME",1,rgb(255,170,100));
     snprintf(line,sizeof(line),"VIDEO EX CALLS/FRAMES: %u / %u",g_native_player.video_ex_probe_calls,g_native_player.video_ex_probe_frames);
     text(fb,100,710,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO CALLS/FRAMES: %u / %u SIZE:%ux%u",g_native_player.video_probe_calls,g_native_player.video_probe_frames,g_native_player.probe_width,g_native_player.probe_height);
     text(fb,100,740,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"VIDEO TS:%llu MS PITCH:%u PLANE CANDIDATE:%llu",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset);
+    snprintf(line,sizeof(line),"VIDEO TS:%llu MS PITCH:%u PLANE CANDIDATE:%llu OUT RC:%d",(unsigned long long)g_native_player.probe_video_timestamp,g_native_player.probe_pitch,(unsigned long long)g_native_player.probe_video_plane_offset,g_native_player.video_output_error);
     text(fb,100,770,line,1,rgb(190,200,215));
     snprintf(line,sizeof(line),"VIDEO BITS:LUMA %u CHROMA %u PDATA[0..15]:",g_native_player.probe_luma_bit_depth,g_native_player.probe_chroma_bit_depth);
     text(fb,100,800,line,1,rgb(190,200,215));
@@ -1490,11 +1615,13 @@ static void render_native_player(void) {
             used+=(size_t)snprintf(bytes+used,sizeof(bytes)-used," %02X",g_native_player.probe_video_bytes[i]);
         text(fb,100,830,bytes,1,rgb(190,200,215));
     }
-    snprintf(line,sizeof(line),"AUDIO CALLS/FRAMES: %u / %u",g_native_player.audio_probe_calls,g_native_player.audio_probe_frames);
+    snprintf(line,sizeof(line),"AUDIO CALLS/FRAMES: %u / %u",__atomic_load_n(&g_native_player.audio_probe_calls,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.audio_probe_frames,__ATOMIC_RELAXED));
     text(fb,100,860,line,1,rgb(190,200,215));
-    snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",g_native_player.probe_audio_channels,g_native_player.probe_audio_sample_rate,g_native_player.probe_audio_size);
+    snprintf(line,sizeof(line),"AUDIO CHANNELS:%u RATE:%u HZ SIZE:%u BYTES",__atomic_load_n(&g_native_player.probe_audio_channels,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.probe_audio_sample_rate,__ATOMIC_RELAXED),__atomic_load_n(&g_native_player.probe_audio_size,__ATOMIC_ACQUIRE));
     text(fb,100,890,line,1,rgb(190,200,215));
-    fill(fb,90,920,1740,2,rgb(55,75,100));
+    snprintf(line,sizeof(line),"AUDIO OUT RC:%d GRAINS:%u",__atomic_load_n(&g_native_player.audio_error,__ATOMIC_ACQUIRE),__atomic_load_n(&g_native_player.audio_output_frames,__ATOMIC_RELAXED));
+    text(fb,100,915,line,1,rgb(190,200,215));
+    fill(fb,90,940,1740,2,rgb(55,75,100));
     text(fb,100,970,"X PAUSE/RESUME",1,rgb(220,230,245));
     text(fb,520,970,"TRIANGLE SEARCH",1,rgb(220,230,245));
     text(fb,1120,970,"L1 R1 SEEK",1,rgb(220,230,245));
@@ -1508,6 +1635,7 @@ int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     startup_diag_open();
     startup_diag("PROCESS_START", 0);
+    smarttube_boot_log("[BOOT] process start version=%s",SMARTTUBE_APP_VERSION);
     init_user();
     init_controller();
     {
@@ -1516,10 +1644,12 @@ int main(int argc,char **argv) {
         if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
     }
     g_network_mutex_ready=1;
+    smarttube_boot_log("[BOOT] restoring OAuth state");
     {
         int32_t oauth_rc = smarttube_oauth_restore();
         startup_diag("OAUTH_RESTORE", oauth_rc);
     }
+    smarttube_boot_log("[BOOT] OAuth restore complete");
     {
         int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
         startup_diag("FONT_INIT", rc);
@@ -1549,7 +1679,7 @@ int main(int argc,char **argv) {
         OrbisPadData d;
         uint32_t buttons=0, pressed, nav_pressed;
         memset(&d,0,sizeof(d));
-        if(g_native_player.visible) {
+        if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
             /* The diagnostic view owns a fresh controller poll every frame.
                Re-open immediately after a dropped handle so Back never strands
                the user on the player screen waiting for the grid's slow retry. */
@@ -1573,20 +1703,24 @@ int main(int argc,char **argv) {
                 g_pad_handle=-1;
             }
         }
-        if(!g_native_player.visible && g_pad_handle<0 && (++retry_pad%60)==0)
+        if(!__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE) && g_pad_handle<0 && (++retry_pad%60)==0)
             init_controller();
         pressed=buttons&~prev;
         nav_pressed=navigation_events(buttons,prev);
 
-        if(g_native_player.visible) {
+        if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
             if(pressed&ORBIS_PAD_BUTTON_CIRCLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE) player_view_stop(&g_native_player);
             else if(pressed&ORBIS_PAD_BUTTON_CROSS) (void)player_view_toggle_pause(&g_native_player);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_LEFT) (void)player_view_seek(&g_native_player,-10000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_RIGHT) (void)player_view_seek(&g_native_player,10000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_UP) (void)player_view_seek(&g_native_player,30000);
+            else if(nav_pressed&ORBIS_PAD_BUTTON_DOWN) (void)player_view_seek(&g_native_player,-30000);
             else if(pressed&ORBIS_PAD_BUTTON_L1) (void)player_view_seek(&g_native_player,-10000);
             else if(pressed&ORBIS_PAD_BUTTON_R1) (void)player_view_seek(&g_native_player,10000);
-            if(g_native_player.visible) {
-                player_view_poll_probe(&g_native_player);
-                render_native_player();
+            if(__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)) {
+                if(!player_view_render_video(&g_native_player,g_frames[g_frame_index],SCREEN_W,SCREEN_H))
+                    render_native_player();
                 (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
                 g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
                 prev=buttons;
@@ -1630,11 +1764,11 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CROSS) {
                 if(g_setting_selected==0)g_safe_area_enabled=!g_safe_area_enabled;
                 else if(g_setting_selected==1)g_show_debug_hud=!g_show_debug_hud;
-                else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%3;
+                else if(g_setting_selected==2)g_default_quality=(g_default_quality+1)%4;
                 else if(g_setting_selected==3) {
                     (void)smarttube_oauth_start();
                     { st_oauth_snapshot_t oauth; smarttube_oauth_snapshot(&oauth);
-                      snprintf(g_player_status,sizeof(g_player_status),"%s",oauth.message); }
+                      player_status_setf("%s",oauth.message); }
                 }
                 else if(g_setting_selected==4) {
                     int download_ready;
@@ -1656,9 +1790,7 @@ int main(int argc,char **argv) {
             if(nav_pressed&ORBIS_PAD_BUTTON_DOWN && g_selected+3<g_video_count) g_selected+=3;
             if(pressed&ORBIS_PAD_BUTTON_CROSS && g_video_count>0)
                 (void)launch_selected_video();
-            if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
-                snprintf(g_player_status,sizeof(g_player_status),"TEST PLAYER SHORTCUT DISABLED");
-            }
+            /* Square is intentionally not a local-media test shortcut. */
         }
 
         if(pressed&ORBIS_PAD_BUTTON_CIRCLE) {
@@ -1684,6 +1816,7 @@ int main(int argc,char **argv) {
             st_oauth_snapshot_t profile_oauth;
             smarttube_oauth_snapshot(&profile_oauth);
             if(profile_oauth.state==3) {
+                smarttube_boot_log("[PROFILE] signed-in state detected; starting channel lookup");
                 (void)smarttube_profile_start();
                 g_profile_started=1;
             }
@@ -1702,10 +1835,12 @@ int main(int argc,char **argv) {
         prev=buttons;
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
+    if(g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL); g_playback_thread_started=0; }
     player_view_stop(&g_native_player);
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
     thumbnail_worker_stop();
+    smarttube_boot_log("[SHUTDOWN] stopping profile worker");
     smarttube_profile_shutdown();
     smarttube_oauth_shutdown();
     smarttube_http_transport_shutdown();

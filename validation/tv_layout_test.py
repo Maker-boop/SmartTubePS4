@@ -110,6 +110,8 @@ assert '"%.10s 0x%08X"' in source and "failure_stage" in source, "updater must e
 settings_render = source[source.index('char update_value[64];'):source.index('text(fb,main_x,132,"Settings"', source.index('char update_value[64];'))]
 assert settings_render.index('snprintf(update_value') < settings_render.index('values[4]=update_value'), "Settings must initialize updater status before publishing the values array"
 assert 'values[4]=update_value;' in settings_render
+assert 'if(g_update_checking) snprintf(update_value,sizeof(update_value),"CHECKING...");' not in settings_render, "busy download state must not be mislabeled as a metadata check"
+assert 'PREPARING DOWNLOAD' in source and 'DOWNLOADING %u%%' in source, "download phase/progress labels must remain visible"
 assert 'UPDATE_TEMP_PATH "/data/SmartTubePS4/update.pkg.part"' in source
 assert 'UPDATE_FINAL_PATH "/data/SmartTubePS4/update.pkg"' in source
 assert 'pkg_magic[4]={0x7f,0x43,0x4e,0x54}' in source
@@ -216,7 +218,7 @@ assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
 assert "stream->last_error = got" in transport
 
-# v2.10.1 neutral cinema theme and collapsible 10-foot navigation.
+# v2.11.3 neutral cinema theme and collapsible 10-foot navigation.
 assert "#define TV_SIDEBAR_ROW_START 250" in source
 assert "#define TV_SIDEBAR_ROW_STEP 54" in source
 assert "sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72" in source
@@ -227,8 +229,8 @@ assert "rgb(148,163,184)" in source and "rgb(255,0,51)" in source
 assert "pill_border=rgb(34,197,94)" in source
 assert "pill_text=rgb(245,158,11)" in source
 assert "draw_profile_avatar(fb,main_x+1048,yy+44,20" in source
-assert 'SMARTTUBE_APP_VERSION "2.10.1"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
-assert "VERSION := 2.10.1" in Path("Makefile").read_text(encoding="utf-8")
+assert 'SMARTTUBE_APP_VERSION "2.11.5"' in Path("native/src/app_version.h").read_text(encoding="utf-8")
+assert "VERSION := 2.11.5" in Path("Makefile").read_text(encoding="utf-8")
 
 assert "draw_circle(fb,x+19,y+thumb_h+44,19" in source
 assert "channel_initial[2]={g_videos[idx].channel[0],0}" in source

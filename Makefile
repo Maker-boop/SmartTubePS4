@@ -1,6 +1,6 @@
 # OpenOrbis PS4 Makefile — SmartTube PS4 v2.9
 TITLE := SmartTube PS4
-VERSION := 2.10.1
+VERSION := 2.11.5
 TITLE_ID := STBP00001
 CONTENT_ID := IV0000-STBP00001_00-SMARTTUBEPS41000
 TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
@@ -8,7 +8,7 @@ BIN_DIR := $(TOOLCHAIN)/bin/linux
 BUILD_DIR := build
 FSELF := $(firstword $(wildcard .tools/create-fself) $(wildcard $(TOOLCHAIN)/bin/linux/create-fself))
 MODULE_SRC := $(firstword $(wildcard $(TOOLCHAIN)/bin/data/modules) $(wildcard $(TOOLCHAIN)/src/modules) $(wildcard $(TOOLCHAIN)/samples/hello_world/sce_module))
-OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o $(BUILD_DIR)/font_renderer.o $(BUILD_DIR)/release_metadata.o $(BUILD_DIR)/sha256.o $(BUILD_DIR)/update_package.o $(BUILD_DIR)/google_oauth.o $(BUILD_DIR)/youtube_profile.o
+OBJ := $(BUILD_DIR)/main_ps4.o $(BUILD_DIR)/innertube.o $(BUILD_DIR)/feed.o $(BUILD_DIR)/ps4_http_transport.o $(BUILD_DIR)/thumbnail_decode.o $(BUILD_DIR)/thumbnail_queue.o $(BUILD_DIR)/player_view.o $(BUILD_DIR)/youtube_stream.o $(BUILD_DIR)/font_renderer.o $(BUILD_DIR)/release_metadata.o $(BUILD_DIR)/sha256.o $(BUILD_DIR)/update_package.o $(BUILD_DIR)/google_oauth.o $(BUILD_DIR)/youtube_profile.o
 ELF := $(BUILD_DIR)/smarttube_ps4.elf
 CC := clang
 LD := ld.lld

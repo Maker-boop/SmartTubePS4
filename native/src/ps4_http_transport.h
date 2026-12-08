@@ -27,6 +27,16 @@ int32_t smarttube_release_asset_http_download(const char *url,
                                                char *failure_stage,
                                                size_t failure_stage_cap);
 
+/* Fetch and cache YouTube visitorData in memory; no token is persisted. */
+int32_t smarttube_youtube_visitor_data(char *out,size_t out_cap);
+
+/* Public InnerTube player endpoint; POST body/response are caller-owned. */
+int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
+                                            const char *client_version,const char *user_agent,
+                                            const char *visitor_id,
+                                            char *out,size_t out_cap,size_t *out_size,
+                                            int32_t *http_status);
+
 /* Bounded HTTPS GET for allowlisted YouTube thumbnail hosts. */
 int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
                                      size_t out_cap, size_t *out_size);
@@ -34,7 +44,7 @@ int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
 /* Random-access HTTP file adapter used by SceAvPlayer fileReplacement.
    The caller owns the URL buffer and keeps this state alive until close. */
 typedef struct smarttube_avplayer_http_file {
-    char url[2048];
+    char url[16384];
     uint64_t size;
     int opened;
 } smarttube_avplayer_http_file_t;

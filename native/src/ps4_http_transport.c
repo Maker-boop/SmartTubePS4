@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <orbis/Net.h>
@@ -10,6 +11,7 @@
 #include "innertube.h"
 #include "release_metadata.h"
 #include "ps4_http_transport.h"
+#include "boot_log.h"
 
 /* The toolchain image's Net.h declares these symbols as void, but the PS4 ABI
    returns initialization status and an allocated pool id. */
@@ -64,6 +66,8 @@ enum {
 
 static int g_net_ready;
 static int32_t g_net_pool_id = -1, g_ssl_id = -1, g_http_id = -1;
+static char g_youtube_visitor_data[512];
+static int g_youtube_visitor_data_loaded;
 static struct {
     int32_t template_id, conn_id, request_id;
     char url[192];
@@ -361,29 +365,39 @@ release_done:
    handles, follows redirects, and sends an explicit byte range for reads.
    Use SceHttp from the OpenOrbis SDK: libcurl is not part of this PS4 build. */
 
-static int header_content_range_total(const char *headers,uint64_t *total)
-{
+static int parse_u64_field(const char **cursor,const char *end,uint64_t *value) {
+    uint64_t n=0;
+    const char *p=*cursor;
+    int digits=0;
+    while(p<end && *p>='0' && *p<='9') {
+        uint32_t d=(uint32_t)(*p-'0');
+        if(n>(UINT64_MAX-d)/10u)return -1;
+        n=n*10u+d;p++;digits=1;
+    }
+    if(!digits)return -1;
+    *cursor=p;*value=n;return 0;
+}
+static int header_content_range(const char *headers,uint64_t *first,
+                                uint64_t *last,uint64_t *total) {
     const char *p=headers;
-    if(!headers || !total) return -1;
+    if(!headers||!first||!last||!total)return -1;
     while(*p) {
         const char *line=p,*colon;
-        while(*p && *p!='\r' && *p!='\n') p++;
+        while(*p && *p!='\r' && *p!='\n')p++;
         colon=memchr(line,':',(size_t)(p-line));
         if(colon && (size_t)(colon-line)==13 &&
            strncasecmp(line,"Content-Range",13)==0) {
-            const char *v=memchr(colon+1,'/',(size_t)(p-(colon+1)));
-            uint64_t x=0; int digits=0;
-            if(!v) return -1;
-            v++;
-            while(v<p && *v>='0'&&*v<='9') {
-                uint32_t d=(uint32_t)(*v-'0');
-                if(x>(UINT64_MAX-d)/10u) return -1;
-                x=x*10u+d; digits=1; v++;
-            }
-            if(digits) { *total=x; return 0; }
-            return -1;
+            const char *v=colon+1;
+            uint64_t a,b,c;
+            while(v<p && (*v==' '||*v=='\t'))v++;
+            if((size_t)(p-v)<5 || strncasecmp(v,"bytes",5)!=0)return -1;
+            v+=5;while(v<p && (*v==' '||*v=='\t'))v++;
+            if(parse_u64_field(&v,p,&a)<0 || v>=p || *v++!='-' ||
+               parse_u64_field(&v,p,&b)<0 || v>=p || *v++!='/' ||
+               parse_u64_field(&v,p,&c)<0 || c==0 || a>b || b>=c)return -1;
+            *first=a;*last=b;*total=c;return 0;
         }
-        while(*p=='\r'||*p=='\n') p++;
+        while(*p=='\r'||*p=='\n')p++;
     }
     return -1;
 }
@@ -432,7 +446,18 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status);
     if(rc<0) goto done;
-    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+    if(status==206 && range) {
+        uint64_t got_first=0,got_last=0,got_total=0;
+        unsigned long long want_first=0,want_last=0;
+        rc=sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+        if(rc<0 || !headers ||
+           header_content_range(headers,&got_first,&got_last,&got_total)<0 ||
+           sscanf(range,"bytes=%llu-%llu",&want_first,&want_last)!=2 ||
+           got_first!=(uint64_t)want_first || got_last!=(uint64_t)want_last) {
+            rc=-1;goto done;
+        }
+        if(content_len) *content_len=got_total;
+    }
 
     if(method==ORBIS_METHOD_HEAD) {
         if(status<200 || status>=300) { rc=-status; goto done; }
@@ -447,9 +472,8 @@ static int32_t avplayer_http_request(const char *url,int method,
         rc=-1;
         goto done;
     }
-    if(status!=206 && !(status==200 && (!range || strncmp(range,"bytes=0-",8)==0))) {
-        rc=-status; goto done;
-    }
+    if(range && status!=206) { rc=-status; goto done; }
+    if(!range && (status<200 || status>=300)) { rc=-status; goto done; }
     rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
     if(rc<0) goto done;
     while(total<out_len) {
@@ -460,8 +484,10 @@ static int32_t avplayer_http_request(const char *url,int method,
         if((uint32_t)got>want) { rc=-1; goto done; }
         total+=(uint32_t)got;
     }
+    if(range && total!=out_len) { rc=-1; goto done; }
     rc=(int32_t)total;
 done:
+    if(headers) { free(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
@@ -471,13 +497,14 @@ done:
 static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
 {
     int32_t template_id=-1,conn_id=-1,request_id=-1;
-    int32_t rc=-1,status=0,content_len_type=0;
-    size_t response_len=0,header_size=0;
+    int32_t rc=-1,status=0;
+    size_t header_size=0;
     char *headers=NULL;
     uint8_t probe;
     uint64_t total_size=0;
+    smarttube_boot_log("[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin url_bytes=%u",url?(unsigned)strlen(url):0u); fflush(stderr);
     if(size) *size=0;
-    rc=ssl_stage_init(); if(rc<0) return rc;
+    rc=ssl_stage_init(); if(rc<0) { smarttube_boot_log("[AVPLAYER HTTP] SSL init failed rc=%d",rc); fflush(stderr); return rc; }
     rc=http_stage_init(); if(rc<0) return rc;
     template_id=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0) { rc=template_id; goto done; }
@@ -492,20 +519,23 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     rc=sceHttpAddRequestHeader(request_id,"Range","bytes=0-0",0); if(rc<0) goto done;
     rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
-    (void)sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
-    if(status==206) {
-        if(header_content_range_total(headers,&total_size)<0) { rc=-1; goto done; }
-        rc=sceHttpReadData(request_id,&probe,1);
-        if(rc!=1) { if(rc>=0) rc=-1; goto done; }
-    } else if(status==200) {
-        rc=sceHttpGetResponseContentLength(request_id,&content_len_type,&response_len);
-        if(rc<0 || response_len==0) { if(rc>=0) rc=-1; goto done; }
-        total_size=(uint64_t)response_len;
-    } else { rc=-status; goto done; }
+    smarttube_boot_log("[AVPLAYER HTTP] size probe response status=%d",status); fflush(stderr);
+    if(status!=206) { rc=-status; goto done; }
+    {
+        uint64_t first=0,last=0;
+        rc=sceHttpGetAllResponseHeaders(request_id,&headers,&header_size);
+        if(rc<0 || !headers ||
+           header_content_range(headers,&first,&last,&total_size)<0 ||
+           first!=0 || last!=0) { rc=-1; goto done; }
+    }
+    rc=sceHttpReadData(request_id,&probe,1);
+    if(rc!=1) { if(rc>=0) rc=-1; goto done; }
     if(total_size==0) { rc=-1; goto done; }
     if(size) *size=total_size;
     rc=0;
 done:
+    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu",rc,(unsigned long long)total_size); fflush(stderr);
+    if(headers) { free(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
     if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
@@ -517,6 +547,7 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
 {
     uint64_t size=0;
     int32_t rc;
+    smarttube_boot_log("[AVPLAYER HTTP] open begin file=%p url_bytes=%u",file,url?(unsigned)strlen(url):0u); fflush(stderr);
     if(!file || !url || strlen(url)>=sizeof(file->url)) return -1;
     memset(file,0,sizeof(*file));
     if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
@@ -531,6 +562,7 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     }
     file->size=size;
     file->opened=1;
+    smarttube_boot_log("[AVPLAYER HTTP] open complete size=%llu",(unsigned long long)file->size); fflush(stderr);
     return 0;
 }
 
@@ -539,7 +571,7 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
                                      uint32_t length)
 {
     char range[96];
-    uint64_t end;
+    uint64_t end,total_size=0;
     int32_t rc;
     if(!file || !file->opened || !buffer || length==0 || offset>=file->size)
         return 0;
@@ -547,7 +579,8 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
     end=offset+(uint64_t)length-1u;
     (void)snprintf(range,sizeof(range),"bytes=%llu-%llu",
                    (unsigned long long)offset,(unsigned long long)end);
-    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,NULL);
+    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size);
+    if(rc>=0 && total_size!=file->size) return -1;
     return rc;
 }
 
@@ -567,6 +600,8 @@ int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file)
 
 void smarttube_http_transport_shutdown(void)
 {
+    memset(g_youtube_visitor_data,0,sizeof(g_youtube_visitor_data));
+    g_youtube_visitor_data_loaded=0;
     tp_close(NULL);
     if (g_http_id >= 0) {
         (void)sceHttpTerm(g_http_id);
@@ -748,12 +783,230 @@ release_asset_done:
             fprintf(stderr, "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s\n",
                     (uint32_t)result, status, current_url);
         }
+        if (headers) { free(headers); headers = NULL; }
         if (request_id >= 0) (void)sceHttpDeleteRequest(request_id);
         if (conn_id >= 0) (void)sceHttpDeleteConnection(conn_id);
         if (template_id >= 0) (void)sceHttpDeleteTemplate(template_id);
         if (result != 0 || status == 200) break;
     }
     return result;
+}
+
+static int decode_visitor_data_value(const char *p,char *out,size_t cap)
+{
+    size_t n=0;
+    if(!p||*p!='"'||!out||cap<2)return -1;
+    p++;
+    while(*p&&*p!='"') {
+        unsigned char c=(unsigned char)*p++;
+        if(c=='\\\\') {
+            unsigned value=0,i;
+            if(*p=='u') {
+                p++;
+                for(i=0;i<4;i++) {
+                    unsigned char h=(unsigned char)*p++;
+                    if(h>='0'&&h<='9')value=(value<<4)+(h-'0');
+                    else if(h>='a'&&h<='f')value=(value<<4)+(h-'a'+10);
+                    else if(h>='A'&&h<='F')value=(value<<4)+(h-'A'+10);
+                    else return -1;
+                }
+                if(value>0x7f)return -1;
+                c=(unsigned char)value;
+            } else if(*p=='\\\\'||*p=='/'||*p=='"')c=(unsigned char)*p++;
+            else return -1;
+        }
+        if(n+1>=cap)return -1;
+        out[n++]=(char)c;
+    }
+    if(*p!='"'||n==0)return -1;
+    out[n]=0;
+    return 0;
+}
+
+static int32_t fetch_youtube_visitor_id(char *out,size_t cap,
+                                                int32_t *http_status,
+                                                size_t *response_bytes,
+                                                int *visitor_found)
+{
+    static const char endpoint[] =
+        "https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false";
+    static const char request_body[] =
+        "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
+        "\"clientVersion\":\"1.61.48\",\"deviceMake\":\"Oculus\","
+        "\"deviceModel\":\"Quest 3\",\"osName\":\"Android\","
+        "\"osVersion\":\"12L\"}}}";
+    static const char user_agent[] =
+        "com.google.android.youtube/1.61.48 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)";
+    int32_t tid=-1,cid=-1,rid=-1,rc=-1,status=0;
+    char response[8192];
+    size_t total=0;
+    const char *context,*visitor,*value;
+    int extracted=0;
+    if(http_status)*http_status=0;
+    if(response_bytes)*response_bytes=0;
+    if(visitor_found)*visitor_found=0;
+    if(!out||cap<8)return -1;
+    out[0]=0;
+    tid=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
+    if(tid<0){rc=tid;goto visitor_done;}
+    rc=sceHttpSetConnectTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSetRecvTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSetAutoRedirect(tid,0);
+    if(rc<0)goto visitor_done;
+    cid=sceHttpCreateConnectionWithURL(tid,endpoint,0);
+    if(cid<0){rc=cid;goto visitor_done;}
+    rid=sceHttpCreateRequestWithURL(cid,ORBIS_METHOD_POST,endpoint,
+                                    (uint64_t)(sizeof(request_body)-1u));
+    if(rid<0){rc=rid;goto visitor_done;}
+    rc=sceHttpAddRequestHeader(rid,"Accept","application/json",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"Content-Type","application/json",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"User-Agent",user_agent,0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"X-YouTube-Client-Name","28",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"X-YouTube-Client-Version","1.61.48",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSendRequest(rid,request_body,sizeof(request_body)-1u);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpGetStatusCode(rid,&status);
+    if(rc<0)goto visitor_done;
+    if(http_status)*http_status=status;
+    if(status!=200){rc=-status;goto visitor_done;}
+    for(;;) {
+        int32_t got=sceHttpReadData(rid,response+total,
+                                    (uint32_t)(sizeof(response)-1u-total));
+        if(got<0){rc=got;goto visitor_done;}
+        if(got==0)break;
+        if((size_t)got>sizeof(response)-1u-total){rc=-1;goto visitor_done;}
+        total+=(size_t)got;
+        if(total==sizeof(response)-1u){rc=-1;goto visitor_done;}
+    }
+    response[total]=0;
+    if(response_bytes)*response_bytes=total;
+    context=strstr(response,"\"responseContext\"");
+    if(context) {
+        visitor=strstr(context,"\"visitorData\"");
+        if(visitor && (size_t)(visitor-response)<total) {
+            value=strchr(visitor,':');
+            if(value) {
+                value++;
+                while(*value==' '||*value=='\t'||*value=='\r'||*value=='\n')value++;
+                if(decode_visitor_data_value(value,out,cap)==0)extracted=1;
+            }
+        }
+    }
+    if(visitor_found)*visitor_found=extracted;
+    rc=extracted?0:-2;
+visitor_done:
+    smarttube_boot_log("[STREAM] visitorData endpoint status=%d transport_rc=%d response_bytes=%u extracted=%d",
+        status,rc,(unsigned)total,extracted);
+    if(rid>=0)(void)sceHttpDeleteRequest(rid);
+    if(cid>=0)(void)sceHttpDeleteConnection(cid);
+    if(tid>=0)(void)sceHttpDeleteTemplate(tid);
+    return rc;
+}
+
+int32_t smarttube_youtube_visitor_data(char *out,size_t cap)
+{
+    int32_t rc;
+    if(!out||cap<2)return -1;
+    out[0]=0;
+    if(g_youtube_visitor_data_loaded) {
+        if(!g_youtube_visitor_data[0])return -1;
+        if(strlen(g_youtube_visitor_data)>=cap)return -1;
+        strcpy(out,g_youtube_visitor_data);
+        return 0;
+    }
+    rc=ssl_stage_init();if(rc<0)return rc;
+    rc=http_stage_init();if(rc<0)return rc;
+    { int32_t status=0; size_t bytes=0; int found=0;
+      rc=fetch_youtube_visitor_id(g_youtube_visitor_data,sizeof(g_youtube_visitor_data),&status,&bytes,&found); }
+    g_youtube_visitor_data_loaded=1;
+    if(rc<0||!g_youtube_visitor_data[0]) {
+        g_youtube_visitor_data[0]=0;
+        smarttube_boot_log("[STREAM] visitorData fetch failed rc=%d",rc);
+        return rc<0?rc:-1;
+    }
+    smarttube_boot_log("[STREAM] visitorData fetched and cached in memory length=%u",(unsigned)strlen(g_youtube_visitor_data));
+    if(strlen(g_youtube_visitor_data)>=cap)return -1;
+    strcpy(out,g_youtube_visitor_data);
+    return 0;
+}
+/* Public InnerTube player response. Client identity and User-Agent must match
+   the client context in the POST body; Android VR may use account/visitor headers. */
+int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
+                                            const char *client_version,const char *user_agent,
+                                            const char *visitor_id,
+                                            char *out,size_t out_cap,size_t *out_size,
+                                            int32_t *http_status)
+{
+    static const char endpoint[]="https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
+    const char *client_id="28";
+    int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
+    size_t total=0;
+    char chunk[4096],visitor_fetched[512]={0};
+    const char *visitor_to_send=visitor_id;
+    if(out_size)*out_size=0;
+    if(http_status)*http_status=0;
+    if(!body||!client_name||!client_version||!user_agent||!out||out_cap<2||!out_size||!http_status)return -1;
+    if(strcmp(client_name,"ANDROID_VR")==0)client_id="28";
+    else if(strcmp(client_name,"ANDROID")==0)client_id="3";
+    else if(strcmp(client_name,"ANDROID_TESTSUITE")==0)client_id="30";
+    else if(strcmp(client_name,"MWEB")==0)client_id="2";
+    else if(strcmp(client_name,"IOS")==0)client_id="5";
+    else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)client_id="85";
+    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)client_id="1";
+    else return -1;
+    if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
+    if(!visitor_to_send||!visitor_to_send[0]) {
+        if(smarttube_youtube_visitor_data(visitor_fetched,sizeof(visitor_fetched))==0)
+            visitor_to_send=visitor_fetched;
+    }
+    template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
+    if(template_id<0){rc=template_id;goto player_post_done;}
+    rc=sceHttpSetConnectTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
+    rc=sceHttpSetRecvTimeOut(template_id,AVPLAYER_HTTP_TIMEOUT_US);if(rc<0)goto player_post_done;
+    rc=sceHttpSetAutoRedirect(template_id,0);if(rc<0)goto player_post_done;
+    conn_id=sceHttpCreateConnectionWithURL(template_id,endpoint,0);
+    if(conn_id<0){rc=conn_id;goto player_post_done;}
+    request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_POST,endpoint,(uint64_t)strlen(body));
+    if(request_id<0){rc=request_id;goto player_post_done;}
+    rc=sceHttpAddRequestHeader(request_id,"Accept","application/json",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Content-Type","application/json",0);if(rc<0)goto player_post_done;
+    /* Explicitly mirror the template UA so the HTTP request identity exactly
+       matches the InnerTube client context (not just the connection template). */
+    rc=sceHttpAddRequestHeader(request_id,"User-Agent",user_agent,0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Origin","https://www.youtube.com",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
+    rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version",client_version,0);if(rc<0)goto player_post_done;
+    if(visitor_to_send&&visitor_to_send[0]) {
+        rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0);if(rc<0)goto player_post_done;
+    }
+    rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
+    rc=sceHttpSendRequest(request_id,body,strlen(body));if(rc<0)goto player_post_done;
+    rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto player_post_done;
+    *http_status=status;
+    /* Read bounded HTTP error bodies for resolver diagnostics. */
+    for(;;){
+        int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
+        if(got<0){rc=got;goto player_post_done;}
+        if(got==0)break;
+        if((size_t)got>out_cap-1-total){rc=-1;goto player_post_done;}
+        memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
+    }
+    out[total]='\0';*out_size=total;rc=(status==200)?0:-status;
+player_post_done:
+    if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
+    if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
+    if(template_id>=0)(void)sceHttpDeleteTemplate(template_id);
+    return rc;
 }
 
 /* Bounded POST used only for Google's official device authorization/token
@@ -892,7 +1145,7 @@ int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,si
     if(conn_id<0){rc=conn_id;goto avatar_done;}
     request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0);
     if(request_id<0){rc=request_id;goto avatar_done;}
-    rc=sceHttpAddRequestHeader(request_id,"Accept","image/jpeg,image/*;q=0.8",0);if(rc<0)goto avatar_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept","image/jpeg, image/png",0);if(rc<0)goto avatar_done;
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto avatar_done;
     rc=sceHttpSendRequest(request_id,NULL,0);if(rc<0)goto avatar_done;
     rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto avatar_done;

@@ -79,7 +79,7 @@ typedef struct SceAvPlayerInitData {
     uint32_t debug_level;
     uint32_t base_priority;
     int32_t num_output_video_framebuffers;
-    int32_t auto_start;
+    bool auto_start;
     uint8_t reserved[3];
     const char *default_language;
 } SceAvPlayerInitData;
@@ -180,6 +180,21 @@ typedef struct SceAvPlayerStreamInfo {
 
 /* ABI layout checks for the x86-64 Orbis target. */
 #if defined(__cplusplus)
+static_assert(sizeof(SceAvPlayerMemAllocator) == 40, "memoryReplacement size");
+static_assert(offsetof(SceAvPlayerMemAllocator, object) == 0, "memory object offset");
+static_assert(offsetof(SceAvPlayerMemAllocator, allocate) == 8, "memory allocate offset");
+static_assert(offsetof(SceAvPlayerMemAllocator, deallocate) == 16, "memory deallocate offset");
+static_assert(offsetof(SceAvPlayerMemAllocator, allocate_texture) == 24, "memory allocateTexture offset");
+static_assert(offsetof(SceAvPlayerMemAllocator, deallocate_texture) == 32, "memory deallocateTexture offset");
+static_assert(sizeof(SceAvPlayerFileReplacement) == 40, "fileReplacement size");
+static_assert(offsetof(SceAvPlayerFileReplacement, object) == 0, "file object offset");
+static_assert(offsetof(SceAvPlayerFileReplacement, open) == 8, "file open offset");
+static_assert(offsetof(SceAvPlayerFileReplacement, close) == 16, "file close offset");
+static_assert(offsetof(SceAvPlayerFileReplacement, read_offset) == 24, "file readOffset offset");
+static_assert(offsetof(SceAvPlayerFileReplacement, size) == 32, "file size offset");
+static_assert(sizeof(SceAvPlayerEventReplacement) == 16, "eventReplacement size");
+static_assert(offsetof(SceAvPlayerEventReplacement, object) == 0, "event object offset");
+static_assert(offsetof(SceAvPlayerEventReplacement, callback) == 8, "event callback offset");
 static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
 static_assert(offsetof(SceAvPlayerInitData, file_replacement) == 40, "fileReplacement offset");
 static_assert(offsetof(SceAvPlayerInitData, event_replacement) == 80, "eventReplacement offset");
@@ -187,8 +202,8 @@ static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel offs
 static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
-static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
+static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
 static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
 static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
@@ -201,6 +216,21 @@ static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
 static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 36, "VideoEx pitch offset");
 static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
 #else
+_Static_assert(sizeof(SceAvPlayerMemAllocator) == 40, "memoryReplacement size");
+_Static_assert(offsetof(SceAvPlayerMemAllocator, object) == 0, "memory object offset");
+_Static_assert(offsetof(SceAvPlayerMemAllocator, allocate) == 8, "memory allocate offset");
+_Static_assert(offsetof(SceAvPlayerMemAllocator, deallocate) == 16, "memory deallocate offset");
+_Static_assert(offsetof(SceAvPlayerMemAllocator, allocate_texture) == 24, "memory allocateTexture offset");
+_Static_assert(offsetof(SceAvPlayerMemAllocator, deallocate_texture) == 32, "memory deallocateTexture offset");
+_Static_assert(sizeof(SceAvPlayerFileReplacement) == 40, "fileReplacement size");
+_Static_assert(offsetof(SceAvPlayerFileReplacement, object) == 0, "file object offset");
+_Static_assert(offsetof(SceAvPlayerFileReplacement, open) == 8, "file open offset");
+_Static_assert(offsetof(SceAvPlayerFileReplacement, close) == 16, "file close offset");
+_Static_assert(offsetof(SceAvPlayerFileReplacement, read_offset) == 24, "file readOffset offset");
+_Static_assert(offsetof(SceAvPlayerFileReplacement, size) == 32, "file size offset");
+_Static_assert(sizeof(SceAvPlayerEventReplacement) == 16, "eventReplacement size");
+_Static_assert(offsetof(SceAvPlayerEventReplacement, object) == 0, "event object offset");
+_Static_assert(offsetof(SceAvPlayerEventReplacement, callback) == 8, "event callback offset");
 _Static_assert(offsetof(SceAvPlayerInitData, memory_replacement) == 0, "memoryReplacement offset");
 _Static_assert(offsetof(SceAvPlayerInitData, file_replacement) == 40, "fileReplacement offset");
 _Static_assert(offsetof(SceAvPlayerInitData, event_replacement) == 80, "eventReplacement offset");
@@ -208,8 +238,8 @@ _Static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel off
 _Static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 _Static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 _Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
-_Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
+_Static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
