@@ -48,6 +48,12 @@ assert "nv12_to_argb" in player and "player_view_render_video" in player
 assert "youtube_stream.o" in makefile
 assert ".mp4" not in manifest
 assert "volatile uint32_t event_count" in header
+assert "__atomic_add_fetch(&v->event_count,1,__ATOMIC_RELAXED)" in player
+assert "__atomic_store_n(&v->event_ready,1,__ATOMIC_RELEASE)" in player
+assert "__atomic_load_n(&v->event_ready,__ATOMIC_ACQUIRE)" in player
+assert "__atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE)" in player
+assert "__atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE)" in player
+assert "__atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE)" in player
 print("Native YouTube playback source invariants passed.")
 
 assert 'sceHttpCreateTemplate(g_http_id,user_agent' in transport
