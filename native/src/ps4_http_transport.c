@@ -30,6 +30,7 @@ extern int32_t sceHttpCreateConnectionWithURL(int32_t templateId,
 extern int32_t sceHttpDeleteConnection(int32_t connectionId);
 extern int32_t sceHttpCreateRequest(int32_t connId, int32_t method,
                                     const char *path, uint64_t contentLength);
+extern int32_t sceHttpAbortRequest(int32_t requestId);
 extern int32_t sceHttpDeleteRequest(int32_t requestId);
 extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
                                        const char *value, uint32_t mode);
@@ -487,10 +488,17 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(range && total!=out_len) { rc=-1; goto done; }
     rc=(int32_t)total;
 done:
-    if(headers) { free(headers); headers=NULL; }
-    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
-    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
-    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    smarttube_boot_log("[AVPLAYER HTTP] range cleanup begin rc=%d request=%d connection=%d template=%d bytes=%u",
+        rc,request_id,conn_id,template_id,total); fflush(stderr);
+    if(headers) { smarttube_boot_log("[AVPLAYER HTTP] range free response headers begin"); fflush(stderr); free(headers); headers=NULL; }
+    if(request_id>=0) {
+        int32_t abort_rc=sceHttpAbortRequest(request_id);
+        smarttube_boot_log("[AVPLAYER HTTP] range abort request=%d rc=%d",request_id,abort_rc); fflush(stderr);
+        { int32_t delete_rc=sceHttpDeleteRequest(request_id); smarttube_boot_log("[AVPLAYER HTTP] range delete request=%d rc=%d",request_id,delete_rc); fflush(stderr); }
+    }
+    if(conn_id>=0) { int32_t delete_rc=sceHttpDeleteConnection(conn_id); smarttube_boot_log("[AVPLAYER HTTP] range delete connection=%d rc=%d",conn_id,delete_rc); fflush(stderr); }
+    if(template_id>=0) { int32_t delete_rc=sceHttpDeleteTemplate(template_id); smarttube_boot_log("[AVPLAYER HTTP] range delete template=%d rc=%d",template_id,delete_rc); fflush(stderr); }
+    smarttube_boot_log("[AVPLAYER HTTP] range cleanup complete rc=%d bytes=%u",rc,total); fflush(stderr);
     return rc;
 }
 
@@ -534,11 +542,22 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=total_size;
     rc=0;
 done:
-    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu",rc,(unsigned long long)total_size); fflush(stderr);
-    if(headers) { free(headers); headers=NULL; }
-    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
-    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
-    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu request=%d connection=%d template=%d",
+        rc,(unsigned long long)total_size,request_id,conn_id,template_id); fflush(stderr);
+    if(headers) {
+        smarttube_boot_log("[AVPLAYER HTTP] size probe free headers begin bytes=%u",(unsigned)header_size); fflush(stderr);
+        free(headers); headers=NULL;
+        smarttube_boot_log("[AVPLAYER HTTP] size probe free headers complete"); fflush(stderr);
+    }
+    if(request_id>=0) {
+        int32_t abort_rc=sceHttpAbortRequest(request_id);
+        smarttube_boot_log("[AVPLAYER HTTP] size probe abort request=%d rc=%d",request_id,abort_rc); fflush(stderr);
+        { int32_t delete_rc=sceHttpDeleteRequest(request_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete request=%d rc=%d",request_id,delete_rc); fflush(stderr); }
+    }
+    if(conn_id>=0) { int32_t delete_rc=sceHttpDeleteConnection(conn_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete connection=%d rc=%d",conn_id,delete_rc); fflush(stderr); }
+    if(template_id>=0) { int32_t delete_rc=sceHttpDeleteTemplate(template_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete template=%d rc=%d",template_id,delete_rc); fflush(stderr); }
+    smarttube_boot_log("[AVPLAYER HTTP] size probe cleanup complete rc=%d total_size=%llu",
+        rc,(unsigned long long)total_size); fflush(stderr);
     return rc;
 }
 
@@ -548,20 +567,29 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     uint64_t size=0;
     int32_t rc;
     smarttube_boot_log("[AVPLAYER HTTP] open begin file=%p url_bytes=%u",file,url?(unsigned)strlen(url):0u); fflush(stderr);
-    if(!file || !url || strlen(url)>=sizeof(file->url)) return -1;
+    if(!file || !url) { smarttube_boot_log("[AVPLAYER HTTP] open reject null file/url"); fflush(stderr); return -1; }
+    if(strlen(url)>=sizeof(file->url)) { smarttube_boot_log("[AVPLAYER HTTP] open reject URL too long"); fflush(stderr); return -1; }
     memset(file,0,sizeof(*file));
-    if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
+    smarttube_boot_log("[AVPLAYER HTTP] open state initialized"); fflush(stderr);
+    if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) { smarttube_boot_log("[AVPLAYER HTTP] open reject unsupported scheme"); fflush(stderr); return -1; }
     (void)snprintf(file->url,sizeof(file->url),"%s",url);
+    smarttube_boot_log("[AVPLAYER HTTP] open URL copied bytes=%u", (unsigned)strlen(file->url)); fflush(stderr);
 
     /* Probe with GET Range: bytes=0-0, never HEAD. Some media CDNs reject
        HEAD even when their normal ranged GET endpoint is accessible. */
+    smarttube_boot_log("[AVPLAYER HTTP] open calling size probe"); fflush(stderr);
     rc=avplayer_http_probe_range(file->url,&size);
+    smarttube_boot_log("[AVPLAYER HTTP] open size probe returned rc=%d size=%llu",
+        rc,(unsigned long long)size); fflush(stderr);
     if(rc<0 || size==0) {
         file->url[0]='\0';
+        smarttube_boot_log("[AVPLAYER HTTP] open failure state cleared rc=%d",rc); fflush(stderr);
         return rc<0?rc:-1;
     }
     file->size=size;
+    smarttube_boot_log("[AVPLAYER HTTP] open size stored size=%llu",(unsigned long long)file->size); fflush(stderr);
     file->opened=1;
+    smarttube_boot_log("[AVPLAYER HTTP] open flag set opened=%d size=%llu",file->opened,(unsigned long long)file->size); fflush(stderr);
     smarttube_boot_log("[AVPLAYER HTTP] open complete size=%llu",(unsigned long long)file->size); fflush(stderr);
     return 0;
 }
@@ -573,14 +601,27 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
     char range[96];
     uint64_t end,total_size=0;
     int32_t rc;
-    if(!file || !file->opened || !buffer || length==0 || offset>=file->size)
+    if(!file || !file->opened || !buffer) {
+        smarttube_boot_log("[AVPLAYER HTTP] read invalid state file=%p opened=%d buffer=%p",file,file?file->opened:0,buffer); fflush(stderr);
+        return -1;
+    }
+    if(length==0) return 0;
+    if(offset>=file->size) {
+        smarttube_boot_log("[AVPLAYER HTTP] read EOF offset=%llu size=%llu",(unsigned long long)offset,(unsigned long long)file->size); fflush(stderr);
         return 0;
+    }
     if((uint64_t)length>file->size-offset) length=(uint32_t)(file->size-offset);
+    if(length==0 || (uint64_t)length>file->size-offset) return -1;
     end=offset+(uint64_t)length-1u;
     (void)snprintf(range,sizeof(range),"bytes=%llu-%llu",
                    (unsigned long long)offset,(unsigned long long)end);
+    smarttube_boot_log("[AVPLAYER HTTP] read begin range=%s offset=%llu length=%u size=%llu",
+        range,(unsigned long long)offset,length,(unsigned long long)file->size); fflush(stderr);
     rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size);
+    smarttube_boot_log("[AVPLAYER HTTP] read complete range=%s rc=%d total_size=%llu",
+        range,rc,(unsigned long long)total_size); fflush(stderr);
     if(rc>=0 && total_size!=file->size) return -1;
+    if(rc>(int32_t)length) return -1;
     return rc;
 }
 
