@@ -100,6 +100,21 @@ int main(void) {
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
       "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
       "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\"}]}}";
+    {
+        char audio_url[4096];
+        rc=youtube_stream_resolve_ex("dQw4w9WgXcQ",0,url,sizeof(url),
+                                     audio_url,sizeof(audio_url),reason,sizeof(reason));
+        assert(rc==2);
+        assert(strstr(url,"v1.googlevideo.com")!=NULL);
+        assert(strstr(audio_url,"a1.googlevideo.com")!=NULL);
+        assert(strstr(reason,"ADAPTIVE H264/AAC PAIR")!=NULL);
+        assert(g_calls==1);
+    }
+    /* Legacy single-URL callers must not mistake an adaptive pair for muxed media. */
+    clear_responses();
+    g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
+      "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
+      "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0 && strstr(reason,"ADAPTIVE H264/AAC PAIR"));
 
