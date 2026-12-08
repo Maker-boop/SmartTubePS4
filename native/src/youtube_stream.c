@@ -52,12 +52,23 @@ static const char *skip_json_string(const char *p,const char *end) {
  return NULL;
 }
 static const char *skip_json_value(const char *p,const char *end) {
+ char stack[64];size_t depth=0;
  p=skip_ws(p,end);if(p>=end)return NULL;
  if(*p=='"')return skip_json_string(p,end);
- if(*p=='{'||*p=='['){
-  char close=*p=='{'?'}':']',open=*p;int depth=0;
-  while(p<end){if(*p=='"'){const char*q=skip_json_string(p,end);if(!q)return NULL;p=q;continue;}
-   if(*p==open)depth++;else if(*p==close){depth--;if(!depth)return p+1;}p++;}
+ if(*p=='{'||*p=='[') {
+  stack[depth++]=(*p=='{'?'}':']');p++;
+  while(p<end) {
+   if(*p=='"') { const char*q=skip_json_string(p,end);if(!q)return NULL;p=q;continue; }
+   if(*p=='{'||*p=='[') {
+    if(depth>=sizeof(stack))return NULL;
+    stack[depth++]=(*p=='{'?'}':']');p++;continue;
+   }
+   if(*p=='}'||*p==']') {
+    if(depth==0||*p!=stack[depth-1])return NULL;
+    if(--depth==0)return p+1;
+   }
+   p++;
+  }
   return NULL;
  }
  while(p<end&&*p!=','&&*p!=']'&&*p!='}'&&*p!=' '&&*p!=9&&*p!=10&&*p!=13)p++;
