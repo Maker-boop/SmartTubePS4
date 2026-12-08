@@ -71,41 +71,41 @@ static int32_t avplayer_open_file(void *object,const char *name) {
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
     if(!v) return -1;
-    v->file_open_calls++;
+    (void)__atomic_add_fetch(&v->file_open_calls,1,__ATOMIC_RELAXED);
     v->file_open_error=0;
     if(!name) goto done;
     if(strncmp(name,"http://",7)==0 || strncmp(name,"https://",8)==0) {
         rc=smarttube_avplayer_http_open(&v->http_file,name);
-        if(rc==0) v->file_open_successes++;
+        if(rc==0) (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
         else v->file_open_error=rc;
         goto done;
     }
     if(strncmp(name,"/app0/",6)!=0) { v->file_open_error=-1; goto done; }
     v->local_file=(void *)fopen(name,"rb");
     if(!v->local_file) { v->file_open_error=-1; goto done; }
-    v->file_open_successes++;
+    (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
     rc=0;
 done:
-    v->file_open_last_return=rc;
+    __atomic_store_n(&v->file_open_last_return,rc,__ATOMIC_RELEASE);
     return rc;
 }
 static int32_t avplayer_close_file(void *object) {
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
     if(!v) return -1;
-    v->file_close_calls++;
+    (void)__atomic_add_fetch(&v->file_close_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) { rc=fclose((FILE *)v->local_file); v->local_file=NULL; }
     { int32_t http_rc=smarttube_avplayer_http_close(&v->http_file); if(rc==0) rc=http_rc; }
-    v->file_close_last_return=rc;
+    __atomic_store_n(&v->file_close_last_return,rc,__ATOMIC_RELEASE);
     return rc;
 }
 static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t offset,uint32_t length) {
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
     if(!v) return -1;
-    v->file_read_calls++;
-    v->file_read_last_offset=offset;
-    v->file_read_last_length=length;
+    (void)__atomic_add_fetch(&v->file_read_calls,1,__ATOMIC_RELAXED);
+    __atomic_store_n(&v->file_read_last_offset,offset,__ATOMIC_RELAXED);
+    __atomic_store_n(&v->file_read_last_length,length,__ATOMIC_RELAXED);
     if(!buffer) goto done;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file;
@@ -115,14 +115,14 @@ static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t o
         rc=smarttube_avplayer_http_read(&v->http_file,buffer,offset,length);
     }
 done:
-    v->file_read_last_return=rc;
+    __atomic_store_n(&v->file_read_last_return,rc,__ATOMIC_RELEASE);
     return rc;
 }
 static uint64_t avplayer_size_file(void *object) {
     player_view_t *v=(player_view_t *)object;
     uint64_t size=0;
     if(!v) return 0;
-    v->file_size_calls++;
+    (void)__atomic_add_fetch(&v->file_size_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file; off_t end;
         if(fseeko(fp,0,SEEK_END)!=0) goto done;
@@ -133,7 +133,7 @@ static uint64_t avplayer_size_file(void *object) {
         size=smarttube_avplayer_http_size(&v->http_file);
     }
 done:
-    v->file_size_last_return=size;
+    __atomic_store_n(&v->file_size_last_return,size,__ATOMIC_RELEASE);
     return size;
 }
 
@@ -445,7 +445,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
             snprintf(v->status,sizeof(v->status),
                      "READY TIMEOUT - EVENT:%d COUNT:%u READ:%u",
                      __atomic_load_n(&v->event_last,__ATOMIC_RELAXED),
-                     __atomic_load_n(&v->event_count,__ATOMIC_RELAXED),v->file_read_calls);
+                     __atomic_load_n(&v->event_count,__ATOMIC_RELAXED),__atomic_load_n(&v->file_read_calls,__ATOMIC_RELAXED));
             return v->last_error;
         }
     }
