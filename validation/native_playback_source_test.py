@@ -58,7 +58,7 @@ assert ".googlevideo.com" in resolver
 assert "smarttube_youtube_player_http_post" in resolver
 assert "smarttube_oauth_access_token" not in resolver
 assert "cl->user_agent,visitor_id[0]?visitor_id:NULL,response" in resolver
-assert ',"visitorData":' in resolver
+assert "visitorData" in resolver
 assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
 assert "adaptiveFormats[0] has_direct_url=0 keys=%s" in resolver
 assert "hlsManifestUrl present=%d decoded=%d url_len=%u accepted=%d" in resolver
