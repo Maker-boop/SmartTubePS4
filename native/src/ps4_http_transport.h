@@ -41,7 +41,7 @@ int32_t smarttube_thumbnail_http_get(const char *url, uint8_t *out,
 /* Random-access HTTP file adapter used by SceAvPlayer fileReplacement.
    The caller owns the URL buffer and keeps this state alive until close. */
 typedef struct smarttube_avplayer_http_file {
-    char url[4096];
+    char url[16384];
     uint64_t size;
     int opened;
 } smarttube_avplayer_http_file_t;
