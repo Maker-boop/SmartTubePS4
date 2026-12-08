@@ -30,6 +30,7 @@ int32_t smarttube_release_asset_http_download(const char *url,
 /* Public InnerTube player endpoint; POST body/response are caller-owned. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,
+                                            const char *bearer_token,const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status);
 
