@@ -25,6 +25,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     assert(body && strstr(body,"dQw4w9WgXcQ"));
     if(strcmp(client_name,"IOS")==0)idx=0;
     else if(strcmp(client_name,"ANDROID_VR")==0)idx=1;
+    else if(strcmp(client_name,"ANDROID")==0)idx=1;
     else if(strcmp(client_name,"ANDROID_TESTSUITE")==0)idx=1;
     else if(strcmp(client_name,"MWEB")==0)idx=1;
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=2;
@@ -42,6 +43,12 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
         assert(strstr(body,"\"deviceModel\":\"Quest 3\""));
         assert(strstr(body,"\"osName\":\"Android\""));
         assert(strstr(body,"\"osVersion\":\"12L\""));
+    }
+    if(strcmp(client_name,"ANDROID")==0) {
+        assert(strcmp(client_version,"20.10.38")==0);
+        assert(strstr(user_agent,"com.google.android.youtube/20.10.38"));
+        assert(strstr(body,"\\"clientName\\":\\"ANDROID\\""));
+        assert(strstr(body,"\\"visitorData\\":\\"visitor-test-123\\""));
     }
     if(strcmp(client_name,"ANDROID_TESTSUITE")==0) {
         assert(strcmp(client_version,"1.9")==0);
@@ -115,7 +122,7 @@ int main(void) {
       "{\"itag\":18,\"height\":360,\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://rr4---sn.googlevideo.com/videoplayback?itag=18\"}]}}";
     rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
-    assert(rc==0 && strstr(url,"itag=18") && g_calls==5);
+    assert(rc==0 && strstr(url,"itag=18") && g_calls==6);
 
     clear_responses();
     g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":["
