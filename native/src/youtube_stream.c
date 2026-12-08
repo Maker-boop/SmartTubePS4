@@ -138,10 +138,8 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
              cl->user_agent,access_token,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
-            smarttube_boot_log("[STREAM] client=%s HTTP %d response body bytes=%u: %.*s",
-                               cl->name,status,(unsigned)response_size,
-                               (int)(response_size>8192u?8192u:response_size),response);
-            if(response_size>8192u)smarttube_boot_log("[STREAM] HTTP error body truncated in boot.log at 8192 bytes");
+            smarttube_boot_log("[STREAM] client=%s HTTP %d exact response body bytes=%u: %.*s",
+                               cl->name,status,(unsigned)response_size,(int)response_size,response);
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=HTTP_ERROR reason=HTTP %d transport_rc=%d",cl->name,status,rc);
             continue;
         }
