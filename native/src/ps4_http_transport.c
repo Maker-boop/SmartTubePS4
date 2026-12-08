@@ -845,7 +845,7 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
         if((size_t)got>512u*1024u-total){rc=-1;goto visitor_done;}memcpy(page+total,chunk,(size_t)got);total+=(size_t)got;}
     page[total]=0;
     for(k=0;k<sizeof(keys)/sizeof(keys[0]);k++){
-        char *p=strstr(page,keys[k]);size_t n=0;
+        char *p=strstr(page,keys[k]);
         if(!p)continue;
         p=strchr(p,':');
         if(!p)continue;
