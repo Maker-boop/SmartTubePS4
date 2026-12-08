@@ -110,6 +110,20 @@ static int extract_streaming(const char*json,size_t len,int quality,const char*c
  snprintf(reason,reasoncap,"ADAPTIVE H264/AAC PAIR");
  return 2;
 }snprintf(reason,reasoncap,"NO DIRECT PROGRESSIVE OR HLS SOURCE");return -1;}
+/* Keep HTTP error diagnostics useful without dumping the raw response body. */
+static void log_player_http_error(const char *client,const char *response,
+                                  size_t response_size,int32_t status,int32_t rc) {
+    const char *error_object=NULL,*error_end=NULL;
+    char api_status[64]="UNKNOWN";
+    unsigned long api_code=0;
+    if(response && response_size>0 &&
+       object_member(response,response+response_size,"error",&error_object,&error_end)) {
+        (void)json_get_string(error_object,error_end,"status",api_status,sizeof(api_status));
+        api_code=json_get_number(error_object,error_end,"code");
+    }
+    smarttube_boot_log("[STREAM] client=%s HTTP %d transport_rc=%d response_body_bytes=%u error_code=%lu error_status=%s (body omitted)",
+        client?client:"UNKNOWN",status,rc,(unsigned)response_size,api_code,api_status);
+}
 int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
                                 size_t url_cap,char *audio_url,size_t audio_url_cap,
                                 char *reason,size_t reason_cap) {
@@ -154,8 +168,7 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
              cl->user_agent,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
-            smarttube_boot_log("[STREAM] client=%s HTTP %d response_body_bytes=%u (body omitted)",
-                               cl->name,status,(unsigned)response_size);
+            log_player_http_error(cl->name,response,response_size,status,rc);
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=HTTP_ERROR reason=HTTP %d transport_rc=%d",cl->name,status,rc);
             continue;
         }
