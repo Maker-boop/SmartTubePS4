@@ -900,10 +900,21 @@ static int launch_selected_video(void) {
     g_playback_quality=g_default_quality;
     snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE STREAM...");
     g_playback_busy=1;
-    if(scePthreadCreate(&g_playback_thread,NULL,playback_start_worker,NULL,"stb_playback")!=0) {
-        g_playback_busy=0;
-        snprintf(g_player_status,sizeof(g_player_status),"PLAYBACK THREAD START FAILED");
-        return -1;
+    {
+        OrbisPthreadAttr attr;
+        int attr_rc=scePthreadAttrInit(&attr);
+        if(attr_rc==0) {
+            attr_rc=scePthreadAttrSetstacksize(&attr,512u*1024u);
+            if(attr_rc==0) {
+                attr_rc=scePthreadCreate(&g_playback_thread,&attr,playback_start_worker,NULL,"stb_playback");
+            }
+            (void)scePthreadAttrDestroy(&attr);
+        }
+        if(attr_rc!=0) {
+            g_playback_busy=0;
+            snprintf(g_player_status,sizeof(g_player_status),"PLAYBACK WORKER START FAILED: %d",attr_rc);
+            return -1;
+        }
     }
     g_playback_thread_started=1;
     return 0;
