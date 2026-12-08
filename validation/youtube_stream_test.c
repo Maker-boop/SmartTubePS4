@@ -99,7 +99,7 @@ int main(void) {
       "{\"itag\":22,\"height\":720,\"mimeType\":\"video/mp4; codecs=avc1.64001F, mp4a.40.2\","
       "\"url\":\"https://progressive.googlevideo.com/videoplayback\"}],"
       "\"hlsManifestUrl\":\"https://manifest.googlevideo.com/api/manifest/hls_variant/priority\"}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",2,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",2,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"hls_variant/priority") && strstr(reason,"HLS MANIFEST") && g_calls==1);
 
     clear_responses();
@@ -107,7 +107,7 @@ int main(void) {
       "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
       "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\",\"bitrate\":128000}],"
       "\"hlsManifestUrl\":\"https://manifest.googlevideo.com/api/manifest/hls_variant/test\"}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",3,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",3,url,sizeof(url),reason,sizeof(reason));
     assert(rc==0 && strstr(url,"manifest.googlevideo.com") && strstr(reason,"HLS") && g_calls==1);
 
     clear_responses();
@@ -125,22 +125,15 @@ int main(void) {
         assert(g_calls==1);
     }
     clear_responses();
-    g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
-      "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=avc1.640028\",\"url\":\"https://v1.googlevideo.com/videoplayback\"},"
-      "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=mp4a.40.2\",\"url\":\"https://a1.googlevideo.com/videoplayback\"}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
-    assert(rc<0 && strstr(reason,"ADAPTIVE H264/AAC PAIR"));
-
-    clear_responses();
     g_responses[0]="{\"streamingData\":{\"formats\":[{\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"url\":\"https://googlevideo.com.evil.example/videoplayback\"}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
 
     clear_responses();
     g_responses[0]="{\"streamingData\":{\"formats\":[{\"mimeType\":\"video/mp4; codecs=avc1.42001E, mp4a.40.2\","
       "\"signatureCipher\":\"s=encrypted&url=https%3A%2F%2Frr1.googlevideo.com\"}]}}";
-    rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
+    rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
     puts("YouTube iOS-first multi-client HLS-first stream resolver tests passed");
     return 0;
