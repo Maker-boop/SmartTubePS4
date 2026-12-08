@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *g_responses[3];
+static const char *g_responses[4];
 static int g_calls;
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,
@@ -12,28 +12,40 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     int idx;
     size_t n;
     assert(body && strstr(body,"dQw4w9WgXcQ"));
-    if(strcmp(client_name,"IOS")==0)idx=0;
-    else if(strcmp(client_name,"ANDROID_VR")==0)idx=1;
-    else {assert(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0);idx=2;}
+    if(strcmp(client_name,"ANDROID_VR")==0)idx=0;
+    else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=1;
+    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)idx=2;
+    else {assert(strcmp(client_name,"IOS")==0);idx=3;}
     assert(client_version && user_agent && *user_agent);
     assert(strstr(body,client_name));
     if(idx==0) {
-        assert(strcmp(client_version,"19.29.1")==0);
-        assert(strstr(user_agent,"com.google.ios.youtube/19.29.1"));
-        assert(strstr(body,"\"clientName\":\"IOS\""));
-        assert(strstr(body,"\"clientVersion\":\"19.29.1\""));
-        assert(strstr(body,"\"clientScreen\":\"WATCH\""));
+        assert(strcmp(client_version,"1.60.19")==0);
+        assert(strstr(user_agent,"com.google.android.youtube/1.60.19"));
+        assert(strstr(user_agent,"Android 12L")&&strstr(user_agent,"Quest 3"));
+        assert(strstr(body,"\"clientName\":\"ANDROID_VR\""));
+        assert(strstr(body,"\"deviceMake\":\"Oculus\""));
+        assert(strstr(body,"\"deviceModel\":\"Quest 3\""));
+        assert(strstr(body,"\"osName\":\"Android\""));
+        assert(strstr(body,"\"osVersion\":\"12L\""));
     }
-    if(idx==1)assert(strstr(user_agent,"com.google.android.youtube/")&&strstr(body,"\"clientScreen\":\"WATCH\""));
-    if(idx==2)assert(strstr(user_agent,"SMART-TV")&&strstr(body,"\"clientScreen\":\"EMBED\""));
-    if(g_calls==0)assert(idx==0); /* IOS must be queried first. */
+    if(idx==1) {
+        assert(strcmp(client_version,"2.0")==0);
+        assert(strstr(user_agent,"SMART-TV")&&strstr(body,"\"clientScreen\":\"EMBED\""));
+        assert(strstr(body,"\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"));
+    }
+    if(idx==2) {
+        assert(strcmp(client_version,"1.20250101.01.00")==0);
+        assert(strstr(user_agent,"Chrome/")&&strstr(body,"\"clientName\":\"WEB_EMBEDDED_PLAYER\""));
+    }
+    if(idx==3)assert(strcmp(client_version,"19.29.1")==0&&strstr(user_agent,"com.google.ios.youtube/19.29.1"));
+    if(g_calls==0)assert(idx==0); /* ANDROID_VR must be queried first. */
     g_calls++;
     n=strlen(g_responses[idx] ? g_responses[idx] : "{}");
     assert(n<out_cap);
     memcpy(out,g_responses[idx] ? g_responses[idx] : "{}",n);
     *out_size=n;*http_status=200;return 0;
 }
-static void clear_responses(void){g_responses[0]=g_responses[1]=g_responses[2]="{}";g_calls=0;}
+static void clear_responses(void){g_responses[0]=g_responses[1]=g_responses[2]=g_responses[3]="{}";g_calls=0;}
 int main(void) {
     char url[4096],reason[160];
     int rc;
@@ -99,6 +111,6 @@ int main(void) {
       "\"signatureCipher\":\"s=encrypted&url=https%3A%2F%2Frr1.googlevideo.com\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
-    puts("YouTube iOS HLS-first stream resolver tests passed");
+    puts("YouTube multi-client HLS-first stream resolver tests passed");
     return 0;
 }
