@@ -154,8 +154,7 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
              cl->user_agent,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
-            smarttube_boot_log("[STREAM] client=%s HTTP %d exact response body bytes=%u: %.*s",
-                               cl->name,status,(unsigned)response_size,(int)response_size,response);
+            smarttube_boot_log("[STREAM] client=%s HTTP %d response_body_bytes=%u (body omitted)",\n                               cl->name,status,(unsigned)response_size);
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=HTTP_ERROR reason=HTTP %d transport_rc=%d",cl->name,status,rc);
             continue;
         }
