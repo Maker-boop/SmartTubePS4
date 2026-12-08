@@ -19,9 +19,9 @@ typedef struct client_profile {
  const char *client_fields, *request_fields;
 } client_profile_t;
 static const client_profile_t clients[] = {
- {"IOS","19.29.1",
-  "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X)",
-  "WATCH","",""},
+ {"IOS","21.26.4",
+  "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+  "WATCH",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\"",""},
  {"ANDROID_VR","1.60.19",
   "com.google.android.youtube/1.60.19 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "WATCH",
