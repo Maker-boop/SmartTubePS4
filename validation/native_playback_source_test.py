@@ -14,6 +14,8 @@ assert "youtube_stream_resolve(" in main
 assert "playback_start_worker" in main
 assert "scePthreadCreate(&g_playback_thread" in main
 assert "g_playback_busy" in main
+assert "Close partially initialized AvPlayer handles" in main
+assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
 assert "memset(v,0,sizeof(*v)); v->visible=0;" in player
 assert "v->visible=1; /* Publish the player view only after startup is complete. */" in player
