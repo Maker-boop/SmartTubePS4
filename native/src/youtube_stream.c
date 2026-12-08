@@ -127,6 +127,7 @@ static void candidate_read(const char *o,const char *e,stream_candidate_t *c) {
     c->has_direct_url=object_member(o,e,"url",&url_value,&url_end);
     c->has_signature_cipher=object_member(o,e,"signatureCipher",&cipher_value,&cipher_end) ||
                             object_member(o,e,"cipher",&cipher_value,&cipher_end);
+    if(c->has_direct_url)c->url_len=(size_t)(url_end-url_value-2);
     if(!object_member(o,e,"mimeType",&mime_value,&mime_end)) {
         snprintf(c->reject_reason,sizeof(c->reject_reason),"MISSING_MIMETYPE");return;
     }
