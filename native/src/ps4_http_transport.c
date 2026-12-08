@@ -889,8 +889,11 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap,
         visitor=strstr(context,"\"visitorData\"");
         if(visitor && (size_t)(visitor-response)<total) {
             value=strchr(visitor,':');
-            if(value && decode_visitor_data_value(value+1,out,cap)==0)
-                extracted=1;
+            if(value) {
+                value++;
+                while(*value==' '||*value=='\\t'||*value=='\\r'||*value=='\\n')value++;
+                if(decode_visitor_data_value(value,out,cap)==0)extracted=1;
+            }
         }
     }
     if(visitor_found)*visitor_found=extracted;
