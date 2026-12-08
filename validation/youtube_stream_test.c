@@ -47,8 +47,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(strcmp(client_name,"ANDROID")==0) {
         assert(strcmp(client_version,"20.10.38")==0);
         assert(strstr(user_agent,"com.google.android.youtube/20.10.38"));
-        assert(strstr(body,"\\"clientName\\":\\"ANDROID\\""));
-        assert(strstr(body,"\\"visitorData\\":\\"visitor-test-123\\""));
+        assert(strstr(body,"\"clientName\":\"ANDROID\""));
+        assert(strstr(body,"\"visitorData\":\"visitor-test-123\""));
     }
     if(strcmp(client_name,"ANDROID_TESTSUITE")==0) {
         assert(strcmp(client_version,"1.9")==0);
