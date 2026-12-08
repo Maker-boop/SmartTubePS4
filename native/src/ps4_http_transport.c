@@ -818,46 +818,90 @@ static int decode_visitor_data_value(const char *p,char *out,size_t cap)
     return 0;
 }
 
-static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
+static int32_t fetch_youtube_visitor_id(char *out,size_t cap,
+                                                int32_t *http_status,
+                                                size_t *response_bytes,
+                                                int *visitor_found)
 {
-    static const char home[]="https://www.youtube.com/";
+    static const char endpoint[] =
+        "https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false";
+    static const char request_body[] =
+        "{\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\","
+        "\"clientVersion\":\"1.61.48\",\"deviceMake\":\"Oculus\","
+        "\"deviceModel\":\"Quest 3\",\"osName\":\"Android\","
+        "\"osVersion\":\"12L\"}}}";
+    static const char user_agent[] =
+        "com.google.android.youtube/1.61.48 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)";
     int32_t tid=-1,cid=-1,rid=-1,rc=-1,status=0;
-    char *page=NULL,chunk[4096];size_t total=0;
-    const char *keys[]={"visitorData","VISITOR_DATA"};
-    unsigned k;
+    char response[8192];
+    size_t total=0;
+    const char *context,*visitor,*value;
+    int extracted=0;
+    if(http_status)*http_status=0;
+    if(response_bytes)*response_bytes=0;
+    if(visitor_found)*visitor_found=0;
     if(!out||cap<8)return -1;
     out[0]=0;
-    page=(char *)malloc(512u*1024u+1u);if(!page)return -1;
-    tid=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
+    tid=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
     if(tid<0){rc=tid;goto visitor_done;}
-    (void)sceHttpSetConnectTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
-    (void)sceHttpSetRecvTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
-    (void)sceHttpSetAutoRedirect(tid,1);
-    cid=sceHttpCreateConnectionWithURL(tid,home,0);if(cid<0){rc=cid;goto visitor_done;}
-    rid=sceHttpCreateRequestWithURL(cid,ORBIS_METHOD_GET,home,0);if(rid<0){rc=rid;goto visitor_done;}
-    rc=sceHttpAddRequestHeader(rid,"Accept","text/html",0);if(rc<0)goto visitor_done;
-    rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);if(rc<0)goto visitor_done;
-    rc=sceHttpSendRequest(rid,NULL,0);if(rc<0)goto visitor_done;
+    rc=sceHttpSetConnectTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSetRecvTimeOut(tid,AVPLAYER_HTTP_TIMEOUT_US);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSetAutoRedirect(tid,0);
+    if(rc<0)goto visitor_done;
+    cid=sceHttpCreateConnectionWithURL(tid,endpoint,0);
+    if(cid<0){rc=cid;goto visitor_done;}
+    rid=sceHttpCreateRequestWithURL(cid,ORBIS_METHOD_POST,endpoint,
+                                    (uint64_t)(sizeof(request_body)-1u));
+    if(rid<0){rc=rid;goto visitor_done;}
+    rc=sceHttpAddRequestHeader(rid,"Accept","application/json",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"Content-Type","application/json",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"User-Agent",user_agent,0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"X-YouTube-Client-Name","28",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"X-YouTube-Client-Version","1.61.48",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);
+    if(rc<0)goto visitor_done;
+    rc=sceHttpSendRequest(rid,request_body,sizeof(request_body)-1u);
+    if(rc<0)goto visitor_done;
     rc=sceHttpGetStatusCode(rid,&status);
     if(rc<0)goto visitor_done;
+    if(http_status)*http_status=status;
     if(status!=200){rc=-status;goto visitor_done;}
-    for(;;){int32_t got=sceHttpReadData(rid,chunk,sizeof(chunk));if(got<0){rc=got;goto visitor_done;}if(!got)break;
-        if((size_t)got>512u*1024u-total){rc=-1;goto visitor_done;}memcpy(page+total,chunk,(size_t)got);total+=(size_t)got;}
-    page[total]=0;
-    for(k=0;k<sizeof(keys)/sizeof(keys[0]);k++){
-        char *p=strstr(page,keys[k]);
-        if(!p)continue;
-        p=strchr(p,':');
-        if(!p)continue;
-        p++;
-        while(*p==' '||*p=='\t')p++;
-        if(decode_visitor_data_value(p,out,cap)==0){rc=0;break;}
+    for(;;) {
+        int32_t got=sceHttpReadData(rid,response+total,
+                                    (uint32_t)(sizeof(response)-1u-total));
+        if(got<0){rc=got;goto visitor_done;}
+        if(got==0)break;
+        if((size_t)got>sizeof(response)-1u-total){rc=-1;goto visitor_done;}
+        total+=(size_t)got;
+        if(total==sizeof(response)-1u){rc=-1;goto visitor_done;}
     }
+    response[total]=0;
+    if(response_bytes)*response_bytes=total;
+    context=strstr(response,"\"responseContext\"");
+    if(context) {
+        visitor=strstr(context,"\"visitorData\"");
+        if(visitor && (size_t)(visitor-response)<total) {
+            value=strchr(visitor,':');
+            if(value && decode_visitor_data_value(value+1,out,cap)==0)
+                extracted=1;
+        }
+    }
+    if(visitor_found)*visitor_found=extracted;
+    rc=extracted?0:-2;
 visitor_done:
+    smarttube_boot_log("[STREAM] visitorData endpoint status=%d transport_rc=%d response_bytes=%u extracted=%d",
+        status,rc,(unsigned)total,extracted);
     if(rid>=0)(void)sceHttpDeleteRequest(rid);
     if(cid>=0)(void)sceHttpDeleteConnection(cid);
     if(tid>=0)(void)sceHttpDeleteTemplate(tid);
-    free(page);return rc;
+    return rc;
 }
 
 int32_t smarttube_youtube_visitor_data(char *out,size_t cap)
@@ -873,7 +917,8 @@ int32_t smarttube_youtube_visitor_data(char *out,size_t cap)
     }
     rc=ssl_stage_init();if(rc<0)return rc;
     rc=http_stage_init();if(rc<0)return rc;
-    rc=fetch_youtube_visitor_id(g_youtube_visitor_data,sizeof(g_youtube_visitor_data));
+    { int32_t status=0; size_t bytes=0; int found=0;
+      rc=fetch_youtube_visitor_id(g_youtube_visitor_data,sizeof(g_youtube_visitor_data),&status,&bytes,&found); }
     g_youtube_visitor_data_loaded=1;
     if(rc<0||!g_youtube_visitor_data[0]) {
         g_youtube_visitor_data[0]=0;
@@ -893,7 +938,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
                                             char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status)
 {
-    static const char endpoint[]="https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+    static const char endpoint[]="https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
     const char *client_id="28";
     int32_t template_id=-1,conn_id=-1,request_id=-1,rc=-1,status=0;
     size_t total=0;
