@@ -1644,12 +1644,6 @@ int main(int argc,char **argv) {
         if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
     }
     g_network_mutex_ready=1;
-    {
-        int32_t rc = scePthreadMutexInit(&g_network_mutex,NULL,"stb_http");
-        startup_diag("NETWORK_MUTEX_INIT", rc);
-        if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
-    }
-    g_network_mutex_ready=1;
     smarttube_boot_log("[BOOT] restoring OAuth state");
     {
         int32_t oauth_rc = smarttube_oauth_restore();
@@ -1677,10 +1671,6 @@ int main(int argc,char **argv) {
             startup_diag_close();
             return 1;
         }
-    }
-    startup_diag("PRE_FEED", 0);
-    fetch_feed();
-    startup_diag("PRE_MAIN_LOOP", 0);
     }
     startup_diag("PRE_FEED", 0);
     fetch_feed();
