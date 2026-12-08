@@ -989,7 +989,7 @@ int32_t smarttube_avatar_http_get(const char *url,uint8_t *out,size_t out_cap,si
     if(conn_id<0){rc=conn_id;goto avatar_done;}
     request_id=sceHttpCreateRequestWithURL(conn_id,ORBIS_METHOD_GET,url,0);
     if(request_id<0){rc=request_id;goto avatar_done;}
-    rc=sceHttpAddRequestHeader(request_id,"Accept","image/jpeg,image/*;q=0.8",0);if(rc<0)goto avatar_done;
+    rc=sceHttpAddRequestHeader(request_id,"Accept","image/jpeg, image/png",0);if(rc<0)goto avatar_done;
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto avatar_done;
     rc=sceHttpSendRequest(request_id,NULL,0);if(rc<0)goto avatar_done;
     rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto avatar_done;
