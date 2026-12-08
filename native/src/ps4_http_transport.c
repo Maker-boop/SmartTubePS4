@@ -595,6 +595,8 @@ int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file)
 
 void smarttube_http_transport_shutdown(void)
 {
+    memset(g_youtube_visitor_data,0,sizeof(g_youtube_visitor_data));
+    g_youtube_visitor_data_loaded=0;
     tp_close(NULL);
     if (g_http_id >= 0) {
         (void)sceHttpTerm(g_http_id);
