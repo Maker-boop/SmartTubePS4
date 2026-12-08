@@ -54,7 +54,7 @@ assert "deviceMake" in resolver and "Oculus" in resolver and "Quest 3" in resolv
 assert "osName" in resolver and "Android" in resolver and "12L" in resolver
 assert "thirdParty" in resolver and "https://youtube.com" in resolver
 assert 'client=%s playabilityStatus.status=%s reason=%s' in resolver
-assert 'HTTP %d exact response body bytes=%u' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver
+assert 'HTTP %d response_body_bytes=%u (body omitted)' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver\nassert '%.*s' not in resolver\nassert 'adaptive pair begin video=%s audio=%s' not in player\nassert 'adaptive pair begin video_bytes=%u audio_bytes=%u' in player\nassert 'player_view_sync(v);' in player.split('int player_view_render_video(',1)[1].split('void player_view_poll_probe(',1)[0]
 assert 'json_get_string(ps,pse,"reason",playability_reason' in resolver
 assert "g_default_quality" in main and "480p" in main
 assert "Range" in transport and "sceHttpSetAutoRedirect(template_id,1)" in transport
