@@ -59,6 +59,7 @@ assert "smarttube_youtube_player_http_post" in resolver
 assert "smarttube_oauth_access_token" not in resolver
 assert "cl->user_agent,visitor_id,response" in resolver
 assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
+assert "hlsManifestUrl present=%d decoded=%d url_len=%u accepted=%d" in resolver
 assert "adaptive candidate client=%s itag=%lu mimeType=%s has_direct_url=%d has_signatureCipher=%d url_len=%u rejection_reason=%s" in resolver
 assert "SIGNATURE_CIPHER_UNSUPPORTED" in resolver
 assert "URL_HOST_NOT_ALLOWED" in resolver
