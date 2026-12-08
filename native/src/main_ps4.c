@@ -956,8 +956,8 @@ static void *playback_start_worker(void *unused) {
         /* A READY or Start failure can leave one or both handles initialized. */
         player_view_stop(&g_native_player);
         player_view_stop(&g_native_audio_player);
-        player_status_setf("AVPLAYER ERROR: %d",rc);
-        smarttube_boot_log("[AVPLAYER] playback start failed rc=%d",rc);
+        player_status_setf("AVPLAYER ERROR: %d / 0x%08X",rc,(uint32_t)rc);
+        smarttube_boot_log("[AVPLAYER] playback start failed rc=%d hex=0x%08X",rc,(uint32_t)rc);
     } else {
         player_status_setf("PLAYING");
         smarttube_boot_log("[AVPLAYER] playback start complete mode=%s",
