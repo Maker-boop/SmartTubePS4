@@ -212,7 +212,12 @@ static void *avplayer_audio_worker(void *arg) {
 }
 static void avplayer_audio_start(player_view_t *v) {
     int32_t rc;
-    if(!v||!v->get_audio_data_fn)return;
+    if(!v)return;
+    if(!v->get_audio_data_fn) {
+        __atomic_store_n(&v->audio_error,-1,__ATOMIC_RELEASE);
+        smarttube_boot_log("[AVPLAYER] GetAudioData symbol unavailable");
+        return;
+    }
     rc=sceAudioOutInit();
     if(rc<0 && (uint32_t)rc!=AUDIO_INIT_ALREADY) { __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE); return; }
     v->audio_output_handle=sceAudioOutOpen(0xff,ORBIS_AUDIO_OUT_PORT_TYPE_MAIN,0,
@@ -508,6 +513,11 @@ int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
         rc,__atomic_load_n(&audio->event_ready,__ATOMIC_ACQUIRE),
         __atomic_load_n(&audio->event_count,__ATOMIC_RELAXED));
     if(rc<0) { player_view_stop(audio); player_view_stop(video); return rc; }
+    rc=__atomic_load_n(&audio->audio_error,__ATOMIC_ACQUIRE);
+    if(rc<0) {
+        smarttube_boot_log("[AVPLAYER] adaptive audio output initialization failed rc=%d",rc);
+        player_view_stop(audio); player_view_stop(video); return rc;
+    }
     video->sync_peer=audio;
     audio->sync_peer=video;
     player_view_sync(video);
@@ -611,7 +621,7 @@ void player_view_sync(player_view_t *v) {
     if(!v||!v->active||(peer=v->sync_peer)==NULL||!peer->active||
        !v->current_time_fn||!peer->current_time_fn||!peer->jump_fn)return;
     primary_ms=player_view_current_time(v);
-    if(primary_ms<v->sync_last_check_ms ||
+    if(primary_ms>=v->sync_last_check_ms &&
        primary_ms-v->sync_last_check_ms<500u)return;
     v->sync_last_check_ms=primary_ms;
     peer_ms=player_view_current_time(peer);
