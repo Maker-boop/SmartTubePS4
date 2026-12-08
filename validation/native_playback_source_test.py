@@ -12,7 +12,8 @@ manifest = (root / "pkg.gp4").read_text()
 assert "/app0/assets/test.mp4" not in main
 assert "youtube_stream_resolve(" in main
 assert "playback_start_worker" in main
-assert "scePthreadCreate(&g_playback_thread" in main
+assert "scePthreadCreate(&g_playback_thread,&attr" in main
+assert "scePthreadAttrSetstacksize(&attr,512u*1024u)" in main
 assert "g_playback_busy" in main
 assert "Close partially initialized AvPlayer handles" in main
 assert "player_view_stop(&g_native_player);" in main
