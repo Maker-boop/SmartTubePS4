@@ -1660,7 +1660,7 @@ int main(int argc,char **argv) {
         int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
         startup_diag("FONT_INIT", rc);
         if(rc!=0) {
-            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\\n");
+            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
             shutdown_controller();
             (void)scePthreadMutexDestroy(&g_network_mutex);
             g_network_mutex_ready=0;
