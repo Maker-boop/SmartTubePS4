@@ -195,7 +195,12 @@ static void *avplayer_audio_worker(void *arg) {
             if(pending_frames==AUDIO_GRAIN_FRAMES) {
                 if(__atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE) && v->audio_output_handle>=0) {
                     int rc=sceAudioOutOutput(v->audio_output_handle,pending);
-                    if(rc<0) { __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE); __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE); break; }
+                    if(rc<0) {
+                        __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE);
+                        smarttube_boot_log("[AVPLAYER] AudioOutOutput rc=%d",rc);
+                        __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE);
+                        break;
+                    }
                     (void)__atomic_add_fetch(&v->audio_output_frames,AUDIO_GRAIN_FRAMES,__ATOMIC_RELAXED);
                 }
                 pending_frames=0;
@@ -213,13 +218,18 @@ static void avplayer_audio_start(player_view_t *v) {
     v->audio_output_handle=sceAudioOutOpen(0xff,ORBIS_AUDIO_OUT_PORT_TYPE_MAIN,0,
                                            AUDIO_GRAIN_FRAMES,AUDIO_OUTPUT_RATE,
                                            ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
-    if(v->audio_output_handle<0) { __atomic_store_n(&v->audio_error,v->audio_output_handle,__ATOMIC_RELEASE); return; }
+    if(v->audio_output_handle<0) {
+        __atomic_store_n(&v->audio_error,v->audio_output_handle,__ATOMIC_RELEASE);
+        smarttube_boot_log("[AVPLAYER] AudioOutOpen rc=%d",v->audio_output_handle);
+        return;
+    }
     v->audio_output_opened=1;
     __atomic_store_n(&v->audio_running,1,__ATOMIC_RELEASE);
     rc=scePthreadCreate(&v->audio_thread,NULL,avplayer_audio_worker,v,"stb_av_audio");
     if(rc!=0) {
         __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE);
         __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE);
+        smarttube_boot_log("[AVPLAYER] audio worker create rc=%d",rc);
         (void)sceAudioOutClose(v->audio_output_handle);
         v->audio_output_handle=-1;
         v->audio_output_opened=0;
@@ -443,6 +453,10 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
         }
         if(!__atomic_load_n(&v->event_ready,__ATOMIC_ACQUIRE)) {
             v->last_error=-110; /* ETIMEDOUT */
+            smarttube_boot_log("[AVPLAYER] READY timeout rc=%d last_event=0x%X event_count=%u read_calls=%u",
+                v->last_error,(unsigned)__atomic_load_n(&v->event_last,__ATOMIC_RELAXED),
+                __atomic_load_n(&v->event_count,__ATOMIC_RELAXED),
+                __atomic_load_n(&v->file_read_calls,__ATOMIC_RELAXED));
             snprintf(v->status,sizeof(v->status),
                      "READY TIMEOUT - EVENT:%d COUNT:%u READ:%u",
                      __atomic_load_n(&v->event_last,__ATOMIC_RELAXED),
@@ -453,6 +467,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     v->start_called=1;
     rc=start_fn(v->handle);
     v->start_error=rc;
+    smarttube_boot_log("[AVPLAYER] Start rc=%d handle=%p enable_audio=%d",rc,
+                       (void *)v->handle,enable_audio_output);
     if(rc<0) {
         v->last_error=rc;
         snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
@@ -462,7 +478,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     if(enable_audio_output) avplayer_audio_start(v);
     if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
         snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
-    else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");
+    else snprintf(v->status,sizeof(v->status),"%s",
+                  enable_audio_output?"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE":"PLAYING - VIDEO OUTPUT ACTIVE");
     /* Release-publish only after every field consumed by the UI is initialized. */
     __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
     return 0;
