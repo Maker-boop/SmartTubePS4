@@ -6,19 +6,20 @@
 static const char *g_responses[4];
 static int g_calls;
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
-                                            const char *client_version,const char *user_agent,
+                                            const char *client_version,const char *user_agent,const char *bearer_token,const char *visitor_id,
                                             char *out,size_t out_cap,size_t *out_size,
                                             int32_t *http_status) {
     int idx;
     size_t n;
     assert(body && strstr(body,"dQw4w9WgXcQ"));
-    if(strcmp(client_name,"ANDROID_VR")==0)idx=0;
-    else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=1;
-    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)idx=2;
-    else {assert(strcmp(client_name,"IOS")==0);idx=3;}
+    if(strcmp(client_name,"IOS")==0)idx=0;
+    else if(strcmp(client_name,"ANDROID_VR")==0)idx=1;
+    else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=2;
+    else {assert(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0);idx=3;}
     assert(client_version && user_agent && *user_agent);
+    (void)bearer_token;(void)visitor_id;
     assert(strstr(body,client_name));
-    if(idx==0) {
+    if(idx==1) {
         assert(strcmp(client_version,"1.60.19")==0);
         assert(strstr(user_agent,"com.google.android.youtube/1.60.19"));
         assert(strstr(user_agent,"Android 12L")&&strstr(user_agent,"Quest 3"));
@@ -28,17 +29,17 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
         assert(strstr(body,"\"osName\":\"Android\""));
         assert(strstr(body,"\"osVersion\":\"12L\""));
     }
-    if(idx==1) {
+    if(idx==2) {
         assert(strcmp(client_version,"2.0")==0);
         assert(strstr(user_agent,"SMART-TV")&&strstr(body,"\"clientScreen\":\"EMBED\""));
         assert(strstr(body,"\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"));
     }
-    if(idx==2) {
+    if(idx==3) {
         assert(strcmp(client_version,"1.20250101.01.00")==0);
         assert(strstr(user_agent,"Chrome/")&&strstr(body,"\"clientName\":\"WEB_EMBEDDED_PLAYER\""));
     }
-    if(idx==3)assert(strcmp(client_version,"19.29.1")==0&&strstr(user_agent,"com.google.ios.youtube/19.29.1"));
-    if(g_calls==0)assert(idx==0); /* ANDROID_VR must be queried first. */
+    if(idx==0)assert(strcmp(client_version,"19.29.1")==0&&strstr(user_agent,"com.google.ios.youtube/19.29.1")&&strstr(body,"iPhone16,2"));
+    if(g_calls==0)assert(idx==0); /* IOS must be queried first. */
     g_calls++;
     n=strlen(g_responses[idx] ? g_responses[idx] : "{}");
     assert(n<out_cap);
@@ -111,6 +112,6 @@ int main(void) {
       "\"signatureCipher\":\"s=encrypted&url=https%3A%2F%2Frr1.googlevideo.com\"}]}}";
     rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
-    puts("YouTube multi-client HLS-first stream resolver tests passed");
+    puts("YouTube iOS-first multi-client HLS-first stream resolver tests passed");
     return 0;
 }
