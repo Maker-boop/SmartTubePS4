@@ -41,7 +41,14 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
         assert(strcmp(client_version,"1.20250101.01.00")==0);
         assert(strstr(user_agent,"Chrome/")&&strstr(body,"\"clientName\":\"WEB_EMBEDDED_PLAYER\""));
     }
-    if(idx==0)assert(strcmp(client_version,"19.29.1")==0&&strstr(user_agent,"com.google.ios.youtube/19.29.1"));
+    if(idx==0) {
+        assert(strcmp(client_version,"21.26.4")==0);
+        assert(strstr(user_agent,"com.google.ios.youtube/21.26.4"));
+        assert(strstr(body,"\\"deviceMake\\":\\"Apple\\""));
+        assert(strstr(body,"\\"deviceModel\\":\\"iPhone16,2\\""));
+        assert(strstr(body,"\\"osName\\":\\"iPhone\\""));
+        assert(strstr(body,"\\"osVersion\\":\\"18.3.2.22D82\\""));
+    }
     if(g_calls==0)assert(idx==0); /* IOS must be queried first. */
     g_calls++;
     n=strlen(g_responses[idx] ? g_responses[idx] : "{}");
