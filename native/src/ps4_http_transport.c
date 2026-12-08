@@ -790,7 +790,8 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
     char *page=NULL,chunk[4096];size_t total=0;
     const char *keys[]={"visitorData","VISITOR_DATA"};
     unsigned k;
-    if(!out||cap<8)return -1;out[0]=0;
+    if(!out||cap<8)return -1;
+    out[0]=0;
     page=(char *)malloc(256u*1024u+1u);if(!page)return -1;
     tid=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
     if(tid<0){rc=tid;goto visitor_done;}
@@ -802,18 +803,22 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
     rc=sceHttpAddRequestHeader(rid,"Accept","text/html",0);if(rc<0)goto visitor_done;
     rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);if(rc<0)goto visitor_done;
     rc=sceHttpSendRequest(rid,NULL,0);if(rc<0)goto visitor_done;
-    rc=sceHttpGetStatusCode(rid,&status);if(rc<0)goto visitor_done;if(status!=200){rc=-status;goto visitor_done;}
+    rc=sceHttpGetStatusCode(rid,&status);
+    if(rc<0)goto visitor_done;
+    if(status!=200){rc=-status;goto visitor_done;}
     for(;;){int32_t got=sceHttpReadData(rid,chunk,sizeof(chunk));if(got<0){rc=got;goto visitor_done;}if(!got)break;
         if((size_t)got>256u*1024u-total){rc=-1;goto visitor_done;}memcpy(page+total,chunk,(size_t)got);total+=(size_t)got;}
     page[total]=0;
     for(k=0;k<sizeof(keys)/sizeof(keys[0]);k++){
         char *p=strstr(page,keys[k]);size_t n=0;
         if(!p)continue;
-        p=strchr(p,':');if(!p)continue;p++;
+        p=strchr(p,':');
+        if(!p)continue;
+        p++;
         while(*p==' '||*p=='\t')p++;
-        if(*p!='"')continue;p++;
+        if(*p!='"')continue;
+        p++;
         while(p[n]&&p[n]!='"'&&n<cap-1)n++;
-        if(n>0&&p[n]=='"'){memcpy(out,p,n);out[n]=0;rc=0;break;}
         if(n>0&&p[n]=='"'){memcpy(out,p,n);out[n]=0;rc=0;break;}
     }
 visitor_done:
