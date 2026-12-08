@@ -29,15 +29,18 @@ static void avplayer_event_callback(void *object,int32_t event,
                                     int32_t source_id,void *event_data) {
     player_view_t *v=(player_view_t *)object;
     if(!v) return;
-    v->event_count++;
-    v->event_last=event;
-    smarttube_boot_log("[AVPLAYER] event=0x%X source=%d count=%u",(unsigned)event,source_id,v->event_count);
-    v->event_source_last=source_id;
-    v->event_data_last=(uintptr_t)event_data;
-    if(event==SCE_AVPLAYER_STATE_READY) v->event_ready=1;
+    {
+        uint32_t count=__atomic_add_fetch(&v->event_count,1,__ATOMIC_RELAXED);
+        __atomic_store_n(&v->event_last,event,__ATOMIC_RELAXED);
+        __atomic_store_n(&v->event_source_last,source_id,__ATOMIC_RELAXED);
+        __atomic_store_n(&v->event_data_last,(uintptr_t)event_data,__ATOMIC_RELAXED);
+        if(event==SCE_AVPLAYER_STATE_READY)
+            __atomic_store_n(&v->event_ready,1,__ATOMIC_RELEASE);
+        smarttube_boot_log("[AVPLAYER] event=0x%X source=%d count=%u",(unsigned)event,count);
+    }
     /* 0x20 warning, 0x30 encryption, 0x40 DRM error and any future
        extended event are surfaced as warning/error events on the HUD. */
-    if(event>=0x20) v->event_error_count++;
+    if(event>=0x20) (void)__atomic_add_fetch(&v->event_error_count,1,__ATOMIC_RELAXED);
     fprintf(stderr,"[AVPLAYER EVENT] event=0x%X source=%d data=%p count=%u\n",
             (unsigned)event,source_id,event_data,v->event_count);
 }
@@ -148,7 +151,7 @@ static void *avplayer_audio_worker(void *arg) {
     player_view_t *v=(player_view_t *)arg;
     int16_t pending[AUDIO_GRAIN_FRAMES*AUDIO_OUTPUT_CHANNELS];
     uint32_t pending_frames=0;
-    while(v && v->audio_running) {
+    while(v && __atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE)) {
         SceAvPlayerFrameInfo frame;
         uint32_t channels,rate,input_frames,output_frames,i;
         const int16_t *input;
@@ -166,14 +169,14 @@ static void *avplayer_audio_worker(void *arg) {
         v->probe_audio_sample_rate=rate;
         v->probe_audio_size=frame.details.audio.size;
         if(channels==0||channels>8||rate<8000||rate>96000) {
-            v->audio_error=-2;
+            __atomic_store_n(&v->audio_error,-2,__ATOMIC_RELEASE);
             continue;
         }
         input=(const int16_t *)frame.pData;
         input_frames=frame.details.audio.size/(channels*sizeof(int16_t));
-        if(input_frames==0||input_frames>8192u) { v->audio_error=-3; continue; }
+        if(input_frames==0||input_frames>8192u) { __atomic_store_n(&v->audio_error,-3,__ATOMIC_RELEASE); continue; }
         output_frames=(uint32_t)(((uint64_t)input_frames*AUDIO_OUTPUT_RATE+rate/2u)/rate);
-        if(output_frames==0||output_frames>12288u) { v->audio_error=-4; continue; }
+        if(output_frames==0||output_frames>12288u) { __atomic_store_n(&v->audio_error,-4,__ATOMIC_RELEASE); continue; }
         for(i=0;i<output_frames;i++) {
             uint64_t pos=(uint64_t)i*rate;
             uint32_t a=(uint32_t)(pos/AUDIO_OUTPUT_RATE);
@@ -190,14 +193,14 @@ static void *avplayer_audio_worker(void *arg) {
             pending[pending_frames*2+1]=clamp_s16(right);
             pending_frames++;
             if(pending_frames==AUDIO_GRAIN_FRAMES) {
-                if(v->audio_running && v->audio_output_handle>=0) {
+                if(__atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE) && v->audio_output_handle>=0) {
                     int rc=sceAudioOutOutput(v->audio_output_handle,pending);
-                    if(rc<0) { v->audio_error=rc; v->audio_running=0; break; }
+                    if(rc<0) { __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE); __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE); break; }
                     v->audio_output_frames+=AUDIO_GRAIN_FRAMES;
                 }
                 pending_frames=0;
             }
-            if(!v->audio_running)break;
+            if(!__atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE))break;
         }
     }
     return NULL;
@@ -206,17 +209,17 @@ static void avplayer_audio_start(player_view_t *v) {
     int32_t rc;
     if(!v||!v->get_audio_data_fn)return;
     rc=sceAudioOutInit();
-    if(rc<0 && (uint32_t)rc!=AUDIO_INIT_ALREADY) { v->audio_error=rc; return; }
+    if(rc<0 && (uint32_t)rc!=AUDIO_INIT_ALREADY) { __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE); return; }
     v->audio_output_handle=sceAudioOutOpen(0xff,ORBIS_AUDIO_OUT_PORT_TYPE_MAIN,0,
                                            AUDIO_GRAIN_FRAMES,AUDIO_OUTPUT_RATE,
                                            ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
-    if(v->audio_output_handle<0) { v->audio_error=v->audio_output_handle; return; }
+    if(v->audio_output_handle<0) { __atomic_store_n(&v->audio_error,v->audio_output_handle,__ATOMIC_RELEASE); return; }
     v->audio_output_opened=1;
-    v->audio_running=1;
+    __atomic_store_n(&v->audio_running,1,__ATOMIC_RELEASE);
     rc=scePthreadCreate(&v->audio_thread,NULL,avplayer_audio_worker,v,"stb_av_audio");
     if(rc!=0) {
-        v->audio_running=0;
-        v->audio_error=rc;
+        __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE);
+        __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE);
         (void)sceAudioOutClose(v->audio_output_handle);
         v->audio_output_handle=-1;
         v->audio_output_opened=0;
@@ -226,7 +229,7 @@ static void avplayer_audio_start(player_view_t *v) {
 }
 static void avplayer_audio_stop(player_view_t *v) {
     if(!v)return;
-    v->audio_running=0;
+    __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE);
     if(v->audio_thread_started) {
         (void)scePthreadJoin(v->audio_thread,NULL);
         v->audio_thread_started=0;
@@ -433,7 +436,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
        callback confirms the source is prepared. */
     {
         uint32_t waited=0;
-        while(!v->event_ready && waited<AVPLAYER_READY_TIMEOUT_US) {
+        while(!__atomic_load_n(&v->event_ready,__ATOMIC_ACQUIRE) && waited<AVPLAYER_READY_TIMEOUT_US) {
             sceKernelUsleep(1000);
             waited+=1000;
         }
@@ -441,7 +444,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
             v->last_error=-110; /* ETIMEDOUT */
             snprintf(v->status,sizeof(v->status),
                      "READY TIMEOUT - EVENT:%d COUNT:%u READ:%u",
-                     v->event_last,v->event_count,v->file_read_calls);
+                     __atomic_load_n(&v->event_last,__ATOMIC_RELAXED),
+                     __atomic_load_n(&v->event_count,__ATOMIC_RELAXED),v->file_read_calls);
             return v->last_error;
         }
     }
@@ -455,7 +459,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     }
     v->active=1;
     avplayer_audio_start(v);
-    if(v->audio_error) snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",v->audio_error);
+    if(__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
+        snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
     else snprintf(v->status,sizeof(v->status),"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE");
     /* Release-publish only after every field consumed by the UI is initialized. */
     __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
