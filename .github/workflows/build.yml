@@ -147,7 +147,7 @@ jobs:
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartTubePS4-v2.11.1-PKG
+          name: SmartTubePS4-v2.11.2-PKG
           if-no-files-found: error
           path: |
             *.pkg
