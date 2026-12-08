@@ -44,8 +44,8 @@ assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
-assert adaptive.index('player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)')
-assert adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
+assert adaptive.index('player_view_start_internal(video,video_url,"http://stream/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"http://stream/stream/audio.mp4",1,1,0)')
+assert adaptive.index('player_view_start_internal(audio,audio_url,"http://stream/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
 assert adaptive.index("player_view_activate(video,0)") < adaptive.index("player_view_activate(audio,1)")
 assert "video->sync_peer=audio" in player and "audio->sync_peer=video" in player
 assert "peer->jump_fn(peer->handle,target)" in player
@@ -124,9 +124,9 @@ assert "error_status=%s" in resolver and "error_code=%lu" in resolver
 assert "%.*s" not in resolver
 assert "adaptive pair begin video=%s audio=%s" not in player
 assert "adaptive pair begin video_bytes=%u audio_bytes=%u" in player
-assert "char stream_url[16384]" in header and "char source_name[32]" in header
-assert '"/stream/video.mp4"' in player and '"/stream/audio.mp4"' in player
-assert '"/stream/media.mp4"' in player
+assert "char stream_url[16384]" in header and "char source_name[64]" in header
+assert '"http://stream/stream/video.mp4"' in player and '"http://stream/stream/audio.mp4"' in player
+assert '"http://stream/stream/media.mp4"' in player
 assert "add_source_uri= v->source_name" not in player
 assert "add_source_uri=v->source_name" in player
 assert "rc=add_fn(v->handle,add_source_uri)" in player
@@ -139,6 +139,14 @@ assert "data.file_replacement.size==avplayer_size_file" in player
 assert "strcmp(name,v->source_name)==0" in player
 assert "smarttube_avplayer_http_open(&v->http_file,v->stream_url)" in player
 assert "AVPLAYER ERROR: %d / 0x%08X" in main
+assert "sizeof(SceAvPlayerInitData) == 120" in (root / "native/src/av_player_abi.h").read_text()
+assert "offsetof(SceAvPlayerInitData, default_language) == 112" in (root / "native/src/av_player_abi.h").read_text()
+assert "[AVPLAYER ABI] init offsets" in player
+assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile ENTER" in player
+assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile ENTER" in player
+assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player
+assert "http://stream%s" in player
+assert "[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin" in transport
 assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile
