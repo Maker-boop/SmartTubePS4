@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -105,10 +106,38 @@ static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
 static OrbisPthread g_playback_thread;
-static volatile int g_playback_busy;
+static int g_playback_busy;
 static int g_playback_thread_started;
 static char g_playback_video_id[32];
 static int g_playback_quality;
+static int g_player_status_lock;
+static void player_status_lock(void) {
+    while(__atomic_exchange_n(&g_player_status_lock,1,__ATOMIC_ACQUIRE))
+        sceKernelUsleep(100);
+}
+static void player_status_unlock(void) {
+    __atomic_store_n(&g_player_status_lock,0,__ATOMIC_RELEASE);
+}
+static void player_status_setf(const char *format,...) {
+    va_list args;
+    player_status_lock();
+    va_start(args,format);
+    vplayer_status_setf(format,args);
+    va_end(args);
+    player_status_unlock();
+}
+static void player_status_copy(char *out,size_t capacity) {
+    if(!out||capacity==0)return;
+    player_status_lock();
+    snprintf(out,capacity,"%s",g_player_status);
+    player_status_unlock();
+}
+static int playback_busy_load(void) {
+    return __atomic_load_n(&g_playback_busy,__ATOMIC_ACQUIRE);
+}
+static void playback_busy_store(int value) {
+    __atomic_store_n(&g_playback_busy,value,__ATOMIC_RELEASE);
+}
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -254,7 +283,7 @@ static void *update_download_worker(void *unused) {
         g_update_download_ready=0;
         snprintf(g_update_value,sizeof(g_update_value),"READY TO INSTALL");
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),
+        player_status_setf(
                  "VERIFIED PKG SAVED: %s",UPDATE_FINAL_PATH);
     } else {
         update_file_abort(&file_sink);
@@ -325,13 +354,13 @@ static void *update_check_worker(void *unused) {
 }
 static void start_update_check(void) {
     if(!g_thumb_mutex_ready || !g_network_mutex_ready) {
-        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECKER INIT FAILED");
+        player_status_setf("UPDATE CHECKER INIT FAILED");
         return;
     }
     scePthreadMutexLock(&g_thumb_mutex);
     if(g_update_checking) {
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),"UPDATE CHECK ALREADY RUNNING");
+        player_status_setf("UPDATE CHECK ALREADY RUNNING");
         return;
     }
     g_update_checking=1;
@@ -356,7 +385,7 @@ static void start_update_download(void) {
     scePthreadMutexLock(&g_thumb_mutex);
     if(g_update_checking || !g_update_download_ready) {
         scePthreadMutexUnlock(&g_thumb_mutex);
-        snprintf(g_player_status,sizeof(g_player_status),"CHECK FOR AN UPDATE FIRST");
+        player_status_setf("CHECK FOR AN UPDATE FIRST");
         return;
     }
     g_update_checking=1;
@@ -863,11 +892,11 @@ static void *playback_start_worker(void *unused) {
                               stream_url,sizeof(stream_url),reason,sizeof(reason));
     smarttube_network_unlock();
     if(rc!=0) {
-        snprintf(g_player_status,sizeof(g_player_status),"STREAM RESOLVE FAILED: %.96s",reason);
-        g_playback_busy=0;
+        player_status_setf("STREAM RESOLVE FAILED: %.96s",reason);
+        playback_busy_store(0);
         return NULL;
     }
-    snprintf(g_player_status,sizeof(g_player_status),"%s",
+    player_status_setf("%s",
              strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
     rc=strstr(reason,"HLS MANIFEST")
        ?player_view_start_direct(&g_native_player,stream_url)
@@ -876,20 +905,20 @@ static void *playback_start_worker(void *unused) {
         /* AddSource/READY failures can leave an initialized AvPlayer handle.
            Close it here so the next selection cannot leak or overwrite it. */
         player_view_stop(&g_native_player);
-        snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
+        player_status_setf("AVPLAYER ERROR: %d",rc);
     } else {
-        snprintf(g_player_status,sizeof(g_player_status),"PLAYING");
+        player_status_setf("PLAYING");
     }
-    g_playback_busy=0;
+    playback_busy_store(0);
     return NULL;
 }
 static int launch_selected_video(void) {
     if(g_selected<0||g_selected>=g_video_count) {
-        snprintf(g_player_status,sizeof(g_player_status),"NO VIDEO SELECTED");
+        player_status_setf("NO VIDEO SELECTED");
         return -1;
     }
-    if(g_playback_busy) {
-        snprintf(g_player_status,sizeof(g_player_status),"VIDEO START ALREADY IN PROGRESS");
+    if(playback_busy_load()) {
+        player_status_setf("VIDEO START ALREADY IN PROGRESS");
         return -1;
     }
     if(g_playback_thread_started) {
@@ -898,8 +927,8 @@ static int launch_selected_video(void) {
     }
     snprintf(g_playback_video_id,sizeof(g_playback_video_id),"%s",g_videos[g_selected].id);
     g_playback_quality=g_default_quality;
-    snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE STREAM...");
-    g_playback_busy=1;
+    player_status_setf("RESOLVING YOUTUBE STREAM...");
+    playback_busy_store(1);
     {
         OrbisPthreadAttr attr;
         int attr_rc=scePthreadAttrInit(&attr);
@@ -911,8 +940,8 @@ static int launch_selected_video(void) {
             (void)scePthreadAttrDestroy(&attr);
         }
         if(attr_rc!=0) {
-            g_playback_busy=0;
-            snprintf(g_player_status,sizeof(g_player_status),"PLAYBACK WORKER START FAILED: %d",attr_rc);
+            playback_busy_store(0);
+            player_status_setf("PLAYBACK WORKER START FAILED: %d",attr_rc);
             return -1;
         }
     }
@@ -1480,8 +1509,12 @@ static void render(void) {
     text(fb,main_x+348,1000,"SEARCH",1,rgb(148,163,184));
     /* OAuth instructions already live in the dedicated Settings banner.  Do not
        echo that same message into the controller footer where it crowds the legend. */
-    if(g_player_status[0] && g_search_index!=13)
-        text_clipped(fb,main_x+620,1000,g_player_status,1,rgb(255,190,120),1760);
+    {
+        char status_snapshot[STATUS_CAPACITY];
+        player_status_copy(status_snapshot,sizeof(status_snapshot));
+        if(status_snapshot[0] && g_search_index!=13)
+            text_clipped(fb,main_x+620,1000,status_snapshot,1,rgb(255,190,120),1760);
+    }
 }
 static void render_native_player(void) {
     uint32_t *fb=g_frames[g_frame_index]; char line[160];
@@ -1657,7 +1690,7 @@ int main(int argc,char **argv) {
                 else if(g_setting_selected==3) {
                     (void)smarttube_oauth_start();
                     { st_oauth_snapshot_t oauth; smarttube_oauth_snapshot(&oauth);
-                      snprintf(g_player_status,sizeof(g_player_status),"%s",oauth.message); }
+                      player_status_setf("%s",oauth.message); }
                 }
                 else if(g_setting_selected==4) {
                     int download_ready;
