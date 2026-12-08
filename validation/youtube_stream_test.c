@@ -19,7 +19,8 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)idx=2;
     else {assert(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0);idx=3;}
     assert(client_version && user_agent && *user_agent);
-    (void)bearer_token;(void)visitor_id;
+    assert(bearer_token==NULL); /* Account OAuth must never be sent to the public player endpoint. */
+    (void)visitor_id;
     assert(strstr(body,client_name));
     if(idx==1) {
         assert(strcmp(client_version,"1.60.19")==0);
