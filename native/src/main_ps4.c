@@ -890,7 +890,7 @@ static void *playback_start_worker(void *unused) {
     (void)unused;
     player_view_stop(&g_native_player);
     smarttube_network_lock();
-    rc=youtube_stream_resolve_ex(g_playback_video_id,g_playback_quality,
+    rc=youtube_stream_resolve(g_playback_video_id,g_playback_quality,
                               stream_url,sizeof(stream_url),
                               audio_url,sizeof(audio_url),reason,sizeof(reason));
     smarttube_network_unlock();
