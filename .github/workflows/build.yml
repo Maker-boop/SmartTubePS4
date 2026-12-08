@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback ]
+    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback, fix/profile-refresh-stack ]
     tags: [ 'v*' ]
     paths:
       - "Makefile"
@@ -78,6 +78,8 @@ jobs:
         run: python3 validation/native_playback_source_test.py
       - name: Verify CE-34878 crash hardening
         run: python3 validation/crash_hardening_test.py
+      - name: Verify OAuth refresh and profile worker stack safety
+        run: python3 validation/profile_refresh_stack_test.py
       - name: Test YouTube H.264/AAC stream resolver
         run: |
           cc -std=c99 -Wall -Wextra -Werror -Inative/src native/src/youtube_stream.c validation/youtube_stream_test.c -o /tmp/youtube_stream_test
