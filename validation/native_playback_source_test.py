@@ -10,7 +10,7 @@ makefile = (root / "Makefile").read_text()
 manifest = (root / "pkg.gp4").read_text()
 
 assert "/app0/assets/test.mp4" not in main
-assert "youtube_stream_resolve_ex(" in main
+assert "youtube_stream_resolve(" in main and "youtube_stream_resolve_ex(" not in main
 assert "player_view_start_adaptive(" in main
 assert "g_native_audio_player" in main
 assert "playback_start_worker" in main
@@ -35,6 +35,12 @@ assert player.index("avplayer_audio_start(v);") < player.index("__atomic_store_n
 assert "__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)" in main
 assert "data.event_replacement.callback=avplayer_event_callback" in player
 assert "player_view_start_adaptive" in player and "player_view_sync" in player
+assert "youtube_stream_resolve_ex" not in resolver
+assert "ADAPTIVE H264/AAC PAIR REQUIRES DUAL AVPLAYER" not in resolver
+adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
+assert adaptive.index("player_view_start_internal(video,video_url,1,0,0)") < adaptive.index("player_view_start_internal(audio,audio_url,1,1,0)")
+assert adaptive.index("player_view_start_internal(audio,audio_url,1,1,0)") < adaptive.index("player_view_activate(video,0)")
+assert adaptive.index("player_view_activate(video,0)") < adaptive.index("player_view_activate(audio,1)")
 assert "video->sync_peer=audio" in player and "audio->sync_peer=video" in player
 assert "peer->jump_fn(peer->handle,target)" in player
 assert "enable_audio_output" in player
