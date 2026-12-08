@@ -23,7 +23,7 @@ assert "vsnprintf(g_player_status,sizeof(g_player_status),format,args)" in main
 assert "vplayer_status_setf" not in main
 assert "__atomic_exchange_n(&g_player_status_lock,1,__ATOMIC_ACQUIRE)" in main
 assert "__atomic_store_n(&g_player_status_lock,0,__ATOMIC_RELEASE)" in main
-assert "snprintf(g_player_status" not in main
+assert main.count("vsnprintf(g_player_status") == 1
 assert "AddSource/READY failures can leave an initialized AvPlayer handle." in main
 assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
