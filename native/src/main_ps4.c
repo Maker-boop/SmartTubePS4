@@ -90,6 +90,27 @@ static int g_thumb_mutex_ready, g_thumb_thread_started, g_thumb_running;
 static OrbisPthreadMutex g_network_mutex;
 static int g_network_mutex_ready;
 static int g_profile_started;
+static FILE *g_startup_log;
+
+/* Startup diagnostics contain stage names and return codes only; never tokens. */
+static void startup_diag_open(void) {
+    (void)mkdir("/data/SmartTubePS4", 0700);
+    g_startup_log = fopen("/data/SmartTubePS4/startup.log", "wb");
+    if (g_startup_log) {
+        (void)chmod("/data/SmartTubePS4/startup.log", 0600);
+        fputs("SmartTubePS4 startup diagnostics\n", g_startup_log);
+        fflush(g_startup_log);
+    }
+}
+static void startup_diag(const char *stage, int32_t rc) {
+    if (g_startup_log) {
+        fprintf(g_startup_log, "%s rc=%ld\n", stage ? stage : "UNKNOWN", (long)rc);
+        fflush(g_startup_log);
+    }
+}
+static void startup_diag_close(void) {
+    if (g_startup_log) { fclose(g_startup_log); g_startup_log = NULL; }
+}
 
 void smarttube_network_lock(void) { if(g_network_mutex_ready) (void)scePthreadMutexLock(&g_network_mutex); }
 void smarttube_network_unlock(void) { if(g_network_mutex_ready) (void)scePthreadMutexUnlock(&g_network_mutex); }
@@ -705,16 +726,25 @@ static uint32_t navigation_events(uint32_t buttons, uint32_t previous) {
 
 static void init_user(void) {
     OrbisUserServiceInitializeParams p;
+    int32_t rc;
     memset(&p, 0, sizeof(p)); p.priority = 0x2BC;
-    (void)sceUserServiceInitialize(&p);
-    if (sceUserServiceGetInitialUser(&g_user_id) != 0 || g_user_id < 0) g_user_id = -1;
+    rc = sceUserServiceInitialize(&p);
+    startup_diag("USER_SERVICE_INIT", rc);
+    rc = sceUserServiceGetInitialUser(&g_user_id);
+    startup_diag("GET_INITIAL_USER", rc);
+    if (rc != 0 || g_user_id < 0) g_user_id = -1;
 }
 static void init_controller(void) {
+    int32_t rc;
     if (!g_pad_initialized) {
-        if (scePadInit() == 0) g_pad_initialized = 1;
+        rc = scePadInit();
+        startup_diag("PAD_INIT", rc);
+        if (rc == 0) g_pad_initialized = 1;
     }
-    if (g_pad_initialized && g_user_id >= 0 && g_pad_handle < 0)
+    if (g_pad_initialized && g_user_id >= 0 && g_pad_handle < 0) {
         g_pad_handle = scePadOpen(g_user_id, ORBIS_PAD_PORT_TYPE_STANDARD, 0, NULL);
+        startup_diag("PAD_OPEN", g_pad_handle);
+    }
 }
 static void shutdown_controller(void) {
     if (g_pad_handle >= 0) {
@@ -732,17 +762,26 @@ static int init_video(void) {
     OrbisVideoOutBufferAttribute a;
     int32_t rc; size_t i;
     g_video_handle = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);
-    if (g_video_handle < 0) return -1;
+    startup_diag("VIDEO_OUT_OPEN", g_video_handle);
+    if (g_video_handle < 0) return g_video_handle;
     g_video_mem_size = ((fs * FRAME_BUFFER_COUNT + FRAME_BUFFER_ALIGN - 1) / FRAME_BUFFER_ALIGN) * FRAME_BUFFER_ALIGN;
     rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), g_video_mem_size, FRAME_BUFFER_ALIGN, 3, &g_video_mem_offset);
-    if (rc < 0) { shutdown_video(); return -1; }
+    startup_diag("VIDEO_MEMORY_ALLOC", rc);
+    if (rc < 0) {
+        /* No allocation succeeded: do not release an uninitialized direct-memory offset. */
+        g_video_mem_size = 0;
+        shutdown_video();
+        return rc;
+    }
     rc = sceKernelMapDirectMemory(&g_video_mem, g_video_mem_size, 0x33, 0, g_video_mem_offset, FRAME_BUFFER_ALIGN);
-    if (rc < 0) { g_video_mem = NULL; shutdown_video(); return -1; }
+    startup_diag("VIDEO_MEMORY_MAP", rc);
+    if (rc < 0) { g_video_mem = NULL; shutdown_video(); return rc; }
     memset(g_video_mem, 0, g_video_mem_size);
     for (i = 0; i < FRAME_BUFFER_COUNT; ++i) g_frames[i] = (uint32_t *)((uint8_t *)g_video_mem + fs * i);
     sceVideoOutSetBufferAttribute(&a, VIDEO_PIXEL_FORMAT, VIDEO_TILING_LINEAR, VIDEO_ASPECT_RATIO_16_9, SCREEN_W, SCREEN_H, SCREEN_W);
     rc = sceVideoOutRegisterBuffers(g_video_handle, 0, (void *const *)g_frames, FRAME_BUFFER_COUNT, &a);
-    if (rc < 0) { shutdown_video(); return -1; }
+    startup_diag("VIDEO_BUFFER_REGISTER", rc);
+    if (rc < 0) { shutdown_video(); return rc; }
     return 0;
 }
 
@@ -880,7 +919,9 @@ static void fetch_feed(void) {
         (void)add_video(&g_results.items[i]);
     if(g_thumb_mutex_ready) scePthreadMutexUnlock(&g_thumb_mutex);
     (void)feed_format_status(&g_diag, g_status, sizeof(g_status));
+    startup_diag("INITIAL_FEED", g_diag.code);
     thumbnail_queue_visible();
+    startup_diag("THUMBNAIL_WORKER_STARTED", g_thumb_thread_started);
 }
 
 /* Compact 5x7 font glyphs: digits, letters, and the punctuation the status
@@ -1461,27 +1502,49 @@ static void render_native_player(void) {
 }
 
 int main(int argc,char **argv) {
-    int running=1, retry_pad=0;
+    int running=1, retry_pad=0, startup_frame_logged=0;
     uint32_t prev=0;
     (void)argc; (void)argv;
     setvbuf(stdout,NULL,_IONBF,0);
+    startup_diag_open();
+    startup_diag("PROCESS_START", 0);
     init_user();
     init_controller();
-    if(scePthreadMutexInit(&g_network_mutex,NULL,"stb_http")!=0) {
-        shutdown_controller();
-        return 1;
+    {
+        int32_t rc = scePthreadMutexInit(&g_network_mutex,NULL,"stb_http");
+        startup_diag("NETWORK_MUTEX_INIT", rc);
+        if(rc!=0) { shutdown_controller(); startup_diag_close(); return 1; }
     }
     g_network_mutex_ready=1;
-    (void)smarttube_oauth_restore();
-    if(font_renderer_init("/app0/assets/Roboto.ttf")!=0) {
-        fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
-        shutdown_controller();
-        (void)scePthreadMutexDestroy(&g_network_mutex);
-        g_network_mutex_ready=0;
-        return 2;
+    {
+        int32_t oauth_rc = smarttube_oauth_restore();
+        startup_diag("OAUTH_RESTORE", oauth_rc);
     }
-    if(init_video()!=0) { font_renderer_shutdown(); shutdown_controller(); shutdown_video(); (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; return 1; }
+    {
+        int32_t rc = font_renderer_init("/app0/assets/Roboto.ttf");
+        startup_diag("FONT_INIT", rc);
+        if(rc!=0) {
+            fprintf(stderr,"Unable to load bundled Roboto font from /app0/assets/Roboto.ttf\n");
+            shutdown_controller();
+            (void)scePthreadMutexDestroy(&g_network_mutex);
+            g_network_mutex_ready=0;
+            startup_diag_close();
+            return 2;
+        }
+    }
+    {
+        int32_t rc = init_video();
+        startup_diag("VIDEO_INIT", rc);
+        if(rc!=0) {
+            font_renderer_shutdown(); shutdown_controller(); shutdown_video();
+            (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0;
+            startup_diag_close();
+            return 1;
+        }
+    }
+    startup_diag("PRE_FEED", 0);
     fetch_feed();
+    startup_diag("PRE_MAIN_LOOP", 0);
     while(running) {
         OrbisPadData d;
         uint32_t buttons=0, pressed, nav_pressed;
@@ -1594,9 +1657,7 @@ int main(int argc,char **argv) {
             if(pressed&ORBIS_PAD_BUTTON_CROSS && g_video_count>0)
                 (void)launch_selected_video();
             if(pressed&ORBIS_PAD_BUTTON_SQUARE) {
-                /* Square is a direct test shortcut; Cross uses the selected card
-                   but both exercise the same packaged MP4 source. */
-                (void)player_view_start(&g_native_player,"/app0/assets/test.mp4");
+                snprintf(g_player_status,sizeof(g_player_status),"TEST PLAYER SHORTCUT DISABLED");
             }
         }
 
@@ -1630,7 +1691,13 @@ int main(int argc,char **argv) {
         thumbnail_queue_visible();
         g_scroll=(g_selected/6)*6;
         render();
-        (void)sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+        {
+            int32_t flip_rc = sceVideoOutSubmitFlip(g_video_handle,g_frame_index,ORBIS_VIDEO_OUT_FLIP_VSYNC,g_flip_arg++);
+            if (!startup_frame_logged) {
+                startup_diag("FIRST_FRAME_SUBMITTED", flip_rc);
+                startup_frame_logged=1;
+            }
+        }
         g_frame_index=(g_frame_index+1)%FRAME_BUFFER_COUNT;
         prev=buttons;
         sceKernelUsleep(FRAME_INTERVAL_US);
@@ -1645,5 +1712,7 @@ int main(int argc,char **argv) {
     if(g_network_mutex_ready) { (void)scePthreadMutexDestroy(&g_network_mutex); g_network_mutex_ready=0; }
     shutdown_video();
     font_renderer_shutdown();
+    startup_diag("CLEAN_EXIT", 0);
+    startup_diag_close();
     return 0;
 }
