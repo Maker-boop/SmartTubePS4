@@ -119,21 +119,45 @@ static int enc(char *out,size_t cap,const char *in){static const char h[]="01234
 static int pair(char *form,size_t cap,const char *k,const char *v){char e[2048];size_t n=strlen(form);int w;if(!enc(e,sizeof(e),v))return 0;w=snprintf(form+n,cap-n,"%s%s=%s",n?"&":"",k,e);return w>0&&(size_t)w<cap-n;}
 static void esc(char *o,size_t cap,const char *s){size_t n=0;while(*s&&n+2<cap){unsigned char c=*s++;if(c=='"'||c=='\\'){o[n++]='\\';o[n++]=c;}else if(c>=0x20)o[n++]=c;}o[n]=0;}
 static int save_tokens(const char *j){
- char a[4096],r[4096],t[64]="",s[512]="",ea[8192],er[8192],et[128],es[1024];
- char old[8192];FILE *f;size_t old_n=0;long long saved_at=(long long)time(NULL);
- if(!json_str(j,"access_token",a,sizeof(a))||!a[0])return 0;
- if(!json_str(j,"refresh_token",r,sizeof(r))||!r[0]){
-  f=fopen(TOK,"rb");if(!f)return 0;
-  old_n=fread(old,1,sizeof(old)-1,f);fclose(f);old[old_n]=0;
-  if(!json_str(old,"refresh_token",r,sizeof(r))||!r[0]){memset(old,0,sizeof(old));return 0;}
-  memset(old,0,sizeof(old));
+ struct save_work {
+  char a[4096],r[4096],t[64],s[512];
+  char ea[8192],er[8192],et[128],es[1024],old[8192];
+ } *w;
+ FILE *f=NULL;size_t old_n=0;long long saved_at=(long long)time(NULL);int ok=0;
+ if(!j)return 0;
+ w=(struct save_work *)calloc(1,sizeof(*w));
+ if(!w){smarttube_boot_log("[OAUTH] token save allocation failed");return 0;}
+ smarttube_boot_log("[OAUTH] refresh response JSON parse begin");
+ if(!json_str(j,"access_token",w->a,sizeof(w->a))||!w->a[0]){
+  smarttube_boot_log("[OAUTH] refresh response missing/invalid access_token");
+  goto save_done;
  }
- (void)json_str(j,"token_type",t,sizeof(t));(void)json_str(j,"scope",s,sizeof(s));
- esc(ea,sizeof(ea),a);esc(er,sizeof(er),r);esc(et,sizeof(et),t);esc(es,sizeof(es),s);
- (void)mkdir("/data/SmartTubePS4",0700);f=fopen(TMP,"wb");if(!f)return 0;(void)chmod(TMP,0600);
- if(fprintf(f,"{\"access_token\":\"%s\",\"refresh_token\":\"%s\",\"token_type\":\"%s\",\"scope\":\"%s\",\"expires_in\":%d,\"saved_at\":%lld}\n",ea,er,et,es,json_int(j,"expires_in",3600),saved_at)<0||fflush(f)){fclose(f);remove(TMP);return 0;}
- if(fclose(f)||rename(TMP,TOK)){remove(TMP);return 0;}(void)chmod(TOK,0600);
- memset(a,0,sizeof(a));memset(r,0,sizeof(r));return 1;
+ /* Google refresh responses omit refresh_token. Keep the existing one. */
+ if(!json_str(j,"refresh_token",w->r,sizeof(w->r))||!w->r[0]){
+  smarttube_boot_log("[OAUTH] refresh response has no refresh_token; loading saved token");
+  f=fopen(TOK,"rb");if(!f)goto save_done;
+  old_n=fread(w->old,1,sizeof(w->old)-1,f);
+  if(ferror(f)){fclose(f);f=NULL;goto save_done;}
+  fclose(f);f=NULL;w->old[old_n]=0;
+  if(!json_str(w->old,"refresh_token",w->r,sizeof(w->r))||!w->r[0])goto save_done;
+ }
+ (void)json_str(j,"token_type",w->t,sizeof(w->t));
+ (void)json_str(j,"scope",w->s,sizeof(w->s));
+ esc(w->ea,sizeof(w->ea),w->a);esc(w->er,sizeof(w->er),w->r);
+ esc(w->et,sizeof(w->et),w->t);esc(w->es,sizeof(w->es),w->s);
+ (void)mkdir("/data/SmartTubePS4",0700);
+ f=fopen(TMP,"wb");if(!f)goto save_done;(void)chmod(TMP,0600);
+ if(fprintf(f,"{\\"access_token\\":\\"%s\\",\\"refresh_token\\":\\"%s\\",\\"token_type\\":\\"%s\\",\\"scope\\":\\"%s\\",\\"expires_in\\":%d,\\"saved_at\\":%lld}\\n",w->ea,w->er,w->et,w->es,json_int(j,"expires_in",3600),saved_at)<0||fflush(f)){
+  fclose(f);f=NULL;remove(TMP);goto save_done;
+ }
+ if(fclose(f)){f=NULL;remove(TMP);goto save_done;}f=NULL;
+ if(rename(TMP,TOK)){remove(TMP);goto save_done;}
+ (void)chmod(TOK,0600);ok=1;
+save_done:
+ if(f)fclose(f);
+ memset(w,0,sizeof(*w));free(w);
+ smarttube_boot_log("[OAUTH] token JSON save result=%d (existing refresh token preserved)",ok);
+ return ok;
 }
 static int post(const char *url,const char *form,char *out,size_t cap,size_t *n,int *status){int32_t h=0,rc;smarttube_network_lock();rc=smarttube_oauth_http_post(url,form,out,cap,n,&h);smarttube_network_unlock();*status=(int)h;return rc;}
 static void *worker(void *unused){
@@ -175,35 +199,50 @@ int smarttube_oauth_start(void){
 
 
 int smarttube_oauth_access_token(char *out,size_t out_cap){
- char token_json[8192],access[4096],refresh[4096],id[512],secret[512];
- char form[FORM_CAP],resp[RESP_CAP];FILE *f;size_t got=0,n=0;
- int expires=0,status=0,rc=-1;long long saved_at=0;time_t now;
+ struct token_work {
+  char token_json[8192],access[4096],refresh[4096],id[512],secret[512];
+  char form[FORM_CAP],resp[RESP_CAP];
+ } *w;
+ FILE *f;size_t got=0,n=0;int expires=0,status=0,rc=-1;
+ long long saved_at=0;time_t now;
  if(!out||out_cap<2)return -1;
- out[0]=0;f=fopen(TOK,"rb");if(!f)return -1;
- got=fread(token_json,1,sizeof(token_json)-1,f);fclose(f);token_json[got]=0;
- if(!json_str(token_json,"access_token",access,sizeof(access))||
-    !json_str(token_json,"refresh_token",refresh,sizeof(refresh))){memset(token_json,0,sizeof(token_json));return -1;}
- expires=json_int(token_json,"expires_in",0);
- {const char *p=strstr(token_json,"\"saved_at\"");if(p&&(p=strchr(p,':'))!=NULL)saved_at=atoll(p+1);}
+ out[0]=0;
+ w=(struct token_work *)calloc(1,sizeof(*w));
+ if(!w){smarttube_boot_log("[OAUTH] access-token workspace allocation failed");return -1;}
+ f=fopen(TOK,"rb");if(!f)goto token_done;
+ got=fread(w->token_json,1,sizeof(w->token_json)-1,f);
+ if(ferror(f)){fclose(f);goto token_done;}fclose(f);
+ w->token_json[got]=0;
+ if(!json_str(w->token_json,"access_token",w->access,sizeof(w->access))||
+    !json_str(w->token_json,"refresh_token",w->refresh,sizeof(w->refresh)))goto token_done;
+ expires=json_int(w->token_json,"expires_in",0);
+ {const char *p=strstr(w->token_json,"\\"saved_at\\"");if(p&&(p=strchr(p,':'))!=NULL)saved_at=atoll(p+1);}
  now=time(NULL);
  if(saved_at>0&&expires>60&&now>0&&(long long)now<saved_at+(long long)expires-60){
-  if(strlen(access)<out_cap){snprintf(out,out_cap,"%s",access);rc=0;}
+  if(strlen(w->access)<out_cap){snprintf(out,out_cap,"%s",w->access);rc=0;}
+  smarttube_boot_log("[OAUTH] cached access token parsed; no refresh required");
   goto token_done;
  }
- if(!load_config(id,sizeof(id),secret,sizeof(secret)))goto token_done;
- form[0]=0;
- if(!pair(form,sizeof(form),"client_id",id)||!pair(form,sizeof(form),"refresh_token",refresh)||
-    !pair(form,sizeof(form),"grant_type","refresh_token")||
-    (secret[0]&&!pair(form,sizeof(form),"client_secret",secret)))goto token_done;
- memset(resp,0,sizeof(resp));
+ if(!load_config(w->id,sizeof(w->id),w->secret,sizeof(w->secret)))goto token_done;
+ w->form[0]=0;
+ if(!pair(w->form,sizeof(w->form),"client_id",w->id)||
+    !pair(w->form,sizeof(w->form),"refresh_token",w->refresh)||
+    !pair(w->form,sizeof(w->form),"grant_type","refresh_token")||
+    (w->secret[0]&&!pair(w->form,sizeof(w->form),"client_secret",w->secret)))goto token_done;
  smarttube_boot_log("[OAUTH] refresh-token request begin");
- rc=post("https://oauth2.googleapis.com/token",form,resp,sizeof(resp),&n,&status);
+ rc=post("https://oauth2.googleapis.com/token",w->form,w->resp,sizeof(w->resp),&n,&status);
  smarttube_boot_log("[OAUTH] refresh-token result rc=%d http=%d bytes=%u",rc,status,(unsigned)n);
- if(rc||status!=200||!save_tokens(resp)||!json_str(resp,"access_token",access,sizeof(access))||strlen(access)>=out_cap){rc=-1;goto token_done;}
- snprintf(out,out_cap,"%s",access);rc=0;
+ if(rc||status!=200||n>=sizeof(w->resp)){rc=-1;goto token_done;}
+ w->resp[n]=0;
+ smarttube_boot_log("[OAUTH] refresh response terminated; JSON parse begin");
+ if(!save_tokens(w->resp)){rc=-1;goto token_done;}
+ smarttube_boot_log("[OAUTH] refresh response token persistence complete");
+ if(!json_str(w->resp,"access_token",w->access,sizeof(w->access))||
+    !w->access[0]||strlen(w->access)>=out_cap){rc=-1;goto token_done;}
+ smarttube_boot_log("[OAUTH] refresh response access_token parse complete");
+ snprintf(out,out_cap,"%s",w->access);rc=0;
 token_done:
- memset(token_json,0,sizeof(token_json));memset(access,0,sizeof(access));memset(refresh,0,sizeof(refresh));
- memset(id,0,sizeof(id));memset(secret,0,sizeof(secret));memset(form,0,sizeof(form));memset(resp,0,sizeof(resp));
+ memset(w,0,sizeof(*w));free(w);
  return rc;
 }
 
