@@ -118,7 +118,6 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
     size_t response_size=0;
     int32_t status=0,rc;
     unsigned i;
-    int have_adaptive_pair=0;
     if(url&&url_cap)url[0]=0;
     if(audio_url&&audio_url_cap)audio_url[0]=0;
     if(reason&&reason_cap)reason[0]=0;
@@ -156,13 +155,11 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
         response[response_size]=0;
         rc=extract_streaming(response,response_size,quality,cl->name,
                              url,url_cap,audio_url,audio_url_cap,reason,reason_cap);
-        if(rc==0||rc==1||rc==2){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return rc;}
+        if(rc==0||rc==1||rc==2){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return rc==1?0:rc;}
         smarttube_boot_log("[STREAM] client=%s resolver_attempt=FAILED detail=%s",
                            cl->name,reason);
     }
     free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));
-    if(have_adaptive_pair)
-        snprintf(reason,reason_cap,"ADAPTIVE H264/AAC PAIR FOUND BUT URL HANDOFF FAILED");
     return -1;
 }
 int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
