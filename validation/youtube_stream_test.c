@@ -175,6 +175,19 @@ int main(void) {
             assert(strstr(audio_url,"along.googlevideo.com"));
         }
     }
+    /* JSON Unicode escapes in signed URLs must decode before URL validation. */
+    clear_responses();
+    g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
+      "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"url\":\"https://v1.googlevideo.com/videoplayback?itag=137\\u0026expire=123\"},"
+      "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=\\\"mp4a.40.2\\\"\",\"url\":\"https://a1.googlevideo.com/videoplayback?itag=140\\u0026expire=123\"}]}}";
+    {
+        char audio_url[16384];
+        rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),
+                                   audio_url,sizeof(audio_url),reason,sizeof(reason));
+        assert(rc==2);
+        assert(strstr(url,"&expire=123")!=NULL);
+        assert(strstr(audio_url,"&expire=123")!=NULL);
+    }
     puts("YouTube iOS-first multi-client HLS-first stream resolver tests passed");
     return 0;
 }
