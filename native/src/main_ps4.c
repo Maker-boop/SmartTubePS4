@@ -872,10 +872,14 @@ static void *playback_start_worker(void *unused) {
     rc=strstr(reason,"HLS MANIFEST")
        ?player_view_start_direct(&g_native_player,stream_url)
        :player_view_start(&g_native_player,stream_url);
-    if(rc!=0)
+    if(rc!=0) {
+        /* AddSource/READY failures can leave an initialized AvPlayer handle.
+           Close it here so the next selection cannot leak or overwrite it. */
+        player_view_stop(&g_native_player);
         snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
-    else
+    } else {
         snprintf(g_player_status,sizeof(g_player_status),"PLAYING");
+    }
     g_playback_busy=0;
     return NULL;
 }
