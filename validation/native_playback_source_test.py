@@ -146,6 +146,9 @@ assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] o
 assert "[AVPLAYER CALLBACK] sizeFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile EXIT" in player
 assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] readOffsetFile EXIT" in player
 assert "[AVPLAYER CALLBACK] closeFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile EXIT" in player
+assert "nonnegative means open succeeded, with 0 a valid token; negative means error" in player
+assert "typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);" in (root / "native/src/av_player_abi.h").read_text()
+assert "sceHttpAbortRequest(request_id)" in transport
 assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player and "[AVPLAYER CALLBACK] eventCallback EXIT" in player
 assert "[STREAM] playback source selected result=%d mode=%s reason=%s" in main
 assert "if(!buffer || length==0 || length>(uint32_t)INT32_MAX) goto done;" in player
