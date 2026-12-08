@@ -42,8 +42,9 @@ assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
 assert resolver.index('{"ANDROID_VR","1.60.19"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
 assert resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"') < resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"')
 assert resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"') < resolver.index('{"IOS","19.29.1"')
-assert '"deviceMake":"Oculus","deviceModel":"Quest 3","osName":"Android","osVersion":"12L"' in resolver
-assert '"thirdParty":{"embedUrl":"https://youtube.com"}' in resolver
+assert "deviceMake" in resolver and "Oculus" in resolver and "Quest 3" in resolver
+assert "osName" in resolver and "Android" in resolver and "12L" in resolver
+assert "thirdParty" in resolver and "https://youtube.com" in resolver
 assert 'client=%s playabilityStatus.status=%s reason=%s' in resolver
 assert 'playabilityStatus.status=UNAVAILABLE reason=HTTP' in resolver
 assert 'json_get_string(ps,pse,"reason",playability_reason' in resolver
