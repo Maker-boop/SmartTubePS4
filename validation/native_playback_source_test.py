@@ -19,7 +19,9 @@ assert "AddSource/READY failures can leave an initialized AvPlayer handle." in m
 assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
 assert "memset(v,0,sizeof(*v)); v->visible=0;" in player
-assert "v->visible=1; /* Publish the player view only after startup is complete. */" in player
+assert "__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)" in player
+assert player.index("avplayer_audio_start(v);") < player.index("__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)")
+assert "__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)" in main
 assert "data.event_replacement.callback=avplayer_event_callback" in player
 assert "SCE_AVPLAYER_STATE_READY" in player
 assert "READY TIMEOUT" in player
