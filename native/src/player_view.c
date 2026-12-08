@@ -74,8 +74,12 @@ static int32_t avplayer_open_file(void *object,const char *name) {
     (void)__atomic_add_fetch(&v->file_open_calls,1,__ATOMIC_RELAXED);
     v->file_open_error=0;
     if(!name) goto done;
-    if(strncmp(name,"http://",7)==0 || strncmp(name,"https://",8)==0) {
-        rc=smarttube_avplayer_http_open(&v->http_file,name);
+    /* Remote streams are exposed to AvPlayer as short virtual paths. The
+       signed URL stays in this player context and is opened only by our
+       fileReplacement callback, avoiding libSceAvPlayer's native URL path. */
+    if(v->source_name[0] && strcmp(name,v->source_name)==0) {
+        if(!v->stream_url[0]) { v->file_open_error=-2; goto done; }
+        rc=smarttube_avplayer_http_open(&v->http_file,v->stream_url);
         if(rc==0) (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
         else v->file_open_error=rc;
         goto done;
@@ -391,11 +395,24 @@ static int player_view_activate(player_view_t *v,int enable_audio_output) {
     __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
     return 0;
 }
-static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks,int enable_audio_output,int start_when_ready) {
+static int player_view_start_internal(player_view_t *v,const char *url,
+                                        const char *virtual_path,
+                                        int with_file_callbacks,int enable_audio_output,
+                                        int start_when_ready) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
+    const char *add_source_uri=url;
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED); v->audio_output_handle=-1;
+    if(with_file_callbacks) {
+        size_t url_len=strlen(url);
+        if(!virtual_path || !virtual_path[0] ||
+           url_len==0 || url_len>=sizeof(v->stream_url) ||
+           strlen(virtual_path)>=sizeof(v->source_name)) return -1;
+        memcpy(v->stream_url,url,url_len+1);
+        snprintf(v->source_name,sizeof(v->source_name),"%s",virtual_path);
+        add_source_uri=v->source_name;
+    }
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
     rc=sceSysmoduleLoadModule((uint16_t)ORBIS_SYSMODULE_AV_PLAYER);
     if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYSMODULE LOAD ERROR: %d",rc); return rc; }
@@ -462,9 +479,30 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
                  "AVPLAYER INIT RETURNED NULL (ALLOCATOR / INIT FAILURE)");
         return -1;
     }
-    smarttube_boot_log("[AVPLAYER] AddSource begin");
-    rc=add_fn(v->handle,url);
-    smarttube_boot_log("[AVPLAYER] AddSource rc=%d",rc);
+    {
+        int callbacks_valid=!with_file_callbacks ||
+            (data.file_replacement.object!=NULL &&
+             data.file_replacement.open==avplayer_open_file &&
+             data.file_replacement.close==avplayer_close_file &&
+             data.file_replacement.read_offset==avplayer_read_offset_file &&
+             data.file_replacement.size==avplayer_size_file);
+        int event_valid=data.event_replacement.object==v &&
+                        data.event_replacement.callback==avplayer_event_callback;
+        smarttube_boot_log("[AVPLAYER] source setup uri=%s uri_bytes=%u source_type=ADD_SOURCE callbacks=%d file_object=%p open=%p close=%p readOffset=%p size=%p event_object=%p event_callback=%p valid=%d",
+            add_source_uri,(unsigned)strlen(add_source_uri),with_file_callbacks,
+            data.file_replacement.object,(void *)data.file_replacement.open,
+            (void *)data.file_replacement.close,(void *)data.file_replacement.read_offset,
+            (void *)data.file_replacement.size,data.event_replacement.object,
+            (void *)data.event_replacement.callback,callbacks_valid&&event_valid);
+        if(!callbacks_valid || !event_valid) {
+            v->last_error=-1;
+            snprintf(v->status,sizeof(v->status),"AVPLAYER CALLBACK CONFIG INVALID");
+            return -1;
+        }
+    }
+    smarttube_boot_log("[AVPLAYER] AddSource begin uri=%s",add_source_uri);
+    rc=add_fn(v->handle,add_source_uri);
+    smarttube_boot_log("[AVPLAYER] AddSource rc=%d (0x%08X)",rc,(uint32_t)rc);
     v->add_source_error=rc;
     if(rc<0) {
         v->last_error=rc;
@@ -502,10 +540,10 @@ fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
 int player_view_start(player_view_t *v,const char *url) {
-    return player_view_start_internal(v,url,1,1,1);
+    return player_view_start_internal(v,url,"/stream/media.mp4",1,1,1);
 }
 int player_view_start_direct(player_view_t *v,const char *path) {
-    return player_view_start_internal(v,path,0,1,1);
+    return player_view_start_internal(v,path,NULL,0,1,1);
 }
 int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
                                const char *video_url,const char *audio_url) {
@@ -516,12 +554,12 @@ int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
         (unsigned)strlen(video_url),(unsigned)strlen(audio_url));
     /* Prepare both streams independently and wait for READY on both before
        starting either decoder, minimizing the initial A/V clock offset. */
-    rc=player_view_start_internal(video,video_url,1,0,0);
+    rc=player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0);
     smarttube_boot_log("[AVPLAYER] adaptive video READY rc=%d ready=%d events=%u",
         rc,__atomic_load_n(&video->event_ready,__ATOMIC_ACQUIRE),
         __atomic_load_n(&video->event_count,__ATOMIC_RELAXED));
     if(rc<0) { player_view_stop(video); return rc; }
-    rc=player_view_start_internal(audio,audio_url,1,1,0);
+    rc=player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0);
     smarttube_boot_log("[AVPLAYER] adaptive audio READY rc=%d ready=%d events=%u",
         rc,__atomic_load_n(&audio->event_ready,__ATOMIC_ACQUIRE),
         __atomic_load_n(&audio->event_count,__ATOMIC_RELAXED));
