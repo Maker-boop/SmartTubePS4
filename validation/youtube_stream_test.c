@@ -135,6 +135,24 @@ int main(void) {
       "\"signatureCipher\":\"s=encrypted&url=https%3A%2F%2Frr1.googlevideo.com\"}]}}";
     rc=resolve_for_test("dQw4w9WgXcQ",0,url,sizeof(url),reason,sizeof(reason));
     assert(rc<0);
+    /* Exercise the full adaptive-only IOS response shape, including nested
+       range objects/audio metadata. Choose the best AVC video and AAC audio. */
+    clear_responses();
+    g_responses[0]="{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"formats\":[],\"adaptiveFormats\":["
+      "{\"itag\":136,\"height\":720,\"mimeType\":\"video/mp4; codecs=\\\"avc1.4d401f\\\"\",\"bitrate\":1200000,\"initRange\":{\"start\":\"0\",\"end\":\"699\"},\"indexRange\":{\"start\":\"700\",\"end\":\"899\"},\"audioTrack\":{\"displayName\":\"Original\",\"id\":\"en.0\"},\"url\":\"https://v720.googlevideo.com/videoplayback?itag=136\"},"
+      "{\"itag\":137,\"height\":1080,\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"bitrate\":2400000,\"initRange\":{\"start\":\"0\",\"end\":\"699\"},\"url\":\"https://v1080.googlevideo.com/videoplayback?itag=137\"},"
+      "{\"itag\":140,\"mimeType\":\"audio/mp4; codecs=\\\"mp4a.40.2\\\"\",\"bitrate\":128000,\"audioTrack\":{\"displayName\":\"English\",\"id\":\"en.0\"},\"url\":\"https://a128.googlevideo.com/videoplayback?itag=140\"},"
+      "{\"itag\":141,\"mimeType\":\"audio/mp4; codecs=\\\"mp4a.40.2\\\"\",\"bitrate\":256000,\"url\":\"https://a256.googlevideo.com/videoplayback?itag=141\"}]}}";
+    {
+        char audio_url[4096];
+        rc=youtube_stream_resolve("dQw4w9WgXcQ",0,url,sizeof(url),
+                                   audio_url,sizeof(audio_url),reason,sizeof(reason));
+        assert(rc==2);
+        assert(strstr(url,"v1080.googlevideo.com")!=NULL);
+        assert(strstr(audio_url,"a256.googlevideo.com")!=NULL);
+        assert(strstr(reason,"ADAPTIVE H264/AAC PAIR")!=NULL);
+        assert(g_calls==1);
+    }
     puts("YouTube iOS-first multi-client HLS-first stream resolver tests passed");
     return 0;
 }
