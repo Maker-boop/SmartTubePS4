@@ -19,6 +19,9 @@ typedef struct client_profile {
  const char *client_fields, *request_fields;
 } client_profile_t;
 static const client_profile_t clients[] = {
+ {"IOS","19.29.1",
+  "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X)",
+  "WATCH",",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3\"",""},
  {"ANDROID_VR","1.60.19",
   "com.google.android.youtube/1.60.19 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "WATCH",
@@ -28,10 +31,7 @@ static const client_profile_t clients[] = {
   "EMBED","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
  {"WEB_EMBEDDED_PLAYER","1.20250101.01.00",
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  "EMBED","",""},
- {"IOS","19.29.1",
-  "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X)",
-  "WATCH","",""}
+  "EMBED","",""}
 };
 static int valid_id(const char *s) {
  size_t i; if(!s||strlen(s)!=11)return 0;
