@@ -886,7 +886,7 @@ static int add_video(const innertube_video_t *item) {
    resolution and the potentially slow AvPlayer READY wait. */
 static void *playback_start_worker(void *unused) {
     int rc;
-    char stream_url[4096],audio_url[4096],reason[112];
+    char stream_url[16384],audio_url[16384],reason[112];
     (void)unused;
     player_view_stop(&g_native_player);
     smarttube_network_lock();
