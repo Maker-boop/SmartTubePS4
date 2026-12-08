@@ -113,6 +113,10 @@ player_post = transport.split("int32_t smarttube_youtube_player_http_post",1)[1]
 assert "Authorization" not in player_post
 assert "fetch_youtube_visitor_id" in transport and 'client_id="1"' in transport
 assert "smarttube_youtube_visitor_data" in transport and "g_youtube_visitor_data_loaded" in transport
+assert "https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false" in transport
+assert "responseContext" in transport and "visitorData endpoint status=%d transport_rc=%d response_bytes=%u extracted=%d" in transport
+assert "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false" in transport
+assert "response_bytes=%u" in resolver
 assert 'client_id="30"' in transport and 'client_id="2"' in transport
 assert 'smarttube_boot_log("[STREAM] visitorData fetched and cached in memory length=%u"' in transport
 assert 'sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0)' in transport
