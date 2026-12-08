@@ -15,6 +15,13 @@ assert "playback_start_worker" in main
 assert "scePthreadCreate(&g_playback_thread,&attr" in main
 assert "scePthreadAttrSetstacksize(&attr,512u*1024u)" in main
 assert "g_playback_busy" in main
+assert "playback_busy_load" in main and "playback_busy_store" in main
+assert "__atomic_load_n(&g_playback_busy,__ATOMIC_ACQUIRE)" in main
+assert "__atomic_store_n(&g_playback_busy,value,__ATOMIC_RELEASE)" in main
+assert "player_status_setf" in main and "player_status_copy" in main
+assert "__atomic_exchange_n(&g_player_status_lock,1,__ATOMIC_ACQUIRE)" in main
+assert "__atomic_store_n(&g_player_status_lock,0,__ATOMIC_RELEASE)" in main
+assert "snprintf(g_player_status" not in main
 assert "AddSource/READY failures can leave an initialized AvPlayer handle." in main
 assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
