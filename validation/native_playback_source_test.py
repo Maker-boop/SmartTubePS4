@@ -10,7 +10,9 @@ makefile = (root / "Makefile").read_text()
 manifest = (root / "pkg.gp4").read_text()
 
 assert "/app0/assets/test.mp4" not in main
-assert "youtube_stream_resolve(" in main
+assert "youtube_stream_resolve_ex(" in main
+assert "player_view_start_adaptive(" in main
+assert "g_native_audio_player" in main
 assert "playback_start_worker" in main
 assert "scePthreadCreate(&g_playback_thread,&attr" in main
 assert "scePthreadAttrSetstacksize(&attr,512u*1024u)" in main
@@ -24,7 +26,7 @@ assert "vplayer_status_setf" not in main
 assert "__atomic_exchange_n(&g_player_status_lock,1,__ATOMIC_ACQUIRE)" in main
 assert "__atomic_store_n(&g_player_status_lock,0,__ATOMIC_RELEASE)" in main
 assert main.count("vsnprintf(g_player_status") == 1
-assert "AddSource/READY failures can leave an initialized AvPlayer handle." in main
+assert "A READY or Start failure can leave one or both handles initialized." in main
 assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
 assert "memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED);" in player
@@ -32,6 +34,10 @@ assert "__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)" in player
 assert player.index("avplayer_audio_start(v);") < player.index("__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)")
 assert "__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)" in main
 assert "data.event_replacement.callback=avplayer_event_callback" in player
+assert "player_view_start_adaptive" in player and "player_view_sync" in player
+assert "video->sync_peer=audio" in player and "audio->sync_peer=video" in player
+assert "peer->jump_fn(peer->handle,target)" in player
+assert "enable_audio_output" in player
 assert "SCE_AVPLAYER_STATE_READY" in player
 assert "READY TIMEOUT" in player
 assert "event_replacement" in player
