@@ -502,8 +502,9 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     char *headers=NULL;
     uint8_t probe;
     uint64_t total_size=0;
+    smarttube_boot_log("[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin url_bytes=%u",url?(unsigned)strlen(url):0u); fflush(stderr);
     if(size) *size=0;
-    rc=ssl_stage_init(); if(rc<0) return rc;
+    rc=ssl_stage_init(); if(rc<0) { smarttube_boot_log("[AVPLAYER HTTP] SSL init failed rc=%d",rc); fflush(stderr); return rc; }
     rc=http_stage_init(); if(rc<0) return rc;
     template_id=sceHttpCreateTemplate(g_http_id,"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0) { rc=template_id; goto done; }
@@ -518,6 +519,7 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     rc=sceHttpAddRequestHeader(request_id,"Range","bytes=0-0",0); if(rc<0) goto done;
     rc=sceHttpSendRequest(request_id,NULL,0); if(rc<0) goto done;
     rc=sceHttpGetStatusCode(request_id,&status); if(rc<0) goto done;
+    smarttube_boot_log("[AVPLAYER HTTP] size probe response status=%d",status); fflush(stderr);
     if(status!=206) { rc=-status; goto done; }
     {
         uint64_t first=0,last=0;
@@ -532,6 +534,7 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=total_size;
     rc=0;
 done:
+    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu",rc,(unsigned long long)total_size); fflush(stderr);
     if(headers) { free(headers); headers=NULL; }
     if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
@@ -544,6 +547,7 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
 {
     uint64_t size=0;
     int32_t rc;
+    smarttube_boot_log("[AVPLAYER HTTP] open begin file=%p url_bytes=%u",file,url?(unsigned)strlen(url):0u); fflush(stderr);
     if(!file || !url || strlen(url)>=sizeof(file->url)) return -1;
     memset(file,0,sizeof(*file));
     if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
@@ -558,6 +562,7 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     }
     file->size=size;
     file->opened=1;
+    smarttube_boot_log("[AVPLAYER HTTP] open complete size=%llu",(unsigned long long)file->size); fflush(stderr);
     return 0;
 }
 
