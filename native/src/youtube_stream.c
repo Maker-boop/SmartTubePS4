@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define PLAYER_RESPONSE_CAP (1024u*1024u)
-#define PLAYER_URL_CAP 4096u
+#define PLAYER_URL_CAP 16384u
 
 typedef struct stream_candidate {
     char url[PLAYER_URL_CAP];
