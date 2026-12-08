@@ -47,6 +47,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
         assert(strstr(body,"\"deviceModel\":\"iPhone16,2\""));
         assert(strstr(body,"\"osName\":\"iPhone\""));
         assert(strstr(body,"\"osVersion\":\"18.3.2.22D82\""));
+        assert(!strstr(body,"\"clientScreen\""));
     }
     if(g_calls==0)assert(idx==0); /* IOS must be queried first. */
     g_calls++;
