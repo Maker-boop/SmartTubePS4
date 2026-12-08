@@ -951,6 +951,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(http_status)*http_status=0;
     if(!body||!client_name||!client_version||!user_agent||!out||out_cap<2||!out_size||!http_status)return -1;
     if(strcmp(client_name,"ANDROID_VR")==0)client_id="28";
+    else if(strcmp(client_name,"ANDROID")==0)client_id="3";
     else if(strcmp(client_name,"ANDROID_TESTSUITE")==0)client_id="30";
     else if(strcmp(client_name,"MWEB")==0)client_id="2";
     else if(strcmp(client_name,"IOS")==0)client_id="5";
