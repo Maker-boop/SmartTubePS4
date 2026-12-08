@@ -192,7 +192,48 @@ static void scan_formats(const char *arr,const char *end,unsigned target,int all
         p=oe;
     }
 }
-static int extract_streaming(const char*json,size_t len,int quality,const char*client,char*out,size_t outcap,char*audio_out,size_t audio_cap,char*reason,size_t reasoncap){const char*end=json+len,*sd,*sde,*f,*fe,*af,*afe,*ps,*pse,*hv=NULL,*he=NULL;char status[64]="UNKNOWN",playability_reason[512]="",hls[PLAYER_URL_CAP]={0};int hls_present=0,hls_decoded=0,hls_allowed=0;stream_candidate_t mux={0},video={0},audio={0};unsigned nf=0,na=0,target=target_height(quality);if(object_member(json,end,"playabilityStatus",&ps,&pse)){(void)json_get_string(ps,pse,"status",status,sizeof(status));(void)json_get_string(ps,pse,"reason",playability_reason,sizeof(playability_reason));}if(object_member(json,end,"streamingData",&sd,&sde)){if(object_member(sd,sde,"formats",&f,&fe)){nf=array_count(f,fe);scan_formats(f,fe,target,1,0,client,&mux,&video,&audio);}if(object_member(sd,sde,"adaptiveFormats",&af,&afe)){na=array_count(af,afe);scan_formats(af,afe,target,0,1,client,&mux,&video,&audio);} hls_present=object_member(sd,sde,"hlsManifestUrl",&hv,&he);
+static void log_first_adaptive_keys(const char *arr,const char *end,const char *client)
+{
+    const char *p,*obj_end;
+    char keys[768]={0};
+    size_t used=0;
+    const char *url_value=NULL,*url_end=NULL;
+    if(!arr||arr>=end||*arr!='[')return;
+    p=skip_ws(arr+1,end);
+    if(p>=end||*p!='{')return;
+    obj_end=skip_json_value(p,end);
+    if(!obj_end)return;
+    if(object_member(p,obj_end,"url",&url_value,&url_end))return;
+    p++;
+    while(p<obj_end) {
+        const char *key_end,*value,*value_end;
+        char key[96];
+        size_t key_len;
+        p=skip_ws(p,obj_end);
+        if(p>=obj_end||*p=='}')break;
+        key_end=skip_json_string(p,obj_end);
+        if(!key_end)break;
+        key[0]=0;
+        if(json_string_decode(p,key_end,key,sizeof(key))) {
+            key_len=strlen(key);
+            if(key_len&&used+key_len+2<sizeof(keys)) {
+                if(used)keys[used++]=',';
+                memcpy(keys+used,key,key_len);used+=key_len;keys[used]=0;
+            }
+        }
+        value=skip_ws(key_end,obj_end);
+        if(value>=obj_end||*value!=':')break;
+        value=skip_ws(value+1,obj_end);
+        value_end=skip_json_value(value,obj_end);
+        if(!value_end)break;
+        p=skip_ws(value_end,obj_end);
+        if(p<obj_end&&*p==',')p++;
+    }
+    smarttube_boot_log("[STREAM] client=%s adaptiveFormats[0] has_direct_url=0 keys=%s",
+                       client?client:"UNKNOWN",keys[0]?keys:"(none)");
+}
+
+static int extract_streaming(const char*json,size_t len,int quality,const char*client,char*out,size_t outcap,char*audio_out,size_t audio_cap,char*reason,size_t reasoncap){const char*end=json+len,*sd,*sde,*f,*fe,*af,*afe,*ps,*pse,*hv=NULL,*he=NULL;char status[64]="UNKNOWN",playability_reason[512]="",hls[PLAYER_URL_CAP]={0};int hls_present=0,hls_decoded=0,hls_allowed=0;stream_candidate_t mux={0},video={0},audio={0};unsigned nf=0,na=0,target=target_height(quality);if(object_member(json,end,"playabilityStatus",&ps,&pse)){(void)json_get_string(ps,pse,"status",status,sizeof(status));(void)json_get_string(ps,pse,"reason",playability_reason,sizeof(playability_reason));}if(object_member(json,end,"streamingData",&sd,&sde)){if(object_member(sd,sde,"formats",&f,&fe)){nf=array_count(f,fe);scan_formats(f,fe,target,1,0,client,&mux,&video,&audio);}if(object_member(sd,sde,"adaptiveFormats",&af,&afe)){na=array_count(af,afe);scan_formats(af,afe,target,0,1,client,&mux,&video,&audio);log_first_adaptive_keys(af,afe,client);} hls_present=object_member(sd,sde,"hlsManifestUrl",&hv,&he);
  if(hls_present)hls_decoded=json_string_decode(hv,he,hls,sizeof(hls));
  if(hls_decoded)hls_allowed=allowed_media_url(hls);
 }smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=%s reason=%s formats=%u adaptiveFormats=%u",client?client:"UNKNOWN",status,playability_reason[0]?playability_reason:"(none)",nf,na);
