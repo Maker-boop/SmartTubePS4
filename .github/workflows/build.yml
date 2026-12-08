@@ -1,4 +1,4 @@
-name: Build SmartTube PS4 v2.11.4 PKG
+name: Build SmartTube PS4 v2.11.5 PKG
 on:
   workflow_dispatch:
   pull_request:
@@ -147,7 +147,7 @@ jobs:
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartTubePS4-v2.11.4-PKG
+          name: SmartTubePS4-v2.11.5-PKG
           if-no-files-found: error
           path: |
             *.pkg
