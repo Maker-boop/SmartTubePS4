@@ -69,7 +69,7 @@ assert "URL_DECODE_FAILED_OR_TOO_LONG" in resolver
 assert "ACCEPTED_H264_VIDEO" in resolver and "ACCEPTED_AAC_AUDIO" in resolver
 assert "json_string_decode(url_value,url_end,c->url,sizeof(c->url))" in resolver
 assert resolver.index('{"IOS","21.26.4"') < resolver.index('{"ANDROID_VR","1.61.48"')
-assert resolver.index('{"ANDROID_VR","1.61.48"') < resolver.index('{"ANDROID_TESTSUITE","1.9"')
+assert resolver.index('{"ANDROID_VR","1.61.48"') < resolver.index('{"ANDROID","20.10.38"') < resolver.index('{"ANDROID_TESTSUITE","1.9"')
 assert resolver.index('{"ANDROID_TESTSUITE","1.9"') < resolver.index('{"MWEB","2.20250101.00.00"')
 assert resolver.index('{"MWEB","2.20250101.00.00"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
 assert resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"') < resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"')
