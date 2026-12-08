@@ -54,7 +54,7 @@ assert "deviceMake" in resolver and "Oculus" in resolver and "Quest 3" in resolv
 assert "osName" in resolver and "Android" in resolver and "12L" in resolver
 assert "thirdParty" in resolver and "https://youtube.com" in resolver
 assert 'client=%s playabilityStatus.status=%s reason=%s' in resolver
-assert 'HTTP %d response_body_bytes=%u (body omitted)' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver
+assert 'error_status=%s' in resolver and 'error_code=%lu' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver
 assert '%.*s' not in resolver
 assert 'adaptive pair begin video=%s audio=%s' not in player
 assert 'adaptive pair begin video_bytes=%u audio_bytes=%u' in player
@@ -89,7 +89,7 @@ assert "X-Goog-Visitor-Id" in transport and "Authorization" in transport
 player_post = transport.split("int32_t smarttube_youtube_player_http_post",1)[1].split("player_post_done:",1)[0]
 assert "Authorization" not in player_post
 assert "fetch_youtube_visitor_id" in transport and 'client_id="56"' in transport
-assert "HTTP %d response_body_bytes=%u (body omitted)" in resolver
+assert "error_status=%s" in resolver and "error_code=%lu" in resolver
 assert "%.*s" not in resolver
 assert "adaptive pair begin video=%s audio=%s" not in player
 assert "adaptive pair begin video_bytes=%u audio_bytes=%u" in player
