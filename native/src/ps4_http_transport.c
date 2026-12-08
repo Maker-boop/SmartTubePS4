@@ -606,6 +606,7 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
         return -1;
     }
     if(length==0) return 0;
+    if(length>(uint32_t)INT32_MAX) return -1;
     if(offset>=file->size) {
         smarttube_boot_log("[AVPLAYER HTTP] read EOF offset=%llu size=%llu",(unsigned long long)offset,(unsigned long long)file->size); fflush(stderr);
         return 0;
