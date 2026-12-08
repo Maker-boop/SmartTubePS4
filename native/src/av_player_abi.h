@@ -238,8 +238,8 @@ _Static_assert(offsetof(SceAvPlayerInitData, debug_level) == 96, "debugLevel off
 _Static_assert(offsetof(SceAvPlayerInitData, base_priority) == 100, "basePriority offset");
 _Static_assert(offsetof(SceAvPlayerInitData, num_output_video_framebuffers) == 104, "numOutputVideoFrameBuffers offset");
 _Static_assert(offsetof(SceAvPlayerInitData, auto_start) == 108, "autoStart offset");
-_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 120, "defaultLanguage offset");
-_Static_assert(sizeof(SceAvPlayerInitData) == 128, "SceAvPlayerInitData ABI");
+_Static_assert(offsetof(SceAvPlayerInitData, default_language) == 112, "defaultLanguage offset");
+_Static_assert(sizeof(SceAvPlayerInitData) == 120, "SceAvPlayerInitData ABI");
 _Static_assert(sizeof(SceAvPlayerFrameInfo) == 40, "SceAvPlayerFrameInfo ABI");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, pData) == 0, "FrameInfo pData offset");
 _Static_assert(offsetof(SceAvPlayerFrameInfo, timeStamp) == 16, "FrameInfo timeStamp offset");
