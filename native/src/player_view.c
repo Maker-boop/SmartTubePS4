@@ -502,7 +502,7 @@ int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
     int rc;
     if(!video||!audio||video==audio||!video_url||!audio_url||
        !video_url[0]||!audio_url[0]) return -1;
-    smarttube_boot_log("[AVPLAYER] adaptive pair begin video=%s audio=%s",video_url,audio_url);
+    smarttube_boot_log("[AVPLAYER] adaptive pair begin video_bytes=%u audio_bytes=%u",\n        (unsigned)strlen(video_url),(unsigned)strlen(audio_url));
     rc=player_view_start_internal(video,video_url,1,0);
     smarttube_boot_log("[AVPLAYER] adaptive video prepare/start rc=%d ready=%d events=%u",
         rc,__atomic_load_n(&video->event_ready,__ATOMIC_ACQUIRE),
