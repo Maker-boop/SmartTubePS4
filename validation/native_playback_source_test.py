@@ -46,7 +46,7 @@ assert "deviceMake" in resolver and "Oculus" in resolver and "Quest 3" in resolv
 assert "osName" in resolver and "Android" in resolver and "12L" in resolver
 assert "thirdParty" in resolver and "https://youtube.com" in resolver
 assert 'client=%s playabilityStatus.status=%s reason=%s' in resolver
-assert 'HTTP %d response body bytes=%u' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver
+assert 'HTTP %d exact response body bytes=%u' in resolver and 'playabilityStatus.status=HTTP_ERROR' in resolver
 assert 'json_get_string(ps,pse,"reason",playability_reason' in resolver
 assert "g_default_quality" in main and "480p" in main
 assert "Range" in transport and "sceHttpSetAutoRedirect(template_id,1)" in transport
