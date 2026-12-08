@@ -27,6 +27,8 @@ typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
 
 static void avplayer_event_callback(void *object,int32_t event,
                                     int32_t source_id,void *event_data) {
+    smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback ENTER object=%p event=0x%X source=%d data=%p",object,(unsigned)event,source_id,event_data);
+    fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     if(!v) return;
     {
@@ -68,6 +70,8 @@ static void avplayer_deallocate_texture(void *object,void *memory) {
 /* The callback object is player_view_t: count opens and support both
    packaged /app0 files and remote HTTP sources. */
 static int32_t avplayer_open_file(void *object,const char *name) {
+    smarttube_boot_log("[AVPLAYER CALLBACK] openFile ENTER object=%p name=%s",object,name?name:"(null)");
+    fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
     if(!v) return -1;
@@ -79,7 +83,9 @@ static int32_t avplayer_open_file(void *object,const char *name) {
        fileReplacement callback, avoiding libSceAvPlayer's native URL path. */
     if(v->source_name[0] && strcmp(name,v->source_name)==0) {
         if(!v->stream_url[0]) { v->file_open_error=-2; goto done; }
+        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe begin url_bytes=%u",(unsigned)strlen(v->stream_url)); fflush(stderr);
         rc=smarttube_avplayer_http_open(&v->http_file,v->stream_url);
+        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe end rc=%d size=%llu",rc,(unsigned long long)v->http_file.size); fflush(stderr);
         if(rc==0) (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
         else v->file_open_error=rc;
         goto done;
@@ -94,6 +100,7 @@ done:
     return rc;
 }
 static int32_t avplayer_close_file(void *object) {
+    smarttube_boot_log("[AVPLAYER CALLBACK] closeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
     if(!v) return -1;
@@ -104,6 +111,7 @@ static int32_t avplayer_close_file(void *object) {
     return rc;
 }
 static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t offset,uint32_t length) {
+    smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile ENTER object=%p buffer=%p offset=%llu length=%u",object,buffer,(unsigned long long)offset,length); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
     if(!v) return -1;
@@ -123,6 +131,7 @@ done:
     return rc;
 }
 static uint64_t avplayer_size_file(void *object) {
+    smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     uint64_t size=0;
     if(!v) return 0;
@@ -410,7 +419,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,
            url_len==0 || url_len>=sizeof(v->stream_url) ||
            strlen(virtual_path)>=sizeof(v->source_name)) return -1;
         memcpy(v->stream_url,url,url_len+1);
-        snprintf(v->source_name,sizeof(v->source_name),"%s",virtual_path);
+        snprintf(v->source_name,sizeof(v->source_name),"http://stream%s",virtual_path);
         add_source_uri=v->source_name;
     }
     snprintf(v->status,sizeof(v->status),"LOADING AVPLAYER MODULE");
@@ -470,6 +479,24 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     data.auto_start=0;
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
        It does not return an integer status code plus an output handle. */
+    smarttube_boot_log("[AVPLAYER ABI] sizeof init=%u mem=%u file=%u event=%u",
+        (unsigned)sizeof(SceAvPlayerInitData),(unsigned)sizeof(SceAvPlayerMemAllocator),
+        (unsigned)sizeof(SceAvPlayerFileReplacement),(unsigned)sizeof(SceAvPlayerEventReplacement));
+    smarttube_boot_log("[AVPLAYER ABI] init offsets mem=%u file=%u event=%u debug=%u priority=%u framebuffers=%u autoStart=%u reserved=%u defaultLanguage=%u",
+        (unsigned)offsetof(SceAvPlayerInitData,memory_replacement),(unsigned)offsetof(SceAvPlayerInitData,file_replacement),
+        (unsigned)offsetof(SceAvPlayerInitData,event_replacement),(unsigned)offsetof(SceAvPlayerInitData,debug_level),
+        (unsigned)offsetof(SceAvPlayerInitData,base_priority),(unsigned)offsetof(SceAvPlayerInitData,num_output_video_framebuffers),
+        (unsigned)offsetof(SceAvPlayerInitData,auto_start),(unsigned)offsetof(SceAvPlayerInitData,reserved),
+        (unsigned)offsetof(SceAvPlayerInitData,default_language));
+    smarttube_boot_log("[AVPLAYER ABI] mem fields object=%u allocate=%u deallocate=%u allocateTexture=%u deallocateTexture=%u",
+        (unsigned)offsetof(SceAvPlayerMemAllocator,object),(unsigned)offsetof(SceAvPlayerMemAllocator,allocate),
+        (unsigned)offsetof(SceAvPlayerMemAllocator,deallocate),(unsigned)offsetof(SceAvPlayerMemAllocator,allocate_texture),
+        (unsigned)offsetof(SceAvPlayerMemAllocator,deallocate_texture));
+    smarttube_boot_log("[AVPLAYER ABI] file fields object=%u open=%u close=%u readOffset=%u size=%u event fields object=%u callback=%u",
+        (unsigned)offsetof(SceAvPlayerFileReplacement,object),(unsigned)offsetof(SceAvPlayerFileReplacement,open),
+        (unsigned)offsetof(SceAvPlayerFileReplacement,close),(unsigned)offsetof(SceAvPlayerFileReplacement,read_offset),
+        (unsigned)offsetof(SceAvPlayerFileReplacement,size),(unsigned)offsetof(SceAvPlayerEventReplacement,object),
+        (unsigned)offsetof(SceAvPlayerEventReplacement,callback));
     smarttube_boot_log("[AVPLAYER] init begin callbacks=%d",with_file_callbacks);
     v->handle=init_fn(&data);
     smarttube_boot_log("[AVPLAYER] init result handle=%p",(void *)v->handle);
