@@ -104,6 +104,11 @@ static int g_pad_initialized;
 static char g_status[STATUS_CAPACITY] = "STARTING";
 static char g_player_status[STATUS_CAPACITY] = "";
 static player_view_t g_native_player;
+static OrbisPthread g_playback_thread;
+static volatile int g_playback_busy;
+static int g_playback_thread_started;
+static char g_playback_video_id[32];
+static int g_playback_quality;
 /* Screen 0 is a real search: browseId FEtrending is a hard 400 on ANDROID_VR. */
 static const char *g_searches[] = {
     "trending videos", "YouTube Shorts", "kids videos", "sports highlights",
@@ -846,30 +851,58 @@ static int add_video(const innertube_video_t *item) {
     layout_video_text(v);
     return 1;
 }
-/* Resolve the selected card to a real YouTube progressive H.264/AAC
-   URL. No local test-media path is ever passed to AvPlayer. */
-static int launch_selected_video(void) {
+/* Resolve and initialize AvPlayer away from the render/controller loop.
+   The UI thread owns input and frame submission; this worker owns network
+   resolution and the potentially slow AvPlayer READY wait. */
+static void *playback_start_worker(void *unused) {
     int rc;
     char stream_url[4096],reason[112];
+    (void)unused;
+    smarttube_network_lock();
+    rc=youtube_stream_resolve(g_playback_video_id,g_playback_quality,
+                              stream_url,sizeof(stream_url),reason,sizeof(reason));
+    smarttube_network_unlock();
+    if(rc!=0) {
+        snprintf(g_player_status,sizeof(g_player_status),"STREAM RESOLVE FAILED: %.96s",reason);
+        g_playback_busy=0;
+        return NULL;
+    }
+    snprintf(g_player_status,sizeof(g_player_status),"%s",
+             strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
+    rc=strstr(reason,"HLS MANIFEST")
+       ?player_view_start_direct(&g_native_player,stream_url)
+       :player_view_start(&g_native_player,stream_url);
+    if(rc!=0)
+        snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
+    else
+        snprintf(g_player_status,sizeof(g_player_status),"PLAYING");
+    g_playback_busy=0;
+    return NULL;
+}
+static int launch_selected_video(void) {
     if(g_selected<0||g_selected>=g_video_count) {
         snprintf(g_player_status,sizeof(g_player_status),"NO VIDEO SELECTED");
         return -1;
     }
+    if(g_playback_busy) {
+        snprintf(g_player_status,sizeof(g_player_status),"VIDEO START ALREADY IN PROGRESS");
+        return -1;
+    }
+    if(g_playback_thread_started) {
+        (void)scePthreadJoin(g_playback_thread,NULL);
+        g_playback_thread_started=0;
+    }
+    snprintf(g_playback_video_id,sizeof(g_playback_video_id),"%s",g_videos[g_selected].id);
+    g_playback_quality=g_default_quality;
     snprintf(g_player_status,sizeof(g_player_status),"RESOLVING YOUTUBE STREAM...");
-    smarttube_network_lock();
-    rc=youtube_stream_resolve(g_videos[g_selected].id,g_default_quality,stream_url,sizeof(stream_url),
-                              reason,sizeof(reason));
-    smarttube_network_unlock();
-    if(rc!=0) {
-        snprintf(g_player_status,sizeof(g_player_status),"STREAM RESOLVE FAILED: %.96s",reason);
-        return rc;
+    g_playback_busy=1;
+    if(scePthreadCreate(&g_playback_thread,NULL,playback_start_worker,NULL,"stb_playback")!=0) {
+        g_playback_busy=0;
+        snprintf(g_player_status,sizeof(g_player_status),"PLAYBACK THREAD START FAILED");
+        return -1;
     }
-    snprintf(g_player_status,sizeof(g_player_status),"%s",strstr(reason,"HLS MANIFEST")?"OPENING HLS STREAM":"OPENING H264/AAC STREAM");
-    rc=strstr(reason,"HLS MANIFEST")?player_view_start_direct(&g_native_player,stream_url):player_view_start(&g_native_player,stream_url);
-    if(rc!=0) {
-        snprintf(g_player_status,sizeof(g_player_status),"AVPLAYER ERROR: %d",rc);
-    }
-    return rc;
+    g_playback_thread_started=1;
+    return 0;
 }
 
 static void fetch_feed(void) {
@@ -1670,6 +1703,7 @@ int main(int argc,char **argv) {
         prev=buttons;
         sceKernelUsleep(FRAME_INTERVAL_US);
     }
+    if(g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL); g_playback_thread_started=0; }
     player_view_stop(&g_native_player);
     shutdown_controller();
     if(g_update_thread_started) { (void)scePthreadJoin(g_update_thread,NULL); g_update_thread_started=0; }
