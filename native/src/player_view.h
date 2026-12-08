@@ -12,6 +12,9 @@ typedef struct player_view {
     uint64_t sync_last_check_ms;
     uint32_t module_id; SceAvPlayerHandle handle;
     smarttube_avplayer_http_file_t http_file;
+    /* Per-player source context: signed HTTPS URL is never passed to AddSource. */
+    char stream_url[16384];
+    char source_name[32];
     void *local_file;
     uint32_t file_open_calls;
     uint32_t file_open_successes;
