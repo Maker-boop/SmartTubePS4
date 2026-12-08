@@ -76,15 +76,28 @@ static int load_cached_avatar(uint8_t **pixels,int *width,int *height){
     smarttube_boot_log("[PROFILE] cached avatar decode rc=%d size=%dx%d",rc,rc==0?*width:0,rc==0?*height:0);
     memset(data,0,(size_t)len);free(data);return rc;
 }
+static int avatar_jpeg_url(const char *source,char *out,size_t cap){
+    const char *eq;size_t prefix;
+    static const char suffix[]="=s240-c-k-c0x00ffffff-no-rj";
+    if(!source||!out||cap<sizeof(suffix))return 0;
+    if(strncmp(source,"https://yt3.ggpht.com/",22)!=0&&
+       strncmp(source,"https://yt3.googleusercontent.com/",34)!=0)return 0;
+    eq=strchr(source,'=');
+    prefix=eq?(size_t)(eq-source):strlen(source);
+    if(prefix+sizeof(suffix)>cap)return 0;
+    memcpy(out,source,prefix);memcpy(out+prefix,suffix,sizeof(suffix));
+    return 1;
+}
 static int fetch_avatar(const char *url,uint8_t **pixels,int *width,int *height){
-    uint8_t *encoded;size_t size=0;FILE *f;int rc;
+    uint8_t *encoded;size_t size=0;FILE *f;int rc;char jpeg_url[2048];
     smarttube_boot_log("[PROFILE] avatar cache lookup begin");
     if(load_cached_avatar(pixels,width,height)==0){smarttube_boot_log("[PROFILE] avatar cache decode complete");return 0;}
     smarttube_boot_log("[PROFILE] avatar cache miss; downloading remote JPEG");
     encoded=(uint8_t *)malloc(YT_AVATAR_ENCODED_CAP);if(!encoded)return -1;
     smarttube_boot_log("[PROFILE] avatar HTTP download begin");
+    if(!avatar_jpeg_url(url,jpeg_url,sizeof(jpeg_url))){free(encoded);return -1;}
     smarttube_network_lock();
-    rc=smarttube_avatar_http_get(url,encoded,YT_AVATAR_ENCODED_CAP,&size);
+    rc=smarttube_avatar_http_get(jpeg_url,encoded,YT_AVATAR_ENCODED_CAP,&size);
     smarttube_network_unlock();
     smarttube_boot_log("[PROFILE] avatar HTTP download rc=%d bytes=%u",rc,(unsigned)size);
     if(rc==0&&size>0){
