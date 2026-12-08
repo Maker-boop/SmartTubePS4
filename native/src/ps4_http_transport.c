@@ -801,7 +801,7 @@ static int32_t fetch_youtube_visitor_id(char *out,size_t cap)
     rc=sceHttpAddRequestHeader(rid,"Accept","text/html",0);if(rc<0)goto visitor_done;
     rc=sceHttpAddRequestHeader(rid,"Accept-Encoding","identity",0);if(rc<0)goto visitor_done;
     rc=sceHttpSendRequest(rid,NULL,0);if(rc<0)goto visitor_done;
-    rc=sceHttpGetStatusCode(rid,&status);if(rc<0||status!=200){rc=-status;goto visitor_done;}
+    rc=sceHttpGetStatusCode(rid,&status);if(rc<0)goto visitor_done;if(status!=200){rc=-status;goto visitor_done;}
     for(;;){int32_t got=sceHttpReadData(rid,chunk,sizeof(chunk));if(got<0){rc=got;goto visitor_done;}if(!got)break;
         if((size_t)got>256u*1024u-total){rc=-1;goto visitor_done;}memcpy(page+total,chunk,(size_t)got);total+=(size_t)got;}
     page[total]=0;
@@ -843,6 +843,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
     if(strcmp(client_name,"ANDROID_VR")==0&&(!visitor_to_send||!visitor_to_send[0])){
         if(fetch_youtube_visitor_id(visitor_fetched,sizeof(visitor_fetched))==0)visitor_to_send=visitor_fetched;
+        else smarttube_boot_log("[STREAM] ANDROID_VR visitorData unavailable; omitting X-Goog-Visitor-Id");
     }
     template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto player_post_done;}
