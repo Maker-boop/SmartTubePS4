@@ -57,8 +57,10 @@ assert "avc1" in resolver and "mp4a" in resolver
 assert ".googlevideo.com" in resolver
 assert "smarttube_youtube_player_http_post" in resolver
 assert "smarttube_oauth_access_token" not in resolver
-assert "cl->user_agent,visitor_id,response" in resolver
+assert "cl->user_agent,visitor_id[0]?visitor_id:NULL,response" in resolver
+assert ',"visitorData":' in resolver
 assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
+assert "adaptiveFormats[0] has_direct_url=0 keys=%s" in resolver
 assert "hlsManifestUrl present=%d decoded=%d url_len=%u accepted=%d" in resolver
 assert "adaptive candidate client=%s itag=%lu mimeType=%s has_direct_url=%d has_signatureCipher=%d url_len=%u rejection_reason=%s" in resolver
 assert "SIGNATURE_CIPHER_UNSUPPORTED" in resolver
@@ -66,8 +68,10 @@ assert "URL_HOST_NOT_ALLOWED" in resolver
 assert "URL_DECODE_FAILED_OR_TOO_LONG" in resolver
 assert "ACCEPTED_H264_VIDEO" in resolver and "ACCEPTED_AAC_AUDIO" in resolver
 assert "json_string_decode(url_value,url_end,c->url,sizeof(c->url))" in resolver
-assert resolver.index('{"IOS","21.26.4"') < resolver.index('{"ANDROID_VR","1.60.19"')
-assert resolver.index('{"ANDROID_VR","1.60.19"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
+assert resolver.index('{"IOS","21.26.4"') < resolver.index('{"ANDROID_VR","1.61.48"')
+assert resolver.index('{"ANDROID_VR","1.61.48"') < resolver.index('{"ANDROID_TESTSUITE","1.9"')
+assert resolver.index('{"ANDROID_TESTSUITE","1.9"') < resolver.index('{"MWEB","2.20250101.00.00"')
+assert resolver.index('{"MWEB","2.20250101.00.00"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
 assert resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"') < resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"')
 assert "deviceMake" in resolver and "Oculus" in resolver and "Quest 3" in resolver
 assert "osName" in resolver and "Android" in resolver and "12L" in resolver
@@ -107,7 +111,11 @@ assert 'X-YouTube-Client-Name' in transport
 assert "X-Goog-Visitor-Id" in transport and "Authorization" in transport
 player_post = transport.split("int32_t smarttube_youtube_player_http_post",1)[1].split("player_post_done:",1)[0]
 assert "Authorization" not in player_post
-assert "fetch_youtube_visitor_id" in transport and 'client_id="56"' in transport
+assert "fetch_youtube_visitor_id" in transport and 'client_id="1"' in transport
+assert "smarttube_youtube_visitor_data" in transport and "g_youtube_visitor_data_loaded" in transport
+assert 'client_id="30"' in transport and 'client_id="2"' in transport
+assert 'smarttube_boot_log("[STREAM] visitorData fetched and cached in memory length=%u"' in transport
+assert 'sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0)' in transport
 assert "error_status=%s" in resolver and "error_code=%lu" in resolver
 assert "%.*s" not in resolver
 assert "adaptive pair begin video=%s audio=%s" not in player
