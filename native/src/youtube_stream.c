@@ -32,7 +32,7 @@ static const client_profile_t clients[] = {
   "",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
  {"MWEB","2.20250101.00.00",
   "Mozilla/5.0 (Linux; Android 12; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-  "","","",""},
+  "","",""},
  {"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0",
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36",
   "EMBED","",",\"thirdParty\":{\"embedUrl\":\"https://youtube.com\"}"},
