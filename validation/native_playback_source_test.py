@@ -58,6 +58,10 @@ assert "__atomic_add_fetch(&v->file_read_calls,1,__ATOMIC_RELAXED)" in player
 assert "__atomic_store_n(&v->file_read_last_offset,offset,__ATOMIC_RELAXED)" in player
 assert "__atomic_load_n(&g_native_player.file_read_calls,__ATOMIC_RELAXED)" in main
 assert "__atomic_load_n(&g_native_player.event_count,__ATOMIC_RELAXED)" in main
+assert "__atomic_add_fetch(&v->audio_probe_calls,1,__ATOMIC_RELAXED)" in player
+assert "__atomic_add_fetch(&v->audio_output_frames,AUDIO_GRAIN_FRAMES,__ATOMIC_RELAXED)" in player
+assert "__atomic_load_n(&g_native_player.audio_probe_calls,__ATOMIC_RELAXED)" in main
+assert "__atomic_load_n(&g_native_player.audio_output_frames,__ATOMIC_RELAXED)" in main
 print("Native YouTube playback source invariants passed.")
 
 assert 'sceHttpCreateTemplate(g_http_id,user_agent' in transport
