@@ -131,7 +131,9 @@ static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t o
     (void)__atomic_add_fetch(&v->file_read_calls,1,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_offset,offset,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_length,length,__ATOMIC_RELAXED);
-    if(!buffer || length==0 || length>(uint32_t)INT32_MAX) goto done;
+    if(!buffer) goto done;
+    if(length==0) { rc=0; goto done; }
+    if(length>(uint32_t)INT32_MAX) goto done;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file;
         if(offset>(uint64_t)INT64_MAX || fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
