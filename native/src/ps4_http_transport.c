@@ -800,6 +800,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(strcmp(client_name,"ANDROID_VR")==0)client_id="28";
     else if(strcmp(client_name,"IOS")==0)client_id="5";
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)client_id="85";
+    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)client_id="56";
     else return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
     template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
@@ -820,11 +821,23 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version",client_version,0);if(rc<0)goto player_post_done;
+    if(strcmp(client_name,"ANDROID_VR")==0) {
+        char auth[4200];
+        if(bearer_token&&bearer_token[0]) {
+            int auth_len=snprintf(auth,sizeof(auth),"Bearer %s",bearer_token);
+            if(auth_len<0||(size_t)auth_len>=sizeof(auth)){rc=-1;goto player_post_done;}
+            rc=sceHttpAddRequestHeader(request_id,"Authorization",auth,0);
+            memset(auth,0,sizeof(auth));if(rc<0)goto player_post_done;
+        }
+        if(visitor_id&&visitor_id[0]) {
+            rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_id,0);if(rc<0)goto player_post_done;
+        }
+    }
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
     rc=sceHttpSendRequest(request_id,body,strlen(body));if(rc<0)goto player_post_done;
     rc=sceHttpGetStatusCode(request_id,&status);if(rc<0)goto player_post_done;
     *http_status=status;
-    if(status!=200){rc=-status;goto player_post_done;}
+    /* Read bounded HTTP error bodies for resolver diagnostics. */
     for(;;){
         int32_t got=sceHttpReadData(request_id,chunk,sizeof(chunk));
         if(got<0){rc=got;goto player_post_done;}
@@ -832,7 +845,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
         if((size_t)got>out_cap-1-total){rc=-1;goto player_post_done;}
         memcpy(out+total,chunk,(size_t)got);total+=(size_t)got;
     }
-    out[total]='\0';*out_size=total;rc=0;
+    out[total]='\0';*out_size=total;rc=(status==200)?0:-status;
 player_post_done:
     if(request_id>=0)(void)sceHttpDeleteRequest(request_id);
     if(conn_id>=0)(void)sceHttpDeleteConnection(conn_id);
