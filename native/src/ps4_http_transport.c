@@ -11,6 +11,7 @@
 #include "innertube.h"
 #include "release_metadata.h"
 #include "ps4_http_transport.h"
+#include "boot_log.h"
 
 /* The toolchain image's Net.h declares these symbols as void, but the PS4 ABI
    returns initialization status and an allocated pool id. */
@@ -819,7 +820,7 @@ visitor_done:
 }
 
 /* Public InnerTube player response. Client identity and User-Agent must match
-   the client context in the POST body; no OAuth/account data is sent. */
+   the client context in the POST body; Android VR may use account/visitor headers. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
                                             const char *client_version,const char *user_agent,
                                             const char *bearer_token,const char *visitor_id,
