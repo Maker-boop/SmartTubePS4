@@ -27,6 +27,9 @@ static const client_profile_t clients[] = {
  {"ANDROID_VR","1.61.48",
   "com.google.android.youtube/1.61.48 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "WATCH",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
+ {"ANDROID","20.10.38",
+  "com.google.android.youtube/20.10.38 (Linux; U; Android 13; en_US; Pixel 7 Build/TQ3A.230805.001)",
+  "",",\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 7\",\"osName\":\"Android\",\"osVersion\":\"13\"",""},
  {"ANDROID_TESTSUITE","1.9",
   "com.google.android.youtube/1.9 (Linux; U; Android 12L; en_US; Quest 3 Build/SQ3A.220705.003)",
   "",",\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",""},
@@ -310,7 +313,7 @@ int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
         response_size=0;status=0;response[0]=0;
         rc=smarttube_youtube_player_http_post(body,cl->name,cl->version,
              cl->user_agent,visitor_id[0]?visitor_id:NULL,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
-        smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
+        smarttube_boot_log("[STREAM] client=%s http=%d rc=%d response_bytes=%u",cl->name,status,rc,(unsigned)response_size);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
             log_player_http_error(cl->name,response,response_size,status,rc);
             smarttube_boot_log("[STREAM] client=%s playabilityStatus.status=HTTP_ERROR reason=HTTP %d transport_rc=%d",cl->name,status,rc);
