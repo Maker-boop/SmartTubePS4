@@ -39,10 +39,14 @@ assert "avc1" in resolver and "mp4a" in resolver
 assert ".googlevideo.com" in resolver
 assert "smarttube_youtube_player_http_post" in resolver
 assert "adaptiveFormats" in resolver and "hlsManifestUrl" in resolver
-assert '{"IOS","19.29.1","com.google.ios.youtube/19.29.1' in resolver
-assert resolver.index('{"IOS","19.29.1"') < resolver.index('{"ANDROID_VR"')
-assert "ANDROID_VR" in resolver and "TVHTML5_SIMPLY_EMBEDDED_PLAYER" in resolver
-assert "playabilityStatus.status" in resolver
+assert resolver.index('{"ANDROID_VR","1.60.19"') < resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"')
+assert resolver.index('{"TVHTML5_SIMPLY_EMBEDDED_PLAYER","2.0"') < resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"')
+assert resolver.index('{"WEB_EMBEDDED_PLAYER","1.20250101.01.00"') < resolver.index('{"IOS","19.29.1"')
+assert '"deviceMake":"Oculus","deviceModel":"Quest 3","osName":"Android","osVersion":"12L"' in resolver
+assert '"thirdParty":{"embedUrl":"https://youtube.com"}' in resolver
+assert 'client=%s playabilityStatus.status=%s reason=%s' in resolver
+assert 'playabilityStatus.status=UNAVAILABLE reason=HTTP' in resolver
+assert 'json_get_string(ps,pse,"reason",playability_reason' in resolver
 assert "g_default_quality" in main and "480p" in main
 assert "Range" in transport and "sceHttpSetAutoRedirect(template_id,1)" in transport
 assert "sceAudioOutOpen" in player and "sceAudioOutOutput" in player
