@@ -1,7 +1,6 @@
 #include "youtube_stream.h"
 #include "ps4_http_transport.h"
 #include "boot_log.h"
-#include "google_oauth.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,7 +113,7 @@ static int extract_streaming(const char*json,size_t len,int quality,const char*c
 int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
                                 size_t url_cap,char *audio_url,size_t audio_url_cap,
                                 char *reason,size_t reason_cap) {
-    char body[1024],*response,access_token[4096]={0},visitor_id[512]={0};
+    char body[1024],*response,visitor_id[512]={0};
     size_t response_size=0;
     int32_t status=0,rc;
     unsigned i;
@@ -122,7 +121,6 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
     if(audio_url&&audio_url_cap)audio_url[0]=0;
     if(reason&&reason_cap)reason[0]=0;
     if(!valid_id(video_id)||!url||url_cap<32||!audio_url||audio_url_cap<32||!reason||reason_cap<8)return -1;
-    (void)smarttube_oauth_access_token(access_token,sizeof(access_token));
     { FILE *vf=fopen("/data/SmartTubePS4/visitor_id.txt","rb");
       if(vf){size_t vn=fread(visitor_id,1,sizeof(visitor_id)-1,vf);visitor_id[vn]=0;fclose(vf);
         while(vn&&((unsigned char)visitor_id[vn-1]<=0x20))visitor_id[--vn]=0;
@@ -144,7 +142,7 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
         }
         response_size=0;status=0;response[0]=0;
         rc=smarttube_youtube_player_http_post(body,cl->name,cl->version,
-             cl->user_agent,access_token,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
+             cl->user_agent,NULL,visitor_id,response,PLAYER_RESPONSE_CAP+1u,&response_size,&status);
         smarttube_boot_log("[STREAM] client=%s http=%d rc=%d",cl->name,status,rc);
         if(rc<0||status!=200||response_size>PLAYER_RESPONSE_CAP) {
             smarttube_boot_log("[STREAM] client=%s HTTP %d exact response body bytes=%u: %.*s",
@@ -155,11 +153,11 @@ int32_t youtube_stream_resolve_ex(const char *video_id,int quality,char *url,
         response[response_size]=0;
         rc=extract_streaming(response,response_size,quality,cl->name,
                              url,url_cap,audio_url,audio_url_cap,reason,reason_cap);
-        if(rc==0||rc==1||rc==2){free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));return rc==1?0:rc;}
+        if(rc==0||rc==1||rc==2){free(response);memset(visitor_id,0,sizeof(visitor_id));return rc==1?0:rc;}
         smarttube_boot_log("[STREAM] client=%s resolver_attempt=FAILED detail=%s",
                            cl->name,reason);
     }
-    free(response);memset(access_token,0,sizeof(access_token));memset(visitor_id,0,sizeof(visitor_id));
+    free(response);memset(visitor_id,0,sizeof(visitor_id));
     return -1;
 }
 int32_t youtube_stream_resolve(const char *video_id,int quality,char *url,
