@@ -940,6 +940,10 @@ static void *playback_start_worker(void *unused) {
         playback_busy_store(0);
         return NULL;
     }
+    smarttube_boot_log("[STREAM] playback source selected result=%d mode=%s reason=%s video_url_bytes=%u audio_url_bytes=%u",
+        rc,rc==2?"ADAPTIVE_H264_AAC_PAIR":
+        (strstr(reason,"HLS MANIFEST")?"HLS_SINGLE_SOURCE":"PROGRESSIVE_MUXED_MP4"),
+        reason,(unsigned)strlen(stream_url),(unsigned)strlen(audio_url));
     if(rc==2) {
         player_status_setf("OPENING ADAPTIVE VIDEO + AUDIO...");
         smarttube_boot_log("[STREAM] starting dual AvPlayer adaptive pair");

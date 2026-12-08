@@ -30,7 +30,7 @@ static void avplayer_event_callback(void *object,int32_t event,
     smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback ENTER object=%p event=0x%X source=%d data=%p",object,(unsigned)event,source_id,event_data);
     fflush(stderr);
     player_view_t *v=(player_view_t *)object;
-    if(!v) return;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback EXIT null object"); fflush(stderr); return; }
     {
         uint32_t count=__atomic_add_fetch(&v->event_count,1,__ATOMIC_RELAXED);
         __atomic_store_n(&v->event_last,event,__ATOMIC_RELAXED);
@@ -45,6 +45,10 @@ static void avplayer_event_callback(void *object,int32_t event,
     if(event>=0x20) (void)__atomic_add_fetch(&v->event_error_count,1,__ATOMIC_RELAXED);
     fprintf(stderr,"[AVPLAYER EVENT] event=0x%X source=%d data=%p count=%u\n",
             (unsigned)event,source_id,event_data,__atomic_load_n(&v->event_count,__ATOMIC_RELAXED));
+    fflush(stderr);
+    smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback EXIT event=0x%X source=%d count=%u",
+        (unsigned)event,source_id,__atomic_load_n(&v->event_count,__ATOMIC_RELAXED));
+    fflush(stderr);
 }
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
     void *memory=NULL;
@@ -68,13 +72,15 @@ static void avplayer_deallocate_texture(void *object,void *memory) {
 }
 
 /* The callback object is player_view_t: count opens and support both
-   packaged /app0 files and remote HTTP sources. */
+   packaged /app0 files and remote HTTP sources.
+   The callback ABI returns an int32 token directly (there is no out-parameter):
+   nonnegative means open succeeded, with 0 a valid token; negative means error. */
 static int32_t avplayer_open_file(void *object,const char *name) {
     smarttube_boot_log("[AVPLAYER CALLBACK] openFile ENTER object=%p name=%s",object,name?name:"(null)");
     fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] openFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_open_calls,1,__ATOMIC_RELAXED);
     v->file_open_error=0;
     if(!name) goto done;
@@ -85,7 +91,8 @@ static int32_t avplayer_open_file(void *object,const char *name) {
         if(!v->stream_url[0]) { v->file_open_error=-2; goto done; }
         smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe begin url_bytes=%u",(unsigned)strlen(v->stream_url)); fflush(stderr);
         rc=smarttube_avplayer_http_open(&v->http_file,v->stream_url);
-        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe end rc=%d size=%llu",rc,(unsigned long long)v->http_file.size); fflush(stderr);
+        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP open returned rc=%d opened=%d size=%llu url_bytes=%u",
+            rc,v->http_file.opened,(unsigned long long)v->http_file.size,(unsigned)strlen(v->http_file.url)); fflush(stderr);
         if(rc==0) (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
         else v->file_open_error=rc;
         goto done;
@@ -97,44 +104,56 @@ static int32_t avplayer_open_file(void *object,const char *name) {
     rc=0;
 done:
     __atomic_store_n(&v->file_open_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] openFile EXIT rc=%d error=%d opened=%d size=%llu local_file=%p",
+        rc,v->file_open_error,v->http_file.opened,(unsigned long long)v->http_file.size,v->local_file);
+    fflush(stderr);
     return rc;
 }
 static int32_t avplayer_close_file(void *object) {
     smarttube_boot_log("[AVPLAYER CALLBACK] closeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] closeFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_close_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) { rc=fclose((FILE *)v->local_file); v->local_file=NULL; }
     { int32_t http_rc=smarttube_avplayer_http_close(&v->http_file); if(rc==0) rc=http_rc; }
     __atomic_store_n(&v->file_close_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] closeFile EXIT rc=%d local_file=%p http_opened=%d",
+        rc,v->local_file,v->http_file.opened);
+    fflush(stderr);
     return rc;
 }
 static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t offset,uint32_t length) {
     smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile ENTER object=%p buffer=%p offset=%llu length=%u",object,buffer,(unsigned long long)offset,length); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_read_calls,1,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_offset,offset,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_length,length,__ATOMIC_RELAXED);
     if(!buffer) goto done;
+    if(length==0) { rc=0; goto done; }
+    if(length>(uint32_t)INT32_MAX) goto done;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file;
-        if(fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
+        if(offset>(uint64_t)INT64_MAX || fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
         rc=(int32_t)fread(buffer,1,(size_t)length,fp);
+        if(ferror(fp)) rc=-1;
     } else {
         rc=smarttube_avplayer_http_read(&v->http_file,buffer,offset,length);
     }
 done:
     __atomic_store_n(&v->file_read_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile EXIT rc=%d offset=%llu length=%u opened=%d size=%llu",
+        rc,(unsigned long long)offset,length,v->http_file.opened,(unsigned long long)v->http_file.size);
+    fflush(stderr);
     return rc;
 }
 static uint64_t avplayer_size_file(void *object) {
     smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     uint64_t size=0;
-    if(!v) return 0;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile EXIT null object size=0"); fflush(stderr); return 0; }
     (void)__atomic_add_fetch(&v->file_size_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file; off_t end;
@@ -147,6 +166,9 @@ static uint64_t avplayer_size_file(void *object) {
     }
 done:
     __atomic_store_n(&v->file_size_last_return,size,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile EXIT size=%llu opened=%d local_file=%p",
+        (unsigned long long)size,v->http_file.opened,v->local_file);
+    fflush(stderr);
     return size;
 }
 

@@ -142,9 +142,23 @@ assert "AVPLAYER ERROR: %d / 0x%08X" in main
 assert "sizeof(SceAvPlayerInitData) == 120" in (root / "native/src/av_player_abi.h").read_text()
 assert "offsetof(SceAvPlayerInitData, default_language) == 112" in (root / "native/src/av_player_abi.h").read_text()
 assert "[AVPLAYER ABI] init offsets" in player
-assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile ENTER" in player
-assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile ENTER" in player
-assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player
+assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] openFile EXIT" in player
+assert "[AVPLAYER CALLBACK] sizeFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile EXIT" in player
+assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] readOffsetFile EXIT" in player
+assert "[AVPLAYER CALLBACK] closeFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile EXIT" in player
+assert "nonnegative means open succeeded, with 0 a valid token; negative means error" in player
+assert "typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);" in (root / "native/src/av_player_abi.h").read_text()
+assert "sceHttpAbortRequest(request_id)" in transport
+assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player and "[AVPLAYER CALLBACK] eventCallback EXIT" in player
+assert "[STREAM] playback source selected result=%d mode=%s reason=%s" in main
+assert "if(length==0) { rc=0; goto done; }" in player
+assert "if(length>(uint32_t)INT32_MAX) goto done;" in player
+assert "offset>(uint64_t)INT64_MAX" in player
+assert "sceHttpAbortRequest(request_id)" in transport
+assert "[AVPLAYER HTTP] size probe cleanup complete" in transport
+assert "[AVPLAYER HTTP] read begin range=%s" in transport
+assert "[AVPLAYER HTTP] read complete range=%s rc=%d" in transport
+assert "if(rc>(int32_t)length) return -1;" in transport
 assert "http://stream%s" in player
 assert "[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin" in transport
 assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
