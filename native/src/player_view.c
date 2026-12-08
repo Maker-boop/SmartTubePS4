@@ -161,13 +161,13 @@ static void *avplayer_audio_worker(void *arg) {
             sceKernelUsleep(1000);
             continue;
         }
-        v->audio_probe_calls++;
-        v->audio_probe_frames++;
+        (void)__atomic_add_fetch(&v->audio_probe_calls,1,__ATOMIC_RELAXED);
+        (void)__atomic_add_fetch(&v->audio_probe_frames,1,__ATOMIC_RELAXED);
         channels=frame.details.audio.channel_count;
         rate=frame.details.audio.sample_rate;
-        v->probe_audio_channels=channels;
-        v->probe_audio_sample_rate=rate;
-        v->probe_audio_size=frame.details.audio.size;
+        __atomic_store_n(&v->probe_audio_channels,channels,__ATOMIC_RELAXED);
+        __atomic_store_n(&v->probe_audio_sample_rate,rate,__ATOMIC_RELAXED);
+        __atomic_store_n(&v->probe_audio_size,frame.details.audio.size,__ATOMIC_RELEASE);
         if(channels==0||channels>8||rate<8000||rate>96000) {
             __atomic_store_n(&v->audio_error,-2,__ATOMIC_RELEASE);
             continue;
@@ -196,7 +196,7 @@ static void *avplayer_audio_worker(void *arg) {
                 if(__atomic_load_n(&v->audio_running,__ATOMIC_ACQUIRE) && v->audio_output_handle>=0) {
                     int rc=sceAudioOutOutput(v->audio_output_handle,pending);
                     if(rc<0) { __atomic_store_n(&v->audio_error,rc,__ATOMIC_RELEASE); __atomic_store_n(&v->audio_running,0,__ATOMIC_RELEASE); break; }
-                    v->audio_output_frames+=AUDIO_GRAIN_FRAMES;
+                    (void)__atomic_add_fetch(&v->audio_output_frames,AUDIO_GRAIN_FRAMES,__ATOMIC_RELAXED);
                 }
                 pending_frames=0;
             }
