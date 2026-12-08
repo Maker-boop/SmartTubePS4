@@ -66,6 +66,8 @@ enum {
 
 static int g_net_ready;
 static int32_t g_net_pool_id = -1, g_ssl_id = -1, g_http_id = -1;
+static char g_youtube_visitor_data[512];
+static int g_youtube_visitor_data_loaded;
 static struct {
     int32_t template_id, conn_id, request_id;
     char url[192];
@@ -828,6 +830,31 @@ visitor_done:
     free(page);return rc;
 }
 
+int32_t smarttube_youtube_visitor_data(char *out,size_t cap)
+{
+    int32_t rc;
+    if(!out||cap<2)return -1;
+    out[0]=0;
+    if(g_youtube_visitor_data_loaded) {
+        if(!g_youtube_visitor_data[0])return -1;
+        if(strlen(g_youtube_visitor_data)>=cap)return -1;
+        strcpy(out,g_youtube_visitor_data);
+        return 0;
+    }
+    rc=ssl_stage_init();if(rc<0)return rc;
+    rc=http_stage_init();if(rc<0)return rc;
+    rc=fetch_youtube_visitor_id(g_youtube_visitor_data,sizeof(g_youtube_visitor_data));
+    g_youtube_visitor_data_loaded=1;
+    if(rc<0||!g_youtube_visitor_data[0]) {
+        g_youtube_visitor_data[0]=0;
+        smarttube_boot_log("[STREAM] visitorData fetch failed rc=%d",rc);
+        return rc<0?rc:-1;
+    }
+    smarttube_boot_log("[STREAM] visitorData fetched and cached in memory length=%u",(unsigned)strlen(g_youtube_visitor_data));
+    if(strlen(g_youtube_visitor_data)>=cap)return -1;
+    strcpy(out,g_youtube_visitor_data);
+    return 0;
+}
 /* Public InnerTube player response. Client identity and User-Agent must match
    the client context in the POST body; Android VR may use account/visitor headers. */
 int32_t smarttube_youtube_player_http_post(const char *body,const char *client_name,
@@ -846,14 +873,16 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(http_status)*http_status=0;
     if(!body||!client_name||!client_version||!user_agent||!out||out_cap<2||!out_size||!http_status)return -1;
     if(strcmp(client_name,"ANDROID_VR")==0)client_id="28";
+    else if(strcmp(client_name,"ANDROID_TESTSUITE")==0)client_id="30";
+    else if(strcmp(client_name,"MWEB")==0)client_id="2";
     else if(strcmp(client_name,"IOS")==0)client_id="5";
     else if(strcmp(client_name,"TVHTML5_SIMPLY_EMBEDDED_PLAYER")==0)client_id="85";
-    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)client_id="56";
+    else if(strcmp(client_name,"WEB_EMBEDDED_PLAYER")==0)client_id="1";
     else return -1;
     if(g_http_id<0){rc=ssl_stage_init();if(rc<0)return rc;rc=http_stage_init();if(rc<0)return rc;}
-    if(strcmp(client_name,"ANDROID_VR")==0&&(!visitor_to_send||!visitor_to_send[0])){
-        if(fetch_youtube_visitor_id(visitor_fetched,sizeof(visitor_fetched))==0)visitor_to_send=visitor_fetched;
-        else smarttube_boot_log("[STREAM] ANDROID_VR visitorData unavailable; omitting X-Goog-Visitor-Id");
+    if(!visitor_to_send||!visitor_to_send[0]) {
+        if(smarttube_youtube_visitor_data(visitor_fetched,sizeof(visitor_fetched))==0)
+            visitor_to_send=visitor_fetched;
     }
     template_id=sceHttpCreateTemplate(g_http_id,user_agent,ORBIS_HTTP_VERSION_1_1,1);
     if(template_id<0){rc=template_id;goto player_post_done;}
@@ -873,7 +902,7 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Version",client_version,0);if(rc<0)goto player_post_done;
-    if(strcmp(client_name,"ANDROID_VR")==0&&visitor_to_send&&visitor_to_send[0]) {
+    if(visitor_to_send&&visitor_to_send[0]) {
         rc=sceHttpAddRequestHeader(request_id,"X-Goog-Visitor-Id",visitor_to_send,0);if(rc<0)goto player_post_done;
     }
     rc=sceHttpAddRequestHeader(request_id,"Accept-Encoding","identity",0);if(rc<0)goto player_post_done;
