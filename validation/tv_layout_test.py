@@ -218,7 +218,7 @@ assert "response_len = (uint64_t)response_len_native" in transport
 assert "[UPDATE HTTP] failed rc=0x%08X status=%d url=%s" in transport
 assert "stream->last_error = got" in transport
 
-# v2.11.0 neutral cinema theme and collapsible 10-foot navigation.
+# v2.11.1 neutral cinema theme and collapsible 10-foot navigation.
 assert "#define TV_SIDEBAR_ROW_START 250" in source
 assert "#define TV_SIDEBAR_ROW_STEP 54" in source
 assert "sidebar_w=g_focus_sidebar?TV_SIDEBAR_WIDTH:72" in source
