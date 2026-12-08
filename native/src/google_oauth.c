@@ -147,7 +147,7 @@ static int save_tokens(const char *j){
  esc(w->et,sizeof(w->et),w->t);esc(w->es,sizeof(w->es),w->s);
  (void)mkdir("/data/SmartTubePS4",0700);
  f=fopen(TMP,"wb");if(!f)goto save_done;(void)chmod(TMP,0600);
- if(fprintf(f,"{\\"access_token\\":\\"%s\\",\\"refresh_token\\":\\"%s\\",\\"token_type\\":\\"%s\\",\\"scope\\":\\"%s\\",\\"expires_in\\":%d,\\"saved_at\\":%lld}\\n",w->ea,w->er,w->et,w->es,json_int(j,"expires_in",3600),saved_at)<0||fflush(f)){
+ if(fprintf(f,"{\"access_token\":\"%s\",\"refresh_token\":\"%s\",\"token_type\":\"%s\",\"scope\":\"%s\",\"expires_in\":%d,\"saved_at\":%lld}\n",w->ea,w->er,w->et,w->es,json_int(j,"expires_in",3600),saved_at)<0||fflush(f)){
   fclose(f);f=NULL;remove(TMP);goto save_done;
  }
  if(fclose(f)){f=NULL;remove(TMP);goto save_done;}f=NULL;
@@ -216,7 +216,7 @@ int smarttube_oauth_access_token(char *out,size_t out_cap){
  if(!json_str(w->token_json,"access_token",w->access,sizeof(w->access))||
     !json_str(w->token_json,"refresh_token",w->refresh,sizeof(w->refresh)))goto token_done;
  expires=json_int(w->token_json,"expires_in",0);
- {const char *p=strstr(w->token_json,"\\"saved_at\\"");if(p&&(p=strchr(p,':'))!=NULL)saved_at=atoll(p+1);}
+ {const char *p=strstr(w->token_json,"\"saved_at\"");if(p&&(p=strchr(p,':'))!=NULL)saved_at=atoll(p+1);}
  now=time(NULL);
  if(saved_at>0&&expires>60&&now>0&&(long long)now<saved_at+(long long)expires-60){
   if(strlen(w->access)<out_cap){snprintf(out,out_cap,"%s",w->access);rc=0;}
