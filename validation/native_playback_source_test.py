@@ -75,7 +75,7 @@ assert 'sceHttpCreateTemplate(g_http_id,user_agent' in transport
 assert 'X-YouTube-Client-Name' in transport
 assert "X-Goog-Visitor-Id" in transport and "Authorization" in transport
 assert "fetch_youtube_visitor_id" in transport and 'client_id="56"' in transport
-assert "HTTP %d response body bytes=%u" in resolver
+assert "HTTP %d exact response body bytes=%u" in resolver
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile
 assert "image/jpeg, image/png" in transport
