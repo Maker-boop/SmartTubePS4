@@ -368,7 +368,30 @@ int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int heigh
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
-static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks,int enable_audio_output) {
+static int player_view_activate(player_view_t *v,int enable_audio_output) {
+    int rc;
+    if(!v||!v->handle||!v->start_fn||
+       !__atomic_load_n(&v->event_ready,__ATOMIC_ACQUIRE)) return -1;
+    v->start_called=1;
+    rc=v->start_fn(v->handle);
+    v->start_error=rc;
+    smarttube_boot_log("[AVPLAYER] Start rc=%d handle=%p enable_audio=%d",rc,
+                       (void *)v->handle,enable_audio_output);
+    if(rc<0) {
+        v->last_error=rc;
+        snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
+        return rc;
+    }
+    v->active=1;
+    if(enable_audio_output) avplayer_audio_start(v);
+    if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
+        snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
+    else snprintf(v->status,sizeof(v->status),"%s",
+                  enable_audio_output?"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE":"PLAYING - VIDEO OUTPUT ACTIVE");
+    __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
+    return 0;
+}
+static int player_view_start_internal(player_view_t *v,const char *url,int with_file_callbacks,int enable_audio_output,int start_when_ready) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
     if(!v||!url)return -1;
@@ -398,6 +421,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
     rc=resolve_symbol(v->module_id,"sceAvPlayerInit",(void **)&init_fn); if(rc<0||!init_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerAddSource",(void **)&add_fn); if(rc<0||!add_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
+    v->start_fn=start_fn;
     rc=resolve_symbol(v->module_id,"sceAvPlayerPause",(void **)&v->pause_fn); if(rc<0||!v->pause_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerResume",(void **)&v->resume_fn); if(rc<0||!v->resume_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerJumpToTime",(void **)&v->jump_fn); if(rc<0||!v->jump_fn)goto fail_symbol;
@@ -469,33 +493,19 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
             return v->last_error;
         }
     }
-    v->start_called=1;
-    rc=start_fn(v->handle);
-    v->start_error=rc;
-    smarttube_boot_log("[AVPLAYER] Start rc=%d handle=%p enable_audio=%d",rc,
-                       (void *)v->handle,enable_audio_output);
-    if(rc<0) {
-        v->last_error=rc;
-        snprintf(v->status,sizeof(v->status),"PLAYER START ERROR: %d (HANDLE RETAINED)",rc);
-        return rc;
+    if(!start_when_ready) {
+        snprintf(v->status,sizeof(v->status),"READY - WAITING FOR PAIRED START");
+        return 0;
     }
-    v->active=1;
-    if(enable_audio_output) avplayer_audio_start(v);
-    if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
-        snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
-    else snprintf(v->status,sizeof(v->status),"%s",
-                  enable_audio_output?"PLAYING - VIDEO/AUDIO OUTPUT ACTIVE":"PLAYING - VIDEO OUTPUT ACTIVE");
-    /* Release-publish only after every field consumed by the UI is initialized. */
-    __atomic_store_n(&v->visible,1,__ATOMIC_RELEASE);
-    return 0;
+    return player_view_activate(v,enable_audio_output);
 fail_symbol:
     v->last_error=rc; snprintf(v->status,sizeof(v->status),"SYMBOL LOOKUP ERROR: %d",rc); return rc<0?rc:-1;
 }
 int player_view_start(player_view_t *v,const char *url) {
-    return player_view_start_internal(v,url,1,1);
+    return player_view_start_internal(v,url,1,1,1);
 }
 int player_view_start_direct(player_view_t *v,const char *path) {
-    return player_view_start_internal(v,path,0,1);
+    return player_view_start_internal(v,path,0,1,1);
 }
 int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
                                const char *video_url,const char *audio_url) {
@@ -504,15 +514,25 @@ int player_view_start_adaptive(player_view_t *video,player_view_t *audio,
        !video_url[0]||!audio_url[0]) return -1;
     smarttube_boot_log("[AVPLAYER] adaptive pair begin video_bytes=%u audio_bytes=%u",
         (unsigned)strlen(video_url),(unsigned)strlen(audio_url));
-    rc=player_view_start_internal(video,video_url,1,0);
-    smarttube_boot_log("[AVPLAYER] adaptive video prepare/start rc=%d ready=%d events=%u",
+    /* Prepare both streams independently and wait for READY on both before
+       starting either decoder, minimizing the initial A/V clock offset. */
+    rc=player_view_start_internal(video,video_url,1,0,0);
+    smarttube_boot_log("[AVPLAYER] adaptive video READY rc=%d ready=%d events=%u",
         rc,__atomic_load_n(&video->event_ready,__ATOMIC_ACQUIRE),
         __atomic_load_n(&video->event_count,__ATOMIC_RELAXED));
     if(rc<0) { player_view_stop(video); return rc; }
-    rc=player_view_start_internal(audio,audio_url,1,1);
-    smarttube_boot_log("[AVPLAYER] adaptive audio prepare/start rc=%d ready=%d events=%u",
+    rc=player_view_start_internal(audio,audio_url,1,1,0);
+    smarttube_boot_log("[AVPLAYER] adaptive audio READY rc=%d ready=%d events=%u",
         rc,__atomic_load_n(&audio->event_ready,__ATOMIC_ACQUIRE),
         __atomic_load_n(&audio->event_count,__ATOMIC_RELAXED));
+    if(rc<0) { player_view_stop(audio); player_view_stop(video); return rc; }
+    if(!__atomic_load_n(&video->event_ready,__ATOMIC_ACQUIRE) ||
+       !__atomic_load_n(&audio->event_ready,__ATOMIC_ACQUIRE)) {
+        player_view_stop(audio); player_view_stop(video); return -110;
+    }
+    rc=player_view_activate(video,0);
+    if(rc<0) { player_view_stop(audio); player_view_stop(video); return rc; }
+    rc=player_view_activate(audio,1);
     if(rc<0) { player_view_stop(audio); player_view_stop(video); return rc; }
     rc=__atomic_load_n(&audio->audio_error,__ATOMIC_ACQUIRE);
     if(rc<0) {
