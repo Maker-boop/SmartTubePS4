@@ -18,7 +18,7 @@ assert "g_playback_busy" in main
 assert "AddSource/READY failures can leave an initialized AvPlayer handle." in main
 assert "player_view_stop(&g_native_player);" in main
 assert "g_playback_thread_started) { (void)scePthreadJoin(g_playback_thread,NULL)" in main
-assert "memset(v,0,sizeof(*v)); v->visible=0;" in player
+assert "memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED);" in player
 assert "__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)" in player
 assert player.index("avplayer_audio_start(v);") < player.index("__atomic_store_n(&v->visible,1,__ATOMIC_RELEASE)")
 assert "__atomic_load_n(&g_native_player.visible,__ATOMIC_ACQUIRE)" in main
