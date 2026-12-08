@@ -813,6 +813,9 @@ int32_t smarttube_youtube_player_http_post(const char *body,const char *client_n
     if(request_id<0){rc=request_id;goto player_post_done;}
     rc=sceHttpAddRequestHeader(request_id,"Accept","application/json",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Content-Type","application/json",0);if(rc<0)goto player_post_done;
+    /* Explicitly mirror the template UA so the HTTP request identity exactly
+       matches the InnerTube client context (not just the connection template). */
+    rc=sceHttpAddRequestHeader(request_id,"User-Agent",user_agent,0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Origin","https://www.youtube.com",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"Referer","https://www.youtube.com/",0);if(rc<0)goto player_post_done;
     rc=sceHttpAddRequestHeader(request_id,"X-YouTube-Client-Name",client_id,0);if(rc<0)goto player_post_done;
