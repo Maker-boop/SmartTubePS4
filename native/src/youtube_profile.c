@@ -78,7 +78,9 @@ static int load_cached_avatar(uint8_t **pixels,int *width,int *height){
 }
 static int fetch_avatar(const char *url,uint8_t **pixels,int *width,int *height){
     uint8_t *encoded;size_t size=0;FILE *f;int rc;
-    if(load_cached_avatar(pixels,width,height)==0)return 0;
+    smarttube_boot_log("[PROFILE] avatar cache lookup begin");
+    if(load_cached_avatar(pixels,width,height)==0){smarttube_boot_log("[PROFILE] avatar cache decode complete");return 0;}
+    smarttube_boot_log("[PROFILE] avatar cache miss; downloading remote JPEG");
     encoded=(uint8_t *)malloc(YT_AVATAR_ENCODED_CAP);if(!encoded)return -1;
     smarttube_boot_log("[PROFILE] avatar HTTP download begin");
     smarttube_network_lock();
@@ -120,13 +122,16 @@ static void *profile_worker(void *unused){
     smarttube_boot_log("[PROFILE] channels API rc=%d http=%d bytes=%u",rc,status,(unsigned)response_size);
     if(rc||status!=200||response_size==0||response_size>YT_PROFILE_RESPONSE_CAP)goto failed;
     response[response_size]=0;
+    smarttube_boot_log("[PROFILE] channels JSON parse begin");
     if(!json_string_value(response,"title",name,sizeof(name)))goto failed;
+    smarttube_boot_log("[PROFILE] channels JSON parse complete; channel title length=%u",(unsigned)strlen(name));
     {
         const char *quality=strstr(response,"\"high\"");
         if(!quality)quality=strstr(response,"\"medium\"");
         if(!quality)quality=strstr(response,"\"default\"");
         if(quality)(void)json_string_value(quality,"url",avatar_url,sizeof(avatar_url));
     }
+    if(avatar_url[0])smarttube_boot_log("[PROFILE] avatar URL extracted; decode/download path begin");
     if(avatar_url[0]&&fetch_avatar(avatar_url,&avatar_pixels,&avatar_width,&avatar_height)==0){
         if(s_mutex_ready)(void)scePthreadMutexLock(&s_mutex);
         if(s_avatar_pixels && s_retired_avatar_count<8u)
@@ -147,6 +152,7 @@ failed:
     profile_set(-1,NULL);
 done:
     if(avatar_pixels)smarttube_thumbnail_free(avatar_pixels);
+    smarttube_boot_log("[PROFILE] worker cleanup begin");
     memset(token,0,sizeof(token));memset(response,0,YT_PROFILE_RESPONSE_CAP);
     free(response);return NULL;
 }
@@ -161,8 +167,26 @@ int smarttube_profile_start(void){
         (void)scePthreadJoin(s_thread,NULL);s_thread_started=0;
     }
     s_cancel=0;profile_set(1,NULL);
-    if(scePthreadCreate(&s_thread,NULL,profile_worker,NULL,"stb_profile")!=0){
-        profile_set(-1,NULL);return -1;
+    {
+        OrbisPthreadAttr attr;
+        int attr_rc=scePthreadAttrInit(&attr);
+        if(attr_rc!=0){
+            smarttube_boot_log("[PROFILE] pthread attr init failed rc=%d",attr_rc);
+            profile_set(-1,NULL);return -1;
+        }
+        attr_rc=scePthreadAttrSetstacksize(&attr,512u*1024u);
+        if(attr_rc!=0){
+            smarttube_boot_log("[PROFILE] pthread stack size 512KB rejected rc=%d",attr_rc);
+            (void)scePthreadAttrDestroy(&attr);
+            profile_set(-1,NULL);return -1;
+        }
+        smarttube_boot_log("[PROFILE] creating worker with 512KB stack");
+        attr_rc=scePthreadCreate(&s_thread,&attr,profile_worker,NULL,"stb_profile");
+        (void)scePthreadAttrDestroy(&attr);
+        if(attr_rc!=0){
+            smarttube_boot_log("[PROFILE] pthread create failed rc=%d",attr_rc);
+            profile_set(-1,NULL);return -1;
+        }
     }
     s_thread_started=1;return 0;
 }
