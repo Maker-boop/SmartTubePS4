@@ -42,7 +42,7 @@ static void avplayer_event_callback(void *object,int32_t event,
        extended event are surfaced as warning/error events on the HUD. */
     if(event>=0x20) (void)__atomic_add_fetch(&v->event_error_count,1,__ATOMIC_RELAXED);
     fprintf(stderr,"[AVPLAYER EVENT] event=0x%X source=%d data=%p count=%u\n",
-            (unsigned)event,source_id,event_data,v->event_count);
+            (unsigned)event,source_id,event_data,__atomic_load_n(&v->event_count,__ATOMIC_RELAXED));
 }
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
     void *memory=NULL;
@@ -440,7 +440,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,int with_
             sceKernelUsleep(1000);
             waited+=1000;
         }
-        if(!v->event_ready) {
+        if(!__atomic_load_n(&v->event_ready,__ATOMIC_ACQUIRE)) {
             v->last_error=-110; /* ETIMEDOUT */
             snprintf(v->status,sizeof(v->status),
                      "READY TIMEOUT - EVENT:%d COUNT:%u READ:%u",
