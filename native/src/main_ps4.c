@@ -122,7 +122,7 @@ static void player_status_setf(const char *format,...) {
     va_list args;
     player_status_lock();
     va_start(args,format);
-    vplayer_status_setf(format,args);
+    vsnprintf(g_player_status,sizeof(g_player_status),format,args);
     va_end(args);
     player_status_unlock();
 }
