@@ -124,6 +124,21 @@ assert "error_status=%s" in resolver and "error_code=%lu" in resolver
 assert "%.*s" not in resolver
 assert "adaptive pair begin video=%s audio=%s" not in player
 assert "adaptive pair begin video_bytes=%u audio_bytes=%u" in player
+assert "char stream_url[16384]" in header and "char source_name[32]" in header
+assert '"/stream/video.mp4"' in player and '"/stream/audio.mp4"' in player
+assert '"/stream/media.mp4"' in player
+assert "add_source_uri= v->source_name" not in player
+assert "add_source_uri=v->source_name" in player
+assert "rc=add_fn(v->handle,add_source_uri)" in player
+assert "source setup uri=%s uri_bytes=%u source_type=ADD_SOURCE callbacks=%d" in player
+assert "data.file_replacement.object!=NULL" in player
+assert "data.file_replacement.open==avplayer_open_file" in player
+assert "data.file_replacement.close==avplayer_close_file" in player
+assert "data.file_replacement.read_offset==avplayer_read_offset_file" in player
+assert "data.file_replacement.size==avplayer_size_file" in player
+assert "strcmp(name,v->source_name)==0" in player
+assert "smarttube_avplayer_http_open(&v->http_file,v->stream_url)" in player
+assert "AVPLAYER ERROR: %d / 0x%08X" in main
 assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile
