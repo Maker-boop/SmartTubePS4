@@ -414,8 +414,13 @@ static int player_view_enable_source_streams(SceAvPlayerHandle handle,
     int32_t count;
     uint32_t i,enabled=0;
     if(!handle||!stream_count_fn||!get_stream_info_fn||!enable_stream_fn) return -1;
+    smarttube_boot_log("[AVPLAYER STREAM] StreamCount ENTER handle=%p fn=%p handle_size=%u",
+        (void *)handle,(void *)stream_count_fn,(unsigned)sizeof(handle));
+    fflush(stderr);
     count=stream_count_fn(handle);
-    smarttube_boot_log("[AVPLAYER STREAM] stream count=%d handle=%p",count,(void *)handle);
+    smarttube_boot_log("[AVPLAYER STREAM] StreamCount EXIT count=%d handle=%p fn=%p",
+        count,(void *)handle,(void *)stream_count_fn);
+    fflush(stderr);
     if(count<=0||count>32) return count<0?count:-1;
     for(i=0;i<(uint32_t)count;i++) {
         SceAvPlayerStreamInfo info;
