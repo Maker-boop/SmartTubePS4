@@ -490,7 +490,13 @@ static int32_t avplayer_http_request(const char *url,int method,
 done:
     smarttube_boot_log("[AVPLAYER HTTP] range cleanup begin rc=%d request=%d connection=%d template=%d bytes=%u",
         rc,request_id,conn_id,template_id,total); fflush(stderr);
-    if(headers) { smarttube_boot_log("[AVPLAYER HTTP] range free response headers begin"); fflush(stderr); free(headers); headers=NULL; }
+    /* sceHttpGetAllResponseHeaders returns request-owned storage. Keep it
+       alive until sceHttpDeleteRequest releases it; libc free() can crash PS4. */
+    if(headers) {
+        smarttube_boot_log("[AVPLAYER HTTP] range response headers retained until request deletion");
+        fflush(stderr);
+        headers=NULL;
+    }
     if(request_id>=0) {
         int32_t abort_rc=sceHttpAbortRequest(request_id);
         smarttube_boot_log("[AVPLAYER HTTP] range abort request=%d rc=%d",request_id,abort_rc); fflush(stderr);
@@ -544,10 +550,11 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
 done:
     smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu request=%d connection=%d template=%d",
         rc,(unsigned long long)total_size,request_id,conn_id,template_id); fflush(stderr);
+    /* Response-header memory is owned by request_id; deletion below releases it. */
     if(headers) {
-        smarttube_boot_log("[AVPLAYER HTTP] size probe free headers begin bytes=%u",(unsigned)header_size); fflush(stderr);
-        free(headers); headers=NULL;
-        smarttube_boot_log("[AVPLAYER HTTP] size probe free headers complete"); fflush(stderr);
+        smarttube_boot_log("[AVPLAYER HTTP] size probe headers retained until request deletion bytes=%u",
+            (unsigned)header_size); fflush(stderr);
+        headers=NULL;
     }
     if(request_id>=0) {
         int32_t abort_rc=sceHttpAbortRequest(request_id);
