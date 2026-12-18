@@ -149,6 +149,11 @@ assert "[AVPLAYER CALLBACK] closeFile ENTER" in player and "[AVPLAYER CALLBACK] 
 assert "nonnegative means open succeeded, with 0 a valid token; negative means error" in player
 assert "typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);" in (root / "native/src/av_player_abi.h").read_text()
 assert "sceHttpAbortRequest(request_id)" in transport
+assert "AVPLAYER_HTTP_WORKER_STACK_SIZE (1024u * 1024u)" in transport
+assert "scePthreadAttrSetstacksize(&attr,AVPLAYER_HTTP_WORKER_STACK_SIZE)" in transport
+assert "avplayer_http_read_on_worker(file->url,range,buffer,length,&total_size)" in transport
+assert "range worker ready stack=%u" in transport
+assert "rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size)" not in transport
 assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player and "[AVPLAYER CALLBACK] eventCallback EXIT" in player
 assert "[STREAM] playback source selected result=%d mode=%s reason=%s" in main
 assert "if(length==0) { rc=0; goto done; }" in player
