@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback, fix/profile-refresh-stack ]
+    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback, fix/profile-refresh-stack, fix/avplayer-openfile-http-transition-v2.11.6 ]
     tags: [ 'v*' ]
     paths:
       - "Makefile"
