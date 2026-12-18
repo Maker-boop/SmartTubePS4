@@ -161,6 +161,11 @@ assert "[AVPLAYER HTTP] read complete range=%s rc=%d" in transport
 assert "if(rc>(int32_t)length) return -1;" in transport
 assert "http://stream%s" in player
 assert "[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin" in transport
+
+avplayer_http = transport.split("static int32_t avplayer_http_request", 1)[1].split("int32_t smarttube_avplayer_http_open", 1)[0]
+assert "free(headers)" not in avplayer_http
+assert "range response headers retained until request deletion" in avplayer_http
+assert "size probe headers retained until request deletion" in avplayer_http
 assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile
