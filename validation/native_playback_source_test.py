@@ -43,15 +43,11 @@ stream_test = (root / "validation/youtube_stream_test.c").read_text()
 assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
+assert "skipping optional stream enumeration" in player
+assert "sceAvPlayerGetStreamInfo" not in player
+assert "sceAvPlayerEnableStream" not in player
+assert player.index("if(!start_when_ready)") < player.index("return player_view_activate(v,enable_audio_output)")
 assert "sceAvPlayerStreamCount(" not in player
-assert "sceAvPlayerGetStreamInfo" in player
-assert "sceAvPlayerEnableStream" in player
-assert "player_view_enable_source_streams" in player
-assert "enabled==0" in player
-assert player.index("player_view_enable_source_streams(v->handle") < player.index('if(!start_when_ready)')
-assert "[AVPLAYER STREAM] GetStreamInfo enumeration ENTER" in player
-assert "[AVPLAYER STREAM] GetStreamInfo EXIT index=%u rc=%d" in player
-assert "[AVPLAYER STREAM] enable index=%u type=%u rc=%d" in player
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
 assert adaptive.index('player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)')
 assert adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
