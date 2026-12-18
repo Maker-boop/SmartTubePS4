@@ -17,6 +17,9 @@ extern int sceSysmoduleLoadModule(uint16_t id);
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_stream_count_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_get_stream_info_fn)(SceAvPlayerHandle,uint32_t,SceAvPlayerStreamInfo *);
+typedef int32_t (*av_enable_stream_fn)(SceAvPlayerHandle,uint32_t);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
@@ -403,6 +406,39 @@ int player_view_render_video(player_view_t *v,uint32_t *rgba,int width,int heigh
 static int resolve_symbol(uint32_t id,const char *name,void **out) {
     *out=NULL; return sceKernelDlsym((int)id,name,out);
 }
+static int player_view_enable_source_streams(SceAvPlayerHandle handle,
+                                             av_stream_count_fn stream_count_fn,
+                                             av_get_stream_info_fn get_stream_info_fn,
+                                             av_enable_stream_fn enable_stream_fn)
+{
+    int32_t count;
+    uint32_t i,enabled=0;
+    if(!handle||!stream_count_fn||!get_stream_info_fn||!enable_stream_fn) return -1;
+    count=stream_count_fn(handle);
+    smarttube_boot_log("[AVPLAYER STREAM] stream count=%d handle=%p",count,(void *)handle);
+    if(count<=0||count>32) return count<0?count:-1;
+    for(i=0;i<(uint32_t)count;i++) {
+        SceAvPlayerStreamInfo info;
+        int32_t rc;
+        memset(&info,0,sizeof(info));
+        rc=get_stream_info_fn(handle,i,&info);
+        smarttube_boot_log("[AVPLAYER STREAM] info index=%u rc=%d type=%u duration_ms=%llu start_ms=%llu",
+            i,rc,(unsigned)info.type,(unsigned long long)info.duration_ms,
+            (unsigned long long)info.start_ms);
+        if(rc<0) return rc;
+        if(info.type!=0u && info.type!=1u) continue;
+        rc=enable_stream_fn(handle,i);
+        smarttube_boot_log("[AVPLAYER STREAM] enable index=%u type=%u rc=%d",i,(unsigned)info.type,rc);
+        if(rc<0) return rc;
+        enabled++;
+    }
+    if(enabled==0) {
+        smarttube_boot_log("[AVPLAYER STREAM] no audio/video streams enabled");
+        return -1;
+    }
+    smarttube_boot_log("[AVPLAYER STREAM] enabled=%u handle=%p",enabled,(void *)handle);
+    return 0;
+}
 static int player_view_activate(player_view_t *v,int enable_audio_output) {
     int rc;
     if(!v||!v->handle||!v->start_fn||
@@ -432,6 +468,9 @@ static int player_view_start_internal(player_view_t *v,const char *url,
                                         int start_when_ready) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
+    av_stream_count_fn stream_count_fn=NULL;
+    av_get_stream_info_fn get_stream_info_fn=NULL;
+    av_enable_stream_fn enable_stream_fn=NULL;
     const char *add_source_uri=url;
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED); v->audio_output_handle=-1;
@@ -469,6 +508,9 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     rc=resolve_symbol(v->module_id,"sceAvPlayerInit",(void **)&init_fn); if(rc<0||!init_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerAddSource",(void **)&add_fn); if(rc<0||!add_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerStreamCount",(void **)&stream_count_fn); if(rc<0||!stream_count_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerGetStreamInfo",(void **)&get_stream_info_fn); if(rc<0||!get_stream_info_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerEnableStream",(void **)&enable_stream_fn); if(rc<0||!enable_stream_fn)goto fail_symbol;
     v->start_fn=start_fn;
     rc=resolve_symbol(v->module_id,"sceAvPlayerPause",(void **)&v->pause_fn); if(rc<0||!v->pause_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerResume",(void **)&v->resume_fn); if(rc<0||!v->resume_fn)goto fail_symbol;
@@ -588,6 +630,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,
             return v->last_error;
         }
     }
+    rc=player_view_enable_source_streams(v->handle,stream_count_fn,get_stream_info_fn,enable_stream_fn);
+    if(rc<0) { v->last_error=rc; snprintf(v->status,sizeof(v->status),"STREAM ENABLE ERROR: %d",rc); return rc; }
     if(!start_when_ready) {
         snprintf(v->status,sizeof(v->status),"READY - WAITING FOR PAIRED START");
         return 0;
