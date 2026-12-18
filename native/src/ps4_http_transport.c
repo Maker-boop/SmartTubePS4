@@ -89,6 +89,10 @@ static volatile int g_avplayer_http_job_lock;
 static volatile int g_avplayer_http_job_state;
 static avplayer_http_job_t g_avplayer_http_job;
 
+static int32_t avplayer_http_request(const char *url,int method,
+                                     const char *range,uint8_t *out,
+                                     uint32_t out_len,uint64_t *content_len);
+
 static void *avplayer_http_worker_main(void *unused)
 {
     (void)unused;
@@ -172,9 +176,6 @@ static int32_t avplayer_http_read_on_worker(const char *url,const char *range,
     return rc;
 }
 
-static int32_t avplayer_http_request(const char *url,int method,
-                                     const char *range,uint8_t *out,
-                                     uint32_t out_len,uint64_t *content_len);
 static void *avplayer_http_worker_main(void *unused);
 static int avplayer_http_worker_start(void);
 static int32_t avplayer_http_read_on_worker(const char *url,const char *range,
