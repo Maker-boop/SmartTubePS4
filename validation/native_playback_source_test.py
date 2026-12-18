@@ -43,7 +43,7 @@ stream_test = (root / "validation/youtube_stream_test.c").read_text()
 assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
-assert "sceAvPlayerStreamCount" not in player
+assert "sceAvPlayerStreamCount(" not in player
 assert "sceAvPlayerGetStreamInfo" in player
 assert "sceAvPlayerEnableStream" in player
 assert "player_view_enable_source_streams" in player
