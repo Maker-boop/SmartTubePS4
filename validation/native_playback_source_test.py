@@ -43,11 +43,13 @@ stream_test = (root / "validation/youtube_stream_test.c").read_text()
 assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
-assert "skipping optional stream enumeration" in player
-assert "sceAvPlayerGetStreamInfo" not in player
-assert "sceAvPlayerEnableStream" not in player
+assert "sceAvPlayerStreamCount" in player and "sceAvPlayerEnableStream" in player
+assert "stream_count_fn(v->handle)" in player
+assert "enable_stream_fn(v->handle,stream_index)" in player
+assert "AVPLAYER STREAM COUNT ERROR" in player
+assert "AVPLAYER ENABLE STREAM" in player
+assert player.index("enable_stream_fn(v->handle,stream_index)") < player.index("if(!start_when_ready)")
 assert player.index("if(!start_when_ready)") < player.index("return player_view_activate(v,enable_audio_output)")
-assert "sceAvPlayerStreamCount(" not in player
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
 assert adaptive.index('player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)')
 assert adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
