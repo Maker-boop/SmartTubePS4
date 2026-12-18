@@ -17,6 +17,8 @@ extern int sceSysmoduleLoadModule(uint16_t id);
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_stream_count_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_enable_stream_fn)(SceAvPlayerHandle,uint32_t);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
@@ -431,7 +433,10 @@ static int player_view_start_internal(player_view_t *v,const char *url,
                                         int with_file_callbacks,int enable_audio_output,
                                         int start_when_ready) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
-    av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
+    av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL;
+    av_stream_count_fn stream_count_fn=NULL;
+    av_enable_stream_fn enable_stream_fn=NULL;
+    int rc;
     const char *add_source_uri=url;
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED); v->audio_output_handle=-1;
@@ -469,6 +474,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     rc=resolve_symbol(v->module_id,"sceAvPlayerInit",(void **)&init_fn); if(rc<0||!init_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerAddSource",(void **)&add_fn); if(rc<0||!add_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerStreamCount",(void **)&stream_count_fn); if(rc<0||!stream_count_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerEnableStream",(void **)&enable_stream_fn); if(rc<0||!enable_stream_fn)goto fail_symbol;
     v->start_fn=start_fn;
     rc=resolve_symbol(v->module_id,"sceAvPlayerPause",(void **)&v->pause_fn); if(rc<0||!v->pause_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerResume",(void **)&v->resume_fn); if(rc<0||!v->resume_fn)goto fail_symbol;
@@ -588,12 +595,33 @@ static int player_view_start_internal(player_view_t *v,const char *url,
             return v->last_error;
         }
     }
-    /* AvPlayer streams are enabled by default. Do not gate Start on optional
-       stream-inspection APIs: on PS4 14.02 GetStreamInfo returns 0x806A0002
-       for this callback-backed source even after READY and successful reads.
-       The READY event is the synchronization point; let Start initialize the
-       selected MP4 track and report its own authoritative result. */
-    smarttube_boot_log("[AVPLAYER STREAM] skipping optional stream enumeration; default streams remain enabled");
+    /* AvPlayer does not guarantee a default active stream. Start can return
+       SCE_AVPLAYER_ERROR_OPERATION_FAILED (0x806A0002) when no stream has
+       been enabled. Use the stream count and enable every source stream; this
+       also works for the separate one-track YouTube video/audio MP4 sources.
+       GetStreamInfo is deliberately not required because it returned
+       0x806A0002 on this PS4 callback-backed source in the previous test. */
+    {
+        int32_t stream_count=stream_count_fn(v->handle);
+        uint32_t stream_index;
+        smarttube_boot_log("[AVPLAYER STREAM] StreamCount rc=%d",stream_count);
+        if(stream_count<=0 || stream_count>32) {
+            v->last_error=stream_count<0?stream_count:-1;
+            snprintf(v->status,sizeof(v->status),"AVPLAYER STREAM COUNT ERROR: %d",stream_count);
+            return v->last_error;
+        }
+        for(stream_index=0;stream_index<(uint32_t)stream_count;stream_index++) {
+            rc=enable_stream_fn(v->handle,stream_index);
+            smarttube_boot_log("[AVPLAYER STREAM] EnableStream index=%u rc=%d",
+                stream_index,rc);
+            if(rc<0) {
+                v->last_error=rc;
+                snprintf(v->status,sizeof(v->status),"AVPLAYER ENABLE STREAM %u ERROR: %d",
+                    stream_index,rc);
+                return rc;
+            }
+        }
+    }
     if(!start_when_ready) {
         snprintf(v->status,sizeof(v->status),"READY - WAITING FOR PAIRED START");
         return 0;
