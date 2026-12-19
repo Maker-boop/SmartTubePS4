@@ -44,6 +44,19 @@ assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
 assert "sceAvPlayerStreamCount" in player and "sceAvPlayerEnableStream" in player
+assert "sceAvPlayerGetStreamInfo" in player
+assert "get_stream_info_fn(v->handle,stream_index,&stream_info)" in player
+assert "info_size=%u" in player
+assert "int32_t sceAvPlayerStart(SceAvPlayerHandle handle);" in (root / "native/src/av_player_abi.h").read_text()
+assert "rc=v->start_fn(v->handle);" in player
+assert "rc=v->start_fn(v->handle,enable_audio_output)" not in player
+ready_block = player.split("/* AvPlayer does not guarantee a default active stream.",1)[1].split("if(!start_when_ready)",1)[0]
+assert player.index("while(!__atomic_load_n(&v->event_ready") < player.index("get_stream_info_fn(v->handle,stream_index,&stream_info)")
+assert "enable_stream_fn(v->handle,stream_index)" in ready_block
+assert "Start succeeded; VideoOut frame polling armed" in player
+assert "Start succeeded; AudioOut worker armed" in player
+assert "sizeof(SceAvPlayerStreamInfo) == 40" in (root / "native/src/av_player_abi.h").read_text()
+assert "offsetof(SceAvPlayerStreamInfo, duration_ms) == 24" in (root / "native/src/av_player_abi.h").read_text()
 assert "stream_count_fn(v->handle)" in player
 assert "enable_stream_fn(v->handle,stream_index)" in player
 assert "AVPLAYER STREAM COUNT ERROR" in player
