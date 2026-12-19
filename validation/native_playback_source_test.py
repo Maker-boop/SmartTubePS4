@@ -43,6 +43,26 @@ stream_test = (root / "validation/youtube_stream_test.c").read_text()
 assert "rc==2" in stream_test and "a1.googlevideo.com" in stream_test
 assert "Legacy single-URL callers" not in stream_test
 assert "player_view_activate" in player
+assert "sceAvPlayerStreamCount" in player and "sceAvPlayerEnableStream" in player
+assert "sceAvPlayerGetStreamInfo" in player
+assert "get_stream_info_fn(v->handle,stream_index,&stream_info)" in player
+assert "info_size=%u" in player
+assert "int32_t sceAvPlayerStart(SceAvPlayerHandle handle);" in (root / "native/src/av_player_abi.h").read_text()
+assert "rc=v->start_fn(v->handle);" in player
+assert "rc=v->start_fn(v->handle,enable_audio_output)" not in player
+ready_block = player.split("/* AvPlayer does not guarantee a default active stream.",1)[1].split("if(!start_when_ready)",1)[0]
+assert player.index("while(!__atomic_load_n(&v->event_ready") < player.index("get_stream_info_fn(v->handle,stream_index,&stream_info)")
+assert "enable_stream_fn(v->handle,stream_index)" in ready_block
+assert "Start succeeded; VideoOut frame polling armed" in player
+assert "Start succeeded; AudioOut worker armed" in player
+assert "sizeof(SceAvPlayerStreamInfo) == 40" in (root / "native/src/av_player_abi.h").read_text()
+assert "offsetof(SceAvPlayerStreamInfo, duration_ms) == 24" in (root / "native/src/av_player_abi.h").read_text()
+assert "stream_count_fn(v->handle)" in player
+assert "enable_stream_fn(v->handle,stream_index)" in player
+assert "AVPLAYER STREAM COUNT ERROR" in player
+assert "AVPLAYER ENABLE STREAM" in player
+assert player.index("enable_stream_fn(v->handle,stream_index)") < player.index("if(!start_when_ready)")
+assert player.index("if(!start_when_ready)") < player.index("return player_view_activate(v,enable_audio_output)")
 adaptive = player.split("int player_view_start_adaptive(",1)[1].split("void player_view_poll_probe(",1)[0]
 assert adaptive.index('player_view_start_internal(video,video_url,"/stream/video.mp4",1,0,0)') < adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)')
 assert adaptive.index('player_view_start_internal(audio,audio_url,"/stream/audio.mp4",1,1,0)') < adaptive.index("player_view_activate(video,0)")
@@ -142,11 +162,35 @@ assert "AVPLAYER ERROR: %d / 0x%08X" in main
 assert "sizeof(SceAvPlayerInitData) == 120" in (root / "native/src/av_player_abi.h").read_text()
 assert "offsetof(SceAvPlayerInitData, default_language) == 112" in (root / "native/src/av_player_abi.h").read_text()
 assert "[AVPLAYER ABI] init offsets" in player
-assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile ENTER" in player
-assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile ENTER" in player
-assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player
+assert "[AVPLAYER CALLBACK] openFile ENTER" in player and "[AVPLAYER CALLBACK] openFile EXIT" in player
+assert "[AVPLAYER CALLBACK] sizeFile ENTER" in player and "[AVPLAYER CALLBACK] sizeFile EXIT" in player
+assert "[AVPLAYER CALLBACK] readOffsetFile ENTER" in player and "[AVPLAYER CALLBACK] readOffsetFile EXIT" in player
+assert "[AVPLAYER CALLBACK] closeFile ENTER" in player and "[AVPLAYER CALLBACK] closeFile EXIT" in player
+assert "nonnegative means open succeeded, with 0 a valid token; negative means error" in player
+assert "typedef int32_t (*SceAvPlayerOpenFile)(void *object, const char *name);" in (root / "native/src/av_player_abi.h").read_text()
+assert "sceHttpAbortRequest(request_id)" in transport
+assert "AVPLAYER_HTTP_WORKER_STACK_SIZE (1024u * 1024u)" in transport
+assert "scePthreadAttrSetstacksize(&attr,AVPLAYER_HTTP_WORKER_STACK_SIZE)" in transport
+assert "avplayer_http_read_on_worker(file->url,range,buffer,length,&total_size)" in transport
+assert "range worker ready stack=%u" in transport
+assert "rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size)" not in transport
+assert "[AVPLAYER CALLBACK] eventCallback ENTER" in player and "[AVPLAYER CALLBACK] eventCallback EXIT" in player
+assert "[STREAM] playback source selected result=%d mode=%s reason=%s" in main
+assert "if(length==0) { rc=0; goto done; }" in player
+assert "if(length>(uint32_t)INT32_MAX) goto done;" in player
+assert "offset>(uint64_t)INT64_MAX" in player
+assert "sceHttpAbortRequest(request_id)" in transport
+assert "[AVPLAYER HTTP] size probe cleanup complete" in transport
+assert "[AVPLAYER HTTP] read begin range=%s" in transport
+assert "[AVPLAYER HTTP] read complete range=%s rc=%d" in transport
+assert "if(rc>(int32_t)length) return -1;" in transport
 assert "http://stream%s" in player
 assert "[AVPLAYER HTTP] size probe GET Range bytes=0-0 begin" in transport
+
+avplayer_http = transport.split("static int32_t avplayer_http_request", 1)[1].split("int32_t smarttube_avplayer_http_open", 1)[0]
+assert "free(headers)" not in avplayer_http
+assert "range response headers retained until request deletion" in avplayer_http
+assert "size probe headers retained until request deletion" in avplayer_http
 assert "player_view_sync(v);" in player.split("int player_view_render_video(",1)[1].split("void player_view_poll_probe(",1)[0]
 profile = (root / "native/src/youtube_profile.c").read_text()
 assert "s240-c-k-c0x00ffffff-no-rj" in profile

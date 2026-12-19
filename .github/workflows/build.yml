@@ -1,9 +1,9 @@
-name: Build SmartTube PS4 v2.11.5 PKG
+name: Build SmartTube PS4 v2.11.7 PKG
 on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback, fix/profile-refresh-stack ]
+    branches: [ main, master, fix/http-request-url, fix/cinema-ui-spacing-focus-thumbnail-cache, feature/google-device-oauth-config, feature/youtube-native-playback, fix/profile-refresh-stack, fix/avplayer-openfile-http-transition-v2.11.6 ]
     tags: [ 'v*' ]
     paths:
       - "Makefile"
@@ -76,6 +76,8 @@ jobs:
           grep -Fq 'VIDEO OUTPUT: WAITING FOR FIRST DECODED FRAME' native/src/main_ps4.c
       - name: Verify native YouTube playback source invariants
         run: python3 validation/native_playback_source_test.py
+      - name: Verify updater version comparison states
+        run: python3 validation/update_check_source_test.py
       - name: Verify CE-34878 crash hardening
         run: python3 validation/crash_hardening_test.py
       - name: Verify OAuth refresh and profile worker stack safety
@@ -147,7 +149,7 @@ jobs:
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartTubePS4-v2.11.5-PKG
+          name: SmartTubePS4-v2.11.7-PKG
           if-no-files-found: error
           path: |
             *.pkg

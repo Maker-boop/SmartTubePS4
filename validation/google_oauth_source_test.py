@@ -27,6 +27,9 @@ assert '"/data/SmartTubePS4/token.json"' in oauth
 assert "OAUTH_CLIENT_ID" in oauth
 assert "https://oauth2.googleapis.com/device/code" in oauth
 assert "https://oauth2.googleapis.com/token" in oauth
+assert 'refresh-token HTTP 400 body_bytes=%u body=%.*s' in oauth
+assert 'if(status==400 && n>0)' in oauth
+assert 'body_len=n<sizeof(w->resp)-1?n:sizeof(w->resp)-1' in oauth
 assert "https://www.googleapis.com/auth/youtube.readonly" in oauth
 for error in ("authorization_pending", "slow_down", "access_denied", "expired_token"):
     assert error in oauth

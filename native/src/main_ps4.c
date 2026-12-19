@@ -357,9 +357,19 @@ static void *update_check_worker(void *unused) {
         } else if(cmp==0) {
             g_update_download_ready=0;
             snprintf(g_update_value,sizeof(g_update_value),"UP TO DATE");
+        } else if(cmp==-1) {
+            /* A development/test build can be newer than the latest published
+               release. That is a valid state, not a failed version check. */
+            g_update_download_ready=0;
+            snprintf(g_update_value,sizeof(g_update_value),"NEWER BUILD");
+            fprintf(stderr,"[UPDATE] installed build is newer than latest release: installed=%s latest=v%s\n",
+                    SMARTTUBE_APP_VERSION,release.version);
         } else {
+            /* cmp==-2 means one of the version strings was malformed. */
             g_update_download_ready=0;
             snprintf(g_update_value,sizeof(g_update_value),"VERSION CHECK ERROR");
+            fprintf(stderr,"[UPDATE] version comparison failed: installed=%s latest=v%s cmp=%d\n",
+                    SMARTTUBE_APP_VERSION,release.version,cmp);
         }
         g_update_checking=0;
         scePthreadMutexUnlock(&g_thumb_mutex);
@@ -940,6 +950,10 @@ static void *playback_start_worker(void *unused) {
         playback_busy_store(0);
         return NULL;
     }
+    smarttube_boot_log("[STREAM] playback source selected result=%d mode=%s reason=%s video_url_bytes=%u audio_url_bytes=%u",
+        rc,rc==2?"ADAPTIVE_H264_AAC_PAIR":
+        (strstr(reason,"HLS MANIFEST")?"HLS_SINGLE_SOURCE":"PROGRESSIVE_MUXED_MP4"),
+        reason,(unsigned)strlen(stream_url),(unsigned)strlen(audio_url));
     if(rc==2) {
         player_status_setf("OPENING ADAPTIVE VIDEO + AUDIO...");
         smarttube_boot_log("[STREAM] starting dual AvPlayer adaptive pair");

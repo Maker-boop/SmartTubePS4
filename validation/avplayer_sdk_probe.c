@@ -9,6 +9,12 @@ static int32_t (*const ref_add_source)(SceAvPlayerHandle, const char *) = sceAvP
 __attribute__((used))
 static int32_t (*const ref_start)(SceAvPlayerHandle) = sceAvPlayerStart;
 __attribute__((used))
+static int32_t (*const ref_stream_count)(SceAvPlayerHandle) = sceAvPlayerStreamCount;
+__attribute__((used))
+static int32_t (*const ref_stream_info)(SceAvPlayerHandle, uint32_t, SceAvPlayerStreamInfo *) = sceAvPlayerGetStreamInfo;
+__attribute__((used))
+static int32_t (*const ref_enable_stream)(SceAvPlayerHandle, uint32_t) = sceAvPlayerEnableStream;
+__attribute__((used))
 static int32_t (*const ref_pause)(SceAvPlayerHandle) = sceAvPlayerPause;
 __attribute__((used))
 static int32_t (*const ref_resume)(SceAvPlayerHandle) = sceAvPlayerResume;
@@ -27,6 +33,7 @@ static int32_t (*const ref_close)(SceAvPlayerHandle) = sceAvPlayerClose;
 
 int avplayer_sdk_probe(void)
 {
-    return ref_init && ref_add_source && ref_start && ref_pause && ref_resume &&
+    return ref_init && ref_add_source && ref_start && ref_stream_count &&
+           ref_stream_info && ref_enable_stream && ref_pause && ref_resume &&
            ref_jump && ref_video && ref_video_ex && ref_audio && ref_stop && ref_close;
 }

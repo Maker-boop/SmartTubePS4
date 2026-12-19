@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include <orbis/Net.h>
+#include <orbis/libkernel.h>
 
 #include "feed.h"
 #include "innertube.h"
@@ -30,6 +31,7 @@ extern int32_t sceHttpCreateConnectionWithURL(int32_t templateId,
 extern int32_t sceHttpDeleteConnection(int32_t connectionId);
 extern int32_t sceHttpCreateRequest(int32_t connId, int32_t method,
                                     const char *path, uint64_t contentLength);
+extern int32_t sceHttpAbortRequest(int32_t requestId);
 extern int32_t sceHttpDeleteRequest(int32_t requestId);
 extern int32_t sceHttpAddRequestHeader(int32_t requestId, const char *name,
                                        const char *value, uint32_t mode);
@@ -67,6 +69,119 @@ enum {
 static int g_net_ready;
 static int32_t g_net_pool_id = -1, g_ssl_id = -1, g_http_id = -1;
 static char g_youtube_visitor_data[512];
+/* AvPlayer invokes file reads from its own small-stack decoder thread. SceHttp
+   rejects sceHttpCreateTemplate there with 0x80431076 (INSUFFICIENT_STACKSIZE).
+   Marshal random-access reads to this dedicated 1 MiB-stack worker instead. */
+#define AVPLAYER_HTTP_WORKER_STACK_SIZE (1024u * 1024u)
+typedef struct avplayer_http_job {
+    char url[16384];
+    char range[96];
+    uint8_t *buffer;
+    uint32_t length;
+    uint64_t total_size;
+    int32_t rc;
+} avplayer_http_job_t;
+static OrbisPthread g_avplayer_http_worker_thread;
+static volatile int g_avplayer_http_worker_state;
+static volatile int g_avplayer_http_worker_start_lock;
+static volatile int g_avplayer_http_worker_stop;
+static volatile int g_avplayer_http_job_lock;
+static volatile int g_avplayer_http_job_state;
+static avplayer_http_job_t g_avplayer_http_job;
+
+static int32_t avplayer_http_request(const char *url,int method,
+                                     const char *range,uint8_t *out,
+                                     uint32_t out_len,uint64_t *content_len);
+
+static void *avplayer_http_worker_main(void *unused)
+{
+    (void)unused;
+    __atomic_store_n(&g_avplayer_http_worker_state,1,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER HTTP] range worker ready stack=%u",AVPLAYER_HTTP_WORKER_STACK_SIZE); fflush(stderr);
+    while(!__atomic_load_n(&g_avplayer_http_worker_stop,__ATOMIC_ACQUIRE)) {
+        if(__atomic_load_n(&g_avplayer_http_job_state,__ATOMIC_ACQUIRE)==1) {
+            uint64_t total_size=0;
+            int32_t rc=avplayer_http_request(g_avplayer_http_job.url,ORBIS_METHOD_GET,
+                g_avplayer_http_job.range,g_avplayer_http_job.buffer,
+                g_avplayer_http_job.length,&total_size);
+            g_avplayer_http_job.total_size=total_size;
+            g_avplayer_http_job.rc=rc;
+            __atomic_store_n(&g_avplayer_http_job_state,2,__ATOMIC_RELEASE);
+        } else {
+            sceKernelUsleep(1000);
+        }
+    }
+    __atomic_store_n(&g_avplayer_http_worker_state,0,__ATOMIC_RELEASE);
+    return NULL;
+}
+
+static int avplayer_http_worker_start(void)
+{
+    int rc=0;
+    if(__atomic_load_n(&g_avplayer_http_worker_state,__ATOMIC_ACQUIRE)==1) return 0;
+    while(__atomic_exchange_n(&g_avplayer_http_worker_start_lock,1,__ATOMIC_ACQUIRE))
+        sceKernelUsleep(1000);
+    if(__atomic_load_n(&g_avplayer_http_worker_state,__ATOMIC_ACQUIRE)==1) goto done;
+    {
+        OrbisPthreadAttr attr;
+        rc=scePthreadAttrInit(&attr);
+        if(rc==0) {
+            rc=scePthreadAttrSetstacksize(&attr,AVPLAYER_HTTP_WORKER_STACK_SIZE);
+            if(rc==0) rc=scePthreadCreate(&g_avplayer_http_worker_thread,&attr,
+                avplayer_http_worker_main,NULL,"stb_avhttp");
+            (void)scePthreadAttrDestroy(&attr);
+        }
+    }
+    if(rc==0) {
+        unsigned wait_ms=0;
+        while(__atomic_load_n(&g_avplayer_http_worker_state,__ATOMIC_ACQUIRE)!=1 && wait_ms<5000u) {
+            sceKernelUsleep(1000);
+            wait_ms++;
+        }
+        if(__atomic_load_n(&g_avplayer_http_worker_state,__ATOMIC_ACQUIRE)!=1) rc=-1;
+    }
+    if(rc<0) smarttube_boot_log("[AVPLAYER HTTP] range worker start failed rc=%d",rc);
+done:
+    __atomic_store_n(&g_avplayer_http_worker_start_lock,0,__ATOMIC_RELEASE);
+    return rc;
+}
+
+static int32_t avplayer_http_read_on_worker(const char *url,const char *range,
+                                            uint8_t *buffer,uint32_t length,
+                                            uint64_t *total_size)
+{
+    int32_t rc;
+    if(total_size) *total_size=0;
+    if(!url||!range||!buffer||length==0||strlen(url)>=sizeof(g_avplayer_http_job.url)||
+       strlen(range)>=sizeof(g_avplayer_http_job.range)) return -1;
+    rc=avplayer_http_worker_start();
+    if(rc<0) return rc;
+    while(__atomic_exchange_n(&g_avplayer_http_job_lock,1,__ATOMIC_ACQUIRE))
+        sceKernelUsleep(1000);
+    (void)snprintf(g_avplayer_http_job.url,sizeof(g_avplayer_http_job.url),"%s",url);
+    (void)snprintf(g_avplayer_http_job.range,sizeof(g_avplayer_http_job.range),"%s",range);
+    g_avplayer_http_job.buffer=buffer;
+    g_avplayer_http_job.length=length;
+    g_avplayer_http_job.total_size=0;
+    g_avplayer_http_job.rc=-1;
+    __atomic_store_n(&g_avplayer_http_job_state,1,__ATOMIC_RELEASE);
+    while(__atomic_load_n(&g_avplayer_http_job_state,__ATOMIC_ACQUIRE)!=2)
+        sceKernelUsleep(1000);
+    rc=g_avplayer_http_job.rc;
+    if(total_size) *total_size=g_avplayer_http_job.total_size;
+    __atomic_store_n(&g_avplayer_http_job_state,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&g_avplayer_http_job_lock,0,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER HTTP] range worker completed rc=%d bytes=%u total_size=%llu",
+        rc,length,(unsigned long long)(total_size?*total_size:0)); fflush(stderr);
+    return rc;
+}
+
+static void *avplayer_http_worker_main(void *unused);
+static int avplayer_http_worker_start(void);
+static int32_t avplayer_http_read_on_worker(const char *url,const char *range,
+                                            uint8_t *buffer,uint32_t length,
+                                            uint64_t *total_size);
+
 static int g_youtube_visitor_data_loaded;
 static struct {
     int32_t template_id, conn_id, request_id;
@@ -487,10 +602,23 @@ static int32_t avplayer_http_request(const char *url,int method,
     if(range && total!=out_len) { rc=-1; goto done; }
     rc=(int32_t)total;
 done:
-    if(headers) { free(headers); headers=NULL; }
-    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
-    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
-    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    smarttube_boot_log("[AVPLAYER HTTP] range cleanup begin rc=%d request=%d connection=%d template=%d bytes=%u",
+        rc,request_id,conn_id,template_id,total); fflush(stderr);
+    /* sceHttpGetAllResponseHeaders returns request-owned storage. Keep it
+       alive until sceHttpDeleteRequest releases it; libc free() can crash PS4. */
+    if(headers) {
+        smarttube_boot_log("[AVPLAYER HTTP] range response headers retained until request deletion");
+        fflush(stderr);
+        headers=NULL;
+    }
+    if(request_id>=0) {
+        int32_t abort_rc=sceHttpAbortRequest(request_id);
+        smarttube_boot_log("[AVPLAYER HTTP] range abort request=%d rc=%d",request_id,abort_rc); fflush(stderr);
+        { int32_t delete_rc=sceHttpDeleteRequest(request_id); smarttube_boot_log("[AVPLAYER HTTP] range delete request=%d rc=%d",request_id,delete_rc); fflush(stderr); }
+    }
+    if(conn_id>=0) { int32_t delete_rc=sceHttpDeleteConnection(conn_id); smarttube_boot_log("[AVPLAYER HTTP] range delete connection=%d rc=%d",conn_id,delete_rc); fflush(stderr); }
+    if(template_id>=0) { int32_t delete_rc=sceHttpDeleteTemplate(template_id); smarttube_boot_log("[AVPLAYER HTTP] range delete template=%d rc=%d",template_id,delete_rc); fflush(stderr); }
+    smarttube_boot_log("[AVPLAYER HTTP] range cleanup complete rc=%d bytes=%u",rc,total); fflush(stderr);
     return rc;
 }
 
@@ -534,11 +662,23 @@ static int32_t avplayer_http_probe_range(const char *url,uint64_t *size)
     if(size) *size=total_size;
     rc=0;
 done:
-    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu",rc,(unsigned long long)total_size); fflush(stderr);
-    if(headers) { free(headers); headers=NULL; }
-    if(request_id>=0) (void)sceHttpDeleteRequest(request_id);
-    if(conn_id>=0) (void)sceHttpDeleteConnection(conn_id);
-    if(template_id>=0) (void)sceHttpDeleteTemplate(template_id);
+    smarttube_boot_log("[AVPLAYER HTTP] size probe finish rc=%d total_size=%llu request=%d connection=%d template=%d",
+        rc,(unsigned long long)total_size,request_id,conn_id,template_id); fflush(stderr);
+    /* Response-header memory is owned by request_id; deletion below releases it. */
+    if(headers) {
+        smarttube_boot_log("[AVPLAYER HTTP] size probe headers retained until request deletion bytes=%u",
+            (unsigned)header_size); fflush(stderr);
+        headers=NULL;
+    }
+    if(request_id>=0) {
+        int32_t abort_rc=sceHttpAbortRequest(request_id);
+        smarttube_boot_log("[AVPLAYER HTTP] size probe abort request=%d rc=%d",request_id,abort_rc); fflush(stderr);
+        { int32_t delete_rc=sceHttpDeleteRequest(request_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete request=%d rc=%d",request_id,delete_rc); fflush(stderr); }
+    }
+    if(conn_id>=0) { int32_t delete_rc=sceHttpDeleteConnection(conn_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete connection=%d rc=%d",conn_id,delete_rc); fflush(stderr); }
+    if(template_id>=0) { int32_t delete_rc=sceHttpDeleteTemplate(template_id); smarttube_boot_log("[AVPLAYER HTTP] size probe delete template=%d rc=%d",template_id,delete_rc); fflush(stderr); }
+    smarttube_boot_log("[AVPLAYER HTTP] size probe cleanup complete rc=%d total_size=%llu",
+        rc,(unsigned long long)total_size); fflush(stderr);
     return rc;
 }
 
@@ -548,20 +688,32 @@ int32_t smarttube_avplayer_http_open(smarttube_avplayer_http_file_t *file,
     uint64_t size=0;
     int32_t rc;
     smarttube_boot_log("[AVPLAYER HTTP] open begin file=%p url_bytes=%u",file,url?(unsigned)strlen(url):0u); fflush(stderr);
-    if(!file || !url || strlen(url)>=sizeof(file->url)) return -1;
+    if(!file || !url) { smarttube_boot_log("[AVPLAYER HTTP] open reject null file/url"); fflush(stderr); return -1; }
+    if(strlen(url)>=sizeof(file->url)) { smarttube_boot_log("[AVPLAYER HTTP] open reject URL too long"); fflush(stderr); return -1; }
     memset(file,0,sizeof(*file));
-    if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) return -1;
+    smarttube_boot_log("[AVPLAYER HTTP] open state initialized"); fflush(stderr);
+    if(strncmp(url,"https://",8)!=0 && strncmp(url,"http://",7)!=0) { smarttube_boot_log("[AVPLAYER HTTP] open reject unsupported scheme"); fflush(stderr); return -1; }
     (void)snprintf(file->url,sizeof(file->url),"%s",url);
+    smarttube_boot_log("[AVPLAYER HTTP] open URL copied bytes=%u", (unsigned)strlen(file->url)); fflush(stderr);
+
+    rc=avplayer_http_worker_start();
+    if(rc<0) { smarttube_boot_log("[AVPLAYER HTTP] range worker unavailable rc=%d",rc); fflush(stderr); return rc; }
 
     /* Probe with GET Range: bytes=0-0, never HEAD. Some media CDNs reject
        HEAD even when their normal ranged GET endpoint is accessible. */
+    smarttube_boot_log("[AVPLAYER HTTP] open calling size probe"); fflush(stderr);
     rc=avplayer_http_probe_range(file->url,&size);
+    smarttube_boot_log("[AVPLAYER HTTP] open size probe returned rc=%d size=%llu",
+        rc,(unsigned long long)size); fflush(stderr);
     if(rc<0 || size==0) {
         file->url[0]='\0';
+        smarttube_boot_log("[AVPLAYER HTTP] open failure state cleared rc=%d",rc); fflush(stderr);
         return rc<0?rc:-1;
     }
     file->size=size;
+    smarttube_boot_log("[AVPLAYER HTTP] open size stored size=%llu",(unsigned long long)file->size); fflush(stderr);
     file->opened=1;
+    smarttube_boot_log("[AVPLAYER HTTP] open flag set opened=%d size=%llu",file->opened,(unsigned long long)file->size); fflush(stderr);
     smarttube_boot_log("[AVPLAYER HTTP] open complete size=%llu",(unsigned long long)file->size); fflush(stderr);
     return 0;
 }
@@ -573,14 +725,28 @@ int32_t smarttube_avplayer_http_read(smarttube_avplayer_http_file_t *file,
     char range[96];
     uint64_t end,total_size=0;
     int32_t rc;
-    if(!file || !file->opened || !buffer || length==0 || offset>=file->size)
+    if(!file || !file->opened || !buffer) {
+        smarttube_boot_log("[AVPLAYER HTTP] read invalid state file=%p opened=%d buffer=%p",file,file?file->opened:0,buffer); fflush(stderr);
+        return -1;
+    }
+    if(length==0) return 0;
+    if(length>(uint32_t)INT32_MAX) return -1;
+    if(offset>=file->size) {
+        smarttube_boot_log("[AVPLAYER HTTP] read EOF offset=%llu size=%llu",(unsigned long long)offset,(unsigned long long)file->size); fflush(stderr);
         return 0;
+    }
     if((uint64_t)length>file->size-offset) length=(uint32_t)(file->size-offset);
+    if(length==0 || (uint64_t)length>file->size-offset) return -1;
     end=offset+(uint64_t)length-1u;
     (void)snprintf(range,sizeof(range),"bytes=%llu-%llu",
                    (unsigned long long)offset,(unsigned long long)end);
-    rc=avplayer_http_request(file->url,ORBIS_METHOD_GET,range,buffer,length,&total_size);
+    smarttube_boot_log("[AVPLAYER HTTP] read begin range=%s offset=%llu length=%u size=%llu",
+        range,(unsigned long long)offset,length,(unsigned long long)file->size); fflush(stderr);
+    rc=avplayer_http_read_on_worker(file->url,range,buffer,length,&total_size);
+    smarttube_boot_log("[AVPLAYER HTTP] read complete range=%s rc=%d total_size=%llu",
+        range,rc,(unsigned long long)total_size); fflush(stderr);
     if(rc>=0 && total_size!=file->size) return -1;
+    if(rc>(int32_t)length) return -1;
     return rc;
 }
 
@@ -600,6 +766,13 @@ int32_t smarttube_avplayer_http_close(smarttube_avplayer_http_file_t *file)
 
 void smarttube_http_transport_shutdown(void)
 {
+    if(__atomic_load_n(&g_avplayer_http_worker_state,__ATOMIC_ACQUIRE)==1) {
+        __atomic_store_n(&g_avplayer_http_worker_stop,1,__ATOMIC_RELEASE);
+        (void)scePthreadJoin(g_avplayer_http_worker_thread,NULL);
+        __atomic_store_n(&g_avplayer_http_worker_stop,0,__ATOMIC_RELEASE);
+        __atomic_store_n(&g_avplayer_http_job_state,0,__ATOMIC_RELEASE);
+        __atomic_store_n(&g_avplayer_http_job_lock,0,__ATOMIC_RELEASE);
+    }
     memset(g_youtube_visitor_data,0,sizeof(g_youtube_visitor_data));
     g_youtube_visitor_data_loaded=0;
     tp_close(NULL);

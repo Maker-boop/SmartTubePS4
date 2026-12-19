@@ -17,6 +17,9 @@ extern int sceSysmoduleLoadModule(uint16_t id);
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_stream_count_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_enable_stream_fn)(SceAvPlayerHandle,uint32_t);
+typedef int32_t (*av_get_stream_info_fn)(SceAvPlayerHandle,uint32_t,SceAvPlayerStreamInfo *);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
@@ -30,7 +33,7 @@ static void avplayer_event_callback(void *object,int32_t event,
     smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback ENTER object=%p event=0x%X source=%d data=%p",object,(unsigned)event,source_id,event_data);
     fflush(stderr);
     player_view_t *v=(player_view_t *)object;
-    if(!v) return;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback EXIT null object"); fflush(stderr); return; }
     {
         uint32_t count=__atomic_add_fetch(&v->event_count,1,__ATOMIC_RELAXED);
         __atomic_store_n(&v->event_last,event,__ATOMIC_RELAXED);
@@ -45,6 +48,10 @@ static void avplayer_event_callback(void *object,int32_t event,
     if(event>=0x20) (void)__atomic_add_fetch(&v->event_error_count,1,__ATOMIC_RELAXED);
     fprintf(stderr,"[AVPLAYER EVENT] event=0x%X source=%d data=%p count=%u\n",
             (unsigned)event,source_id,event_data,__atomic_load_n(&v->event_count,__ATOMIC_RELAXED));
+    fflush(stderr);
+    smarttube_boot_log("[AVPLAYER CALLBACK] eventCallback EXIT event=0x%X source=%d count=%u",
+        (unsigned)event,source_id,__atomic_load_n(&v->event_count,__ATOMIC_RELAXED));
+    fflush(stderr);
 }
 static void *avplayer_allocate(void *object,uint32_t alignment,uint32_t size) {
     void *memory=NULL;
@@ -68,13 +75,15 @@ static void avplayer_deallocate_texture(void *object,void *memory) {
 }
 
 /* The callback object is player_view_t: count opens and support both
-   packaged /app0 files and remote HTTP sources. */
+   packaged /app0 files and remote HTTP sources.
+   The callback ABI returns an int32 token directly (there is no out-parameter):
+   nonnegative means open succeeded, with 0 a valid token; negative means error. */
 static int32_t avplayer_open_file(void *object,const char *name) {
     smarttube_boot_log("[AVPLAYER CALLBACK] openFile ENTER object=%p name=%s",object,name?name:"(null)");
     fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] openFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_open_calls,1,__ATOMIC_RELAXED);
     v->file_open_error=0;
     if(!name) goto done;
@@ -85,7 +94,8 @@ static int32_t avplayer_open_file(void *object,const char *name) {
         if(!v->stream_url[0]) { v->file_open_error=-2; goto done; }
         smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe begin url_bytes=%u",(unsigned)strlen(v->stream_url)); fflush(stderr);
         rc=smarttube_avplayer_http_open(&v->http_file,v->stream_url);
-        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP probe end rc=%d size=%llu",rc,(unsigned long long)v->http_file.size); fflush(stderr);
+        smarttube_boot_log("[AVPLAYER CALLBACK] openFile HTTP open returned rc=%d opened=%d size=%llu url_bytes=%u",
+            rc,v->http_file.opened,(unsigned long long)v->http_file.size,(unsigned)strlen(v->http_file.url)); fflush(stderr);
         if(rc==0) (void)__atomic_add_fetch(&v->file_open_successes,1,__ATOMIC_RELAXED);
         else v->file_open_error=rc;
         goto done;
@@ -97,44 +107,56 @@ static int32_t avplayer_open_file(void *object,const char *name) {
     rc=0;
 done:
     __atomic_store_n(&v->file_open_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] openFile EXIT rc=%d error=%d opened=%d size=%llu local_file=%p",
+        rc,v->file_open_error,v->http_file.opened,(unsigned long long)v->http_file.size,v->local_file);
+    fflush(stderr);
     return rc;
 }
 static int32_t avplayer_close_file(void *object) {
     smarttube_boot_log("[AVPLAYER CALLBACK] closeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=0;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] closeFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_close_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) { rc=fclose((FILE *)v->local_file); v->local_file=NULL; }
     { int32_t http_rc=smarttube_avplayer_http_close(&v->http_file); if(rc==0) rc=http_rc; }
     __atomic_store_n(&v->file_close_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] closeFile EXIT rc=%d local_file=%p http_opened=%d",
+        rc,v->local_file,v->http_file.opened);
+    fflush(stderr);
     return rc;
 }
 static int32_t avplayer_read_offset_file(void *object,uint8_t *buffer,uint64_t offset,uint32_t length) {
     smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile ENTER object=%p buffer=%p offset=%llu length=%u",object,buffer,(unsigned long long)offset,length); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     int32_t rc=-1;
-    if(!v) return -1;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile EXIT null object rc=-1"); fflush(stderr); return -1; }
     (void)__atomic_add_fetch(&v->file_read_calls,1,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_offset,offset,__ATOMIC_RELAXED);
     __atomic_store_n(&v->file_read_last_length,length,__ATOMIC_RELAXED);
     if(!buffer) goto done;
+    if(length==0) { rc=0; goto done; }
+    if(length>(uint32_t)INT32_MAX) goto done;
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file;
-        if(fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
+        if(offset>(uint64_t)INT64_MAX || fseeko(fp,(off_t)offset,SEEK_SET)!=0) goto done;
         rc=(int32_t)fread(buffer,1,(size_t)length,fp);
+        if(ferror(fp)) rc=-1;
     } else {
         rc=smarttube_avplayer_http_read(&v->http_file,buffer,offset,length);
     }
 done:
     __atomic_store_n(&v->file_read_last_return,rc,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] readOffsetFile EXIT rc=%d offset=%llu length=%u opened=%d size=%llu",
+        rc,(unsigned long long)offset,length,v->http_file.opened,(unsigned long long)v->http_file.size);
+    fflush(stderr);
     return rc;
 }
 static uint64_t avplayer_size_file(void *object) {
     smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile ENTER object=%p",object); fflush(stderr);
     player_view_t *v=(player_view_t *)object;
     uint64_t size=0;
-    if(!v) return 0;
+    if(!v) { smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile EXIT null object size=0"); fflush(stderr); return 0; }
     (void)__atomic_add_fetch(&v->file_size_calls,1,__ATOMIC_RELAXED);
     if(v->local_file) {
         FILE *fp=(FILE *)v->local_file; off_t end;
@@ -147,6 +169,9 @@ static uint64_t avplayer_size_file(void *object) {
     }
 done:
     __atomic_store_n(&v->file_size_last_return,size,__ATOMIC_RELEASE);
+    smarttube_boot_log("[AVPLAYER CALLBACK] sizeFile EXIT size=%llu opened=%d local_file=%p",
+        (unsigned long long)size,v->http_file.opened,v->local_file);
+    fflush(stderr);
     return size;
 }
 
@@ -396,7 +421,12 @@ static int player_view_activate(player_view_t *v,int enable_audio_output) {
         return rc;
     }
     v->active=1;
-    if(enable_audio_output) avplayer_audio_start(v);
+    smarttube_boot_log("[AVPLAYER] Start succeeded; VideoOut frame polling armed handle=%p",(void *)v->handle);
+    if(enable_audio_output) {
+        avplayer_audio_start(v);
+        smarttube_boot_log("[AVPLAYER] Start succeeded; AudioOut worker armed handle=%p thread=%d",
+            (void *)v->handle,v->audio_thread_started);
+    }
     if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
         snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
     else snprintf(v->status,sizeof(v->status),"%s",
@@ -409,7 +439,11 @@ static int player_view_start_internal(player_view_t *v,const char *url,
                                         int with_file_callbacks,int enable_audio_output,
                                         int start_when_ready) {
     SceAvPlayerInitData data; av_init_fn init_fn=NULL;
-    av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL; int rc;
+    av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL;
+    av_stream_count_fn stream_count_fn=NULL;
+    av_enable_stream_fn enable_stream_fn=NULL;
+    av_get_stream_info_fn get_stream_info_fn=NULL;
+    int rc;
     const char *add_source_uri=url;
     if(!v||!url)return -1;
     memset(v,0,sizeof(*v)); __atomic_store_n(&v->visible,0,__ATOMIC_RELAXED); v->audio_output_handle=-1;
@@ -447,6 +481,10 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     rc=resolve_symbol(v->module_id,"sceAvPlayerInit",(void **)&init_fn); if(rc<0||!init_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerAddSource",(void **)&add_fn); if(rc<0||!add_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerStreamCount",(void **)&stream_count_fn); if(rc<0||!stream_count_fn)goto fail_symbol;
+    rc=resolve_symbol(v->module_id,"sceAvPlayerEnableStream",(void **)&enable_stream_fn); if(rc<0||!enable_stream_fn)goto fail_symbol;
+    /* Optional metadata probe; stream activation does not depend on this export. */
+    (void)resolve_symbol(v->module_id,"sceAvPlayerGetStreamInfo",(void **)&get_stream_info_fn);
     v->start_fn=start_fn;
     rc=resolve_symbol(v->module_id,"sceAvPlayerPause",(void **)&v->pause_fn); if(rc<0||!v->pause_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerResume",(void **)&v->resume_fn); if(rc<0||!v->resume_fn)goto fail_symbol;
@@ -564,6 +602,49 @@ static int player_view_start_internal(player_view_t *v,const char *url,
                      __atomic_load_n(&v->event_last,__ATOMIC_RELAXED),
                      __atomic_load_n(&v->event_count,__ATOMIC_RELAXED),__atomic_load_n(&v->file_read_calls,__ATOMIC_RELAXED));
             return v->last_error;
+        }
+    }
+    /* AvPlayer does not guarantee a default active stream. Start can return
+       SCE_AVPLAYER_ERROR_OPERATION_FAILED (0x806A0002) when no stream has
+       been enabled. Use the stream count and enable every source stream; this
+       also works for the separate one-track YouTube video/audio MP4 sources.
+       GetStreamInfo is deliberately not required because it returned
+       0x806A0002 on this PS4 callback-backed source in the previous test. */
+    {
+        int32_t stream_count=stream_count_fn(v->handle);
+        uint32_t stream_index;
+        smarttube_boot_log("[AVPLAYER STREAM] StreamCount rc=%d",stream_count);
+        if(stream_count<=0 || stream_count>32) {
+            v->last_error=stream_count<0?stream_count:-1;
+            snprintf(v->status,sizeof(v->status),"AVPLAYER STREAM COUNT ERROR: %d",stream_count);
+            return v->last_error;
+        }
+        for(stream_index=0;stream_index<(uint32_t)stream_count;stream_index++) {
+            SceAvPlayerStreamInfo stream_info;
+            int32_t info_rc=-1;
+            memset(&stream_info,0,sizeof(stream_info));
+            /* Query only after READY, using the ABI-checked 40-byte structure. */
+            if(get_stream_info_fn) info_rc=get_stream_info_fn(v->handle,stream_index,&stream_info);
+            if(info_rc==0) {
+                smarttube_boot_log("[AVPLAYER STREAM] GetStreamInfo index=%u rc=0 type=%u duration_ms=%llu start_ms=%llu info_size=%u",
+                    stream_index,stream_info.type,(unsigned long long)stream_info.duration_ms,
+                    (unsigned long long)stream_info.start_ms,(unsigned)sizeof(stream_info));
+                if(stream_info.type!=(enable_audio_output?1u:0u))
+                    smarttube_boot_log("[AVPLAYER STREAM] WARNING expected_type=%u actual_type=%u handle=%p",
+                        enable_audio_output?1u:0u,stream_info.type,(void *)v->handle);
+            } else {
+                smarttube_boot_log("[AVPLAYER STREAM] GetStreamInfo index=%u rc=%d info_size=%u; attempting EnableStream",
+                    stream_index,info_rc,(unsigned)sizeof(stream_info));
+            }
+            rc=enable_stream_fn(v->handle,stream_index);
+            smarttube_boot_log("[AVPLAYER STREAM] EnableStream index=%u rc=%d",
+                stream_index,rc);
+            if(rc<0) {
+                v->last_error=rc;
+                snprintf(v->status,sizeof(v->status),"AVPLAYER ENABLE STREAM %u ERROR: %d",
+                    stream_index,rc);
+                return rc;
+            }
         }
     }
     if(!start_when_ready) {
