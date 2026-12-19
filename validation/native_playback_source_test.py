@@ -167,7 +167,8 @@ ready_wait = player.index("while(!__atomic_load_n(&v->event_ready")
 stream_enable = player.index("stream_count=stream_count_fn(v->handle);")
 assert ready_wait < stream_enable
 assert stream_enable < player.index("if(!start_when_ready)", stream_enable)
-assert player.index("rc=enable_stream_fn(v->handle,0);") < player.index("rc=v->start_fn(v->handle);")
+assert player.index("rc=enable_stream_fn(v->handle,0);") < player.index("return player_view_activate(v,enable_audio_output);")
+assert "rc=v->start_fn(v->handle);" in player.split("static int player_view_activate",1)[1].split("static int player_view_start_internal",1)[0]
 assert "SMARTTUBE_AVPLAYER_AUTO_START 0" in player
 assert "[AVPLAYER STREAM] EnableStream index=0 rc=%d" in player
 assert "[OAUTH] refresh-token HTTP 400 body=%.*s" in oauth
