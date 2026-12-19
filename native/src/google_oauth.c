@@ -232,8 +232,10 @@ int smarttube_oauth_access_token(char *out,size_t out_cap){
  smarttube_boot_log("[OAUTH] refresh-token request begin");
  rc=post("https://oauth2.googleapis.com/token",w->form,w->resp,sizeof(w->resp),&n,&status);
  smarttube_boot_log("[OAUTH] refresh-token result rc=%d http=%d bytes=%u",rc,status,(unsigned)n);
+ if(n<sizeof(w->resp)) w->resp[n]=0;
+ if(status==400 && n>0 && n<sizeof(w->resp))
+  smarttube_boot_log("[OAUTH] refresh-token HTTP 400 body=%.*s",(int)(n>512u?512u:n),w->resp);
  if(rc||status!=200||n>=sizeof(w->resp)){rc=-1;goto token_done;}
- w->resp[n]=0;
  smarttube_boot_log("[OAUTH] refresh response terminated; JSON parse begin");
  if(!save_tokens(w->resp)){rc=-1;goto token_done;}
  smarttube_boot_log("[OAUTH] refresh response token persistence complete");
