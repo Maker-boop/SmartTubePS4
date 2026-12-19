@@ -215,6 +215,9 @@ static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx deta
 static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
 static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 36, "VideoEx pitch offset");
 static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
+static_assert(offsetof(SceAvPlayerStreamInfo, details) == 8, "StreamInfo details offset");
+static_assert(offsetof(SceAvPlayerStreamInfo, duration_ms) == 24, "StreamInfo duration offset");
+static_assert(offsetof(SceAvPlayerStreamInfo, start_ms) == 32, "StreamInfo start offset");
 #else
 _Static_assert(sizeof(SceAvPlayerMemAllocator) == 40, "memoryReplacement size");
 _Static_assert(offsetof(SceAvPlayerMemAllocator, object) == 0, "memory object offset");
@@ -251,11 +254,16 @@ _Static_assert(offsetof(SceAvPlayerFrameInfoEx, details) == 24, "FrameInfoEx det
 _Static_assert(sizeof(SceAvPlayerVideoEx) == 80, "SceAvPlayerVideoEx ABI");
 _Static_assert(offsetof(SceAvPlayerVideoEx, pitch) == 36, "VideoEx pitch offset");
 _Static_assert(sizeof(SceAvPlayerStreamInfo) == 40, "SceAvPlayerStreamInfo ABI");
+_Static_assert(offsetof(SceAvPlayerStreamInfo, details) == 8, "StreamInfo details offset");
+_Static_assert(offsetof(SceAvPlayerStreamInfo, duration_ms) == 24, "StreamInfo duration offset");
+_Static_assert(offsetof(SceAvPlayerStreamInfo, start_ms) == 32, "StreamInfo start offset");
 #endif
 
 SceAvPlayerHandle sceAvPlayerInit(SceAvPlayerInitData *data);
 int32_t sceAvPlayerAddSource(SceAvPlayerHandle handle, const char *path);
 int32_t sceAvPlayerStart(SceAvPlayerHandle handle);
+int32_t sceAvPlayerStreamCount(SceAvPlayerHandle handle);
+int32_t sceAvPlayerEnableStream(SceAvPlayerHandle handle, uint32_t stream_id);
 int32_t sceAvPlayerPause(SceAvPlayerHandle handle);
 int32_t sceAvPlayerResume(SceAvPlayerHandle handle);
 int32_t sceAvPlayerJumpToTime(SceAvPlayerHandle handle, uint64_t time_ms);
