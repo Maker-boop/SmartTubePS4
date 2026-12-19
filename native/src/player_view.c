@@ -17,6 +17,9 @@ extern int sceSysmoduleLoadModule(uint16_t id);
 typedef SceAvPlayerHandle (*av_init_fn)(SceAvPlayerInitData *);
 typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
+/* Confirmed exports: StreamCount(handle) and EnableStream(handle, stream_id). */
+typedef int32_t (*av_stream_count_fn)(SceAvPlayerHandle);
+typedef int32_t (*av_enable_stream_fn)(SceAvPlayerHandle,uint32_t);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
@@ -476,7 +479,11 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     data.event_replacement.callback=avplayer_event_callback;
     data.debug_level=3;
     data.num_output_video_framebuffers=3;
-    data.auto_start=0;
+#ifndef SMARTTUBE_AVPLAYER_AUTO_START
+#define SMARTTUBE_AVPLAYER_AUTO_START 0
+#endif
+    data.auto_start=(SMARTTUBE_AVPLAYER_AUTO_START!=0);
+    smarttube_boot_log("[AVPLAYER ABI] autoStart=%d (0=manual READY/EnableStream/Start)",data.auto_start);
     /* sceAvPlayerInit returns the opaque handle itself; NULL is failure.
        It does not return an integer status code plus an output handle. */
     smarttube_boot_log("[AVPLAYER ABI] sizeof init=%u mem=%u file=%u event=%u",
@@ -566,8 +573,36 @@ static int player_view_start_internal(player_view_t *v,const char *url,
             return v->last_error;
         }
     }
+    /* Enumerate only after READY. Each adaptive MP4 URL is a single-track
+       source, so stream 0 is the expected H.264 video or AAC audio stream.
+       We deliberately do not call GetStreamInfo here: the prior firmware
+       probe returned INVALID_PARAMS for that optional structure, while
+       StreamCount/EnableStream have simple, independently verified ABIs. */
+    {
+        av_stream_count_fn stream_count_fn=NULL;
+        av_enable_stream_fn enable_stream_fn=NULL;
+        int32_t stream_count;
+        rc=resolve_symbol(v->module_id,"sceAvPlayerStreamCount",(void **)&stream_count_fn);
+        if(rc<0 || !stream_count_fn) goto fail_symbol;
+        rc=resolve_symbol(v->module_id,"sceAvPlayerEnableStream",(void **)&enable_stream_fn);
+        if(rc<0 || !enable_stream_fn) goto fail_symbol;
+        stream_count=stream_count_fn(v->handle);
+        smarttube_boot_log("[AVPLAYER STREAM] StreamCount rc=%d handle=%p",stream_count,(void *)v->handle);
+        if(stream_count<=0 || stream_count>32) {
+            v->last_error=stream_count<0?stream_count:-22;
+            snprintf(v->status,sizeof(v->status),"INVALID STREAM COUNT: %d",stream_count);
+            return v->last_error;
+        }
+        rc=enable_stream_fn(v->handle,0);
+        smarttube_boot_log("[AVPLAYER STREAM] EnableStream index=0 rc=%d handle=%p",rc,(void *)v->handle);
+        if(rc<0) {
+            v->last_error=rc;
+            snprintf(v->status,sizeof(v->status),"ENABLE STREAM ERROR: %d",rc);
+            return rc;
+        }
+    }
     if(!start_when_ready) {
-        snprintf(v->status,sizeof(v->status),"READY - WAITING FOR PAIRED START");
+        snprintf(v->status,sizeof(v->status),"READY - STREAM 0 ENABLED - WAITING FOR PAIRED START");
         return 0;
     }
     return player_view_activate(v,enable_audio_output);
