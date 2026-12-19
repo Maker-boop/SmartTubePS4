@@ -6,6 +6,7 @@ player = (root / "native/src/player_view.c").read_text()
 header = (root / "native/src/player_view.h").read_text()
 resolver = (root / "native/src/youtube_stream.c").read_text()
 transport = (root / "native/src/ps4_http_transport.c").read_text()
+oauth = (root / "native/src/google_oauth.c").read_text()
 makefile = (root / "Makefile").read_text()
 manifest = (root / "pkg.gp4").read_text()
 
@@ -162,7 +163,10 @@ assert 'resolve_symbol(v->module_id,"sceAvPlayerStreamCount"' in player
 assert 'resolve_symbol(v->module_id,"sceAvPlayerEnableStream"' in player
 assert "stream_count=stream_count_fn(v->handle);" in player
 assert "rc=enable_stream_fn(v->handle,0);" in player
-assert player.index("if(!__atomic_load_n(&v->event_ready") < player.index("stream_count=stream_count_fn(v->handle);")
+ready_wait = player.index("while(!__atomic_load_n(&v->event_ready")
+stream_enable = player.index("stream_count=stream_count_fn(v->handle);")
+assert ready_wait < stream_enable
+assert stream_enable < player.index("if(!start_when_ready)", stream_enable)
 assert player.index("rc=enable_stream_fn(v->handle,0);") < player.index("rc=v->start_fn(v->handle);")
 assert "SMARTTUBE_AVPLAYER_AUTO_START 0" in player
 assert "[AVPLAYER STREAM] EnableStream index=0 rc=%d" in player
