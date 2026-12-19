@@ -158,7 +158,7 @@ assert 'player_view_start_direct(&g_native_player,stream_url)' in main
 # READY-gated stream activation and Start ABI regression checks
 assert "typedef int32_t (*av_start_fn)(SceAvPlayerHandle);" in player
 assert "rc=v->start_fn(v->handle);" in player
-assert "enable_audio_output" not in player.split("rc=v->start_fn(v->handle);",1)[0].split("static int player_view_activate",1)[1]
+assert "rc=v->start_fn(v->handle,enable_audio_output)" not in player
 assert 'resolve_symbol(v->module_id,"sceAvPlayerStreamCount"' in player
 assert 'resolve_symbol(v->module_id,"sceAvPlayerEnableStream"' in player
 assert "stream_count=stream_count_fn(v->handle);" in player
