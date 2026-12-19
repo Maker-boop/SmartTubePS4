@@ -362,13 +362,13 @@ static void *update_check_worker(void *unused) {
                release. That is a valid state, not a failed version check. */
             g_update_download_ready=0;
             snprintf(g_update_value,sizeof(g_update_value),"NEWER BUILD");
-            fprintf(stderr,"[UPDATE] installed build is newer than latest release: installed=%s latest=v%s\\n",
+            fprintf(stderr,"[UPDATE] installed build is newer than latest release: installed=%s latest=v%s\n",
                     SMARTTUBE_APP_VERSION,release.version);
         } else {
             /* cmp==-2 means one of the version strings was malformed. */
             g_update_download_ready=0;
             snprintf(g_update_value,sizeof(g_update_value),"VERSION CHECK ERROR");
-            fprintf(stderr,"[UPDATE] version comparison failed: installed=%s latest=v%s cmp=%d\\n",
+            fprintf(stderr,"[UPDATE] version comparison failed: installed=%s latest=v%s cmp=%d\n",
                     SMARTTUBE_APP_VERSION,release.version,cmp);
         }
         g_update_checking=0;
