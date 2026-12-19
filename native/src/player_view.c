@@ -19,6 +19,7 @@ typedef int32_t (*av_add_source_fn)(SceAvPlayerHandle,const char *);
 typedef int32_t (*av_start_fn)(SceAvPlayerHandle);
 typedef int32_t (*av_stream_count_fn)(SceAvPlayerHandle);
 typedef int32_t (*av_enable_stream_fn)(SceAvPlayerHandle,uint32_t);
+typedef int32_t (*av_get_stream_info_fn)(SceAvPlayerHandle,uint32_t,SceAvPlayerStreamInfo *);
 /* AvPlayer requires all four allocator callbacks. Keep the allocation
    alignment requested by the decoder/texture pipeline; FreeBSD's POSIX
    allocator is available in the OpenOrbis userland. */
@@ -420,7 +421,12 @@ static int player_view_activate(player_view_t *v,int enable_audio_output) {
         return rc;
     }
     v->active=1;
-    if(enable_audio_output) avplayer_audio_start(v);
+    smarttube_boot_log("[AVPLAYER] Start succeeded; VideoOut frame polling armed handle=%p",(void *)v->handle);
+    if(enable_audio_output) {
+        avplayer_audio_start(v);
+        smarttube_boot_log("[AVPLAYER] Start succeeded; AudioOut worker armed handle=%p thread=%d",
+            (void *)v->handle,v->audio_thread_started);
+    }
     if(enable_audio_output && __atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE))
         snprintf(v->status,sizeof(v->status),"PLAYING - AUDIO OUTPUT ERROR %d",__atomic_load_n(&v->audio_error,__ATOMIC_ACQUIRE));
     else snprintf(v->status,sizeof(v->status),"%s",
@@ -436,6 +442,7 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     av_add_source_fn add_fn=NULL; av_start_fn start_fn=NULL;
     av_stream_count_fn stream_count_fn=NULL;
     av_enable_stream_fn enable_stream_fn=NULL;
+    av_get_stream_info_fn get_stream_info_fn=NULL;
     int rc;
     const char *add_source_uri=url;
     if(!v||!url)return -1;
@@ -476,6 +483,8 @@ static int player_view_start_internal(player_view_t *v,const char *url,
     rc=resolve_symbol(v->module_id,"sceAvPlayerStart",(void **)&start_fn); if(rc<0||!start_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerStreamCount",(void **)&stream_count_fn); if(rc<0||!stream_count_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerEnableStream",(void **)&enable_stream_fn); if(rc<0||!enable_stream_fn)goto fail_symbol;
+    /* Optional metadata probe; stream activation does not depend on this export. */
+    (void)resolve_symbol(v->module_id,"sceAvPlayerGetStreamInfo",(void **)&get_stream_info_fn);
     v->start_fn=start_fn;
     rc=resolve_symbol(v->module_id,"sceAvPlayerPause",(void **)&v->pause_fn); if(rc<0||!v->pause_fn)goto fail_symbol;
     rc=resolve_symbol(v->module_id,"sceAvPlayerResume",(void **)&v->resume_fn); if(rc<0||!v->resume_fn)goto fail_symbol;
@@ -611,6 +620,22 @@ static int player_view_start_internal(player_view_t *v,const char *url,
             return v->last_error;
         }
         for(stream_index=0;stream_index<(uint32_t)stream_count;stream_index++) {
+            SceAvPlayerStreamInfo stream_info;
+            int32_t info_rc=-1;
+            memset(&stream_info,0,sizeof(stream_info));
+            /* Query only after READY, using the ABI-checked 40-byte structure. */
+            if(get_stream_info_fn) info_rc=get_stream_info_fn(v->handle,stream_index,&stream_info);
+            if(info_rc==0) {
+                smarttube_boot_log("[AVPLAYER STREAM] GetStreamInfo index=%u rc=0 type=%u duration_ms=%llu start_ms=%llu info_size=%u",
+                    stream_index,stream_info.type,(unsigned long long)stream_info.duration_ms,
+                    (unsigned long long)stream_info.start_ms,(unsigned)sizeof(stream_info));
+                if(stream_info.type!=(enable_audio_output?1u:0u))
+                    smarttube_boot_log("[AVPLAYER STREAM] WARNING expected_type=%u actual_type=%u handle=%p",
+                        enable_audio_output?1u:0u,stream_info.type,(void *)v->handle);
+            } else {
+                smarttube_boot_log("[AVPLAYER STREAM] GetStreamInfo index=%u rc=%d info_size=%u; attempting EnableStream",
+                    stream_index,info_rc,(unsigned)sizeof(stream_info));
+            }
             rc=enable_stream_fn(v->handle,stream_index);
             smarttube_boot_log("[AVPLAYER STREAM] EnableStream index=%u rc=%d",
                 stream_index,rc);
