@@ -6,6 +6,7 @@ player = (root / "native/src/player_view.c").read_text()
 header = (root / "native/src/player_view.h").read_text()
 resolver = (root / "native/src/youtube_stream.c").read_text()
 transport = (root / "native/src/ps4_http_transport.c").read_text()
+oauth = (root / "native/src/google_oauth.c").read_text()
 makefile = (root / "Makefile").read_text()
 manifest = (root / "pkg.gp4").read_text()
 
@@ -153,3 +154,22 @@ assert "s240-c-k-c0x00ffffff-no-rj" in profile
 assert "image/jpeg, image/png" in transport
 assert 'sceHttpAddRequestHeader(request_id,"User-Agent",user_agent,0)' in transport
 assert 'player_view_start_direct(&g_native_player,stream_url)' in main
+
+# READY-gated stream activation and Start ABI regression checks
+assert "typedef int32_t (*av_start_fn)(SceAvPlayerHandle);" in player
+assert "rc=v->start_fn(v->handle);" in player
+assert "rc=v->start_fn(v->handle,enable_audio_output)" not in player
+assert 'resolve_symbol(v->module_id,"sceAvPlayerStreamCount"' in player
+assert 'resolve_symbol(v->module_id,"sceAvPlayerEnableStream"' in player
+assert "stream_count=stream_count_fn(v->handle);" in player
+assert "rc=enable_stream_fn(v->handle,0);" in player
+ready_wait = player.index("while(!__atomic_load_n(&v->event_ready")
+stream_enable = player.index("stream_count=stream_count_fn(v->handle);")
+assert ready_wait < stream_enable
+assert stream_enable < player.index("if(!start_when_ready)", stream_enable)
+assert player.index("rc=enable_stream_fn(v->handle,0);") < player.index("rc=v->start_fn(v->handle);")
+assert "SMARTTUBE_AVPLAYER_AUTO_START 0" in player
+assert "[AVPLAYER STREAM] EnableStream index=0 rc=%d" in player
+assert "[OAUTH] refresh-token HTTP 400 body=%.*s" in oauth
+assert 'SMARTTUBE_APP_VERSION "2.11.7"' in (root / "native/src/app_version.h").read_text()
+assert "VERSION := 2.11.7" in (root / "Makefile").read_text()
