@@ -153,3 +153,19 @@ assert "s240-c-k-c0x00ffffff-no-rj" in profile
 assert "image/jpeg, image/png" in transport
 assert 'sceHttpAddRequestHeader(request_id,"User-Agent",user_agent,0)' in transport
 assert 'player_view_start_direct(&g_native_player,stream_url)' in main
+
+# READY-gated stream activation and Start ABI regression checks
+assert "typedef int32_t (*av_start_fn)(SceAvPlayerHandle);" in player
+assert "rc=v->start_fn(v->handle);" in player
+assert "enable_audio_output" not in player.split("rc=v->start_fn(v->handle);",1)[0].split("static int player_view_activate",1)[1]
+assert 'resolve_symbol(v->module_id,"sceAvPlayerStreamCount"' in player
+assert 'resolve_symbol(v->module_id,"sceAvPlayerEnableStream"' in player
+assert "stream_count=stream_count_fn(v->handle);" in player
+assert "rc=enable_stream_fn(v->handle,0);" in player
+assert player.index("if(!__atomic_load_n(&v->event_ready") < player.index("stream_count=stream_count_fn(v->handle);")
+assert player.index("rc=enable_stream_fn(v->handle,0);") < player.index("rc=v->start_fn(v->handle);")
+assert "SMARTTUBE_AVPLAYER_AUTO_START 0" in player
+assert "[AVPLAYER STREAM] EnableStream index=0 rc=%d" in player
+assert "[OAUTH] refresh-token HTTP 400 body=%.*s" in oauth
+assert 'SMARTTUBE_APP_VERSION "2.11.7"' in (root / "native/src/app_version.h").read_text()
+assert "VERSION := 2.11.7" in (root / "Makefile").read_text()
